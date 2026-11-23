@@ -1,10 +1,10 @@
 target/
-.env
-uploads/
 *.log
-logs/
-/.aws/
-/.codex/
-/.agents/
+.env
+.env.*
+!.env.example
+*.dump
+*.sql
 .idea/
 .vscode/
+.DS_Store
