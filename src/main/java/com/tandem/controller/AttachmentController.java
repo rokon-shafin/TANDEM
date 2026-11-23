@@ -1,0 +1,9 @@
+package com.tandem.controller;
+import com.tandem.model.UserAccount;import com.tandem.repository.UserAccountRepository;import com.tandem.service.AttachmentService;import org.springframework.http.*;import org.springframework.security.core.Authentication;import org.springframework.stereotype.Controller;import org.springframework.web.bind.annotation.*;import org.springframework.web.multipart.MultipartFile;import java.nio.charset.StandardCharsets;
+@Controller public class AttachmentController{
+ private final AttachmentService service;private final UserAccountRepository users;public AttachmentController(AttachmentService s,UserAccountRepository u){service=s;users=u;}
+ @PostMapping("/tasks/{taskId}/attachments") String upload(@PathVariable Long taskId,@RequestParam("file") MultipartFile file,Authentication a){service.upload(taskId,file,actor(a));return "redirect:/tasks/"+taskId;}
+ @GetMapping("/attachments/{id}") ResponseEntity<org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBody> download(@PathVariable Long id,Authentication a){var d=service.download(id,actor(a));HttpHeaders h=new HttpHeaders();h.setContentType(MediaType.parseMediaType(d.mediaType()));h.setContentDisposition(ContentDisposition.attachment().filename(d.filename(),StandardCharsets.UTF_8).build());h.setContentLength(d.size());h.set("X-Content-Type-Options","nosniff");org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBody body=output->{try(var input=java.nio.file.Files.newInputStream(d.path())){input.transferTo(output);}};return new ResponseEntity<>(body,h,HttpStatus.OK);}
+ @PostMapping("/attachments/{id}/delete") String delete(@PathVariable Long id,Authentication a){Long taskId=service.delete(id,actor(a));return "redirect:/tasks/"+taskId;}
+ private UserAccount actor(Authentication a){return users.findByEmailIgnoreCase(a.getName()).orElseThrow();}
+}

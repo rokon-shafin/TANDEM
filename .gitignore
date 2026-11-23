@@ -1,0 +1,10 @@
+target/
+.env
+uploads/
+*.log
+logs/
+/.aws/
+/.codex/
+/.agents/
+.idea/
+.vscode/

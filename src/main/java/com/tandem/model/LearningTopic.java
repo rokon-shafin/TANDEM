@@ -1,0 +1,7 @@
+package com.tandem.model;
+import jakarta.persistence.*;
+@Entity @Table(name="learning_topics") public class LearningTopic{
+ public enum Status{NOT_STARTED,IN_PROGRESS,PRACTICED,COMPLETED}
+ @Id @GeneratedValue(strategy=GenerationType.IDENTITY) private Long id;@ManyToOne(optional=false) @JoinColumn(name="learning_path_id",nullable=false) private LearningPath path;@Column(nullable=false,length=160) private String title;@Enumerated(EnumType.STRING) @Column(nullable=false,length=20) private Status status=Status.NOT_STARTED;@Column(name="practiced_minutes",nullable=false) private int practicedMinutes;@Column(columnDefinition="text") private String notes;@Column(name="sort_order",nullable=false) private int sortOrder;
+ protected LearningTopic(){}public LearningTopic(LearningPath path,String title,int order){this.path=path;this.title=title;sortOrder=order;}public Long getId(){return id;}public LearningPath getPath(){return path;}public String getTitle(){return title;}public Status getStatus(){return status;}public int getPracticedMinutes(){return practicedMinutes;}public String getNotes(){return notes;}public void practice(int minutes,String notes){if(minutes<0||minutes>14400)throw new IllegalArgumentException("Practice minutes must be between 0 and 240 hours.");practicedMinutes+=minutes;this.notes=notes;if(minutes>0&&status==Status.NOT_STARTED)status=Status.PRACTICED;}public void setStatus(Status value){status=value;}
+}

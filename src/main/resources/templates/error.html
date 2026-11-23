@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org" xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
+<head><link rel="icon" type="image/svg+xml" href="/icons/tandem.svg"><link rel="manifest" href="/manifest.webmanifest"><meta name="theme-color" content="#152238">
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title th:text="${errorTitle ?: 'Request error · TANDEM'}">Request error · TANDEM</title>
+  <th:block th:replace="~{fragments :: themeMeta}"></th:block><script src="/js/theme-init.js"></script><link rel="stylesheet" href="/css/app.css">
+</head>
+<body>
+  <div class="layout" sec:authorize="isAuthenticated()">
+    <nav th:replace="~{fragments :: nav}"></nav>
+    <main id="main-content"><header class="topbar"><span class="eyebrow">REQUEST STATUS / <span th:text="${statusCode ?: status ?: 500}">400</span></span></header>
+      <section class="panel"><span class="eyebrow">TANDEM</span><h1 th:text="${errorTitle ?: (status == 404 ? 'Page not found' : 'Request error')}">Request could not be completed</h1><p th:text="${errorMessage ?: 'Check the address and try again.'}">Check the address and try again.</p><a class="primary" href="/">Return to overview</a></section>
+    </main>
+  </div>
+  <main class="anonymous-error" sec:authorize="isAnonymous()">
+    <section class="panel"><a class="brand" href="/login">TANDEM<span>shared productivity</span></a><span class="eyebrow">REQUEST STATUS / <span th:text="${statusCode ?: status ?: 500}">404</span></span><h1 th:text="${errorTitle ?: (status == 404 ? 'Page not found' : 'Request error')}">Request could not be completed</h1><p th:text="${errorMessage ?: 'Check the address and try again.'}">Check the address and try again.</p><a class="primary" href="/login">Return to sign in</a></section>
+  </main>
+</body></html>

@@ -1,0 +1,6 @@
+package com.tandem.security;
+import com.tandem.repository.UserAccountRepository;import jakarta.servlet.*;import jakarta.servlet.http.*;import org.springframework.security.authentication.AnonymousAuthenticationToken;import org.springframework.security.core.Authentication;import org.springframework.security.core.context.SecurityContextHolder;import org.springframework.web.filter.OncePerRequestFilter;import java.io.IOException;
+public class AccountStatusFilter extends OncePerRequestFilter{
+ private final UserAccountRepository users;public AccountStatusFilter(UserAccountRepository users){this.users=users;}
+ @Override protected void doFilterInternal(HttpServletRequest request,HttpServletResponse response,FilterChain chain)throws ServletException,IOException{Authentication auth=SecurityContextHolder.getContext().getAuthentication();if(auth!=null&&auth.isAuthenticated()&&!(auth instanceof AnonymousAuthenticationToken)&&users.findByEmailIgnoreCase(auth.getName()).map(u->!u.isActive()).orElse(true)){SecurityContextHolder.clearContext();HttpSession session=request.getSession(false);if(session!=null)session.invalidate();response.sendRedirect(request.getContextPath()+"/login?disabled");return;}chain.doFilter(request,response);}
+}

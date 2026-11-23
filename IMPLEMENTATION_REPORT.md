@@ -1,0 +1,110 @@
+# TANDEM Implementation Report
+
+Audit/implementation date: 2026-11-23
+
+## Implemented and tested
+
+- Full Maven source compilation, unit tests, and packaged Spring Boot artifact (see `TEST_REPORT.md`).
+- Regression test proving a manual time entry retains a duration longer than 24 hours.
+- The changes below compile; browser and PostgreSQL integration behavior is not claimed as tested.
+
+## Implemented, not runtime-tested
+
+- Routine time displays now use 24-hour format.
+- Incomplete-task reminder quiet-hour checks now use each account's timezone.
+- Planner events that overlap receive side-by-side horizontal lanes in the timeline.
+- Time entry duration now uses a `Long` and is no longer silently capped at one day.
+- Service checks prevent starting a focus session while a time tracker is running, or vice versa.
+- Additive Flyway V8 widens `time_entries.duration_seconds` and permits any nonnegative stored duration. Existing rows are preserved.
+
+## Existing implemented areas preserved
+
+Authentication, invitation registration, role-based admin pages, tasks, goals, calendar, analytics, achievement rules, focus, journal, challenges, notifications, attachments, CSV reports, admin cleanup, class routines, planner, habits, weekly plans, learning paths, knowledge items, quick capture, time tracking, daily review, and account appearance preferences remain in place.
+
+## Partially implemented / not completed
+
+- The four theme choices do not yet have consistent full-component styling; System theme overrides are partial.
+- Compact day overview and configurable smart-planner work windows are absent.
+- Focus pause/resume and automatic Pomodoro cycles are absent.
+- Closed-app Web Push delivery is absent; browser polling needs the app open.
+- Excel export and full backup export are absent.
+- Responsive widgets are not user-arrangeable.
+- Database-coordinated mutual exclusion between the two timer tables is not implemented; service checks can race under simultaneous requests.
+- Broad template formatting and CSS modularization were not done because they do not directly fix functional defects and would create wide regression risk.
+
+## Database change
+
+`V8__allow_long_time_entries.sql` alters only the `time_entries.duration_seconds` type and check constraint. It widens integer to bigint, retains all current values, and allows nonnegative durations beyond 24 hours. The migration was not run against the user's configured database during this audit.
+
+## Run instructions
+
+Requirements: Java 21 or newer, Maven, and PostgreSQL. Configure `DATABASE_URL`, `DATABASE_USERNAME`, and `DATABASE_PASSWORD`; configure `TANDEM_ADMIN_EMAIL` and `TANDEM_ADMIN_PASSWORD` for first-time admin initialization; configure `UPLOAD_DIR` for persistent attachment storage.
+
+From the project directory:
+
+```bash
+PORT=8081 UPLOAD_DIR="$HOME/tandem-uploads" mvn spring-boot:run
+```
+
+Open `http://localhost:8081`. Flyway applies pending migrations on application startup. Back up the database before deploying a new migration to an established installation.
+
+## UI continuation work (source implemented, browser unverified)
+
+- Added `static/js/time-picker.js`, loaded from the common authenticated navigation fragment. It replaces time-field interaction with accessible hour and minute selects at one-minute resolution, while retaining the original named `input[type=time]` as the submitted backend field. All discovered time fields are in shared planner, routine, and habit forms, so Admin sees the same controls where those views are available.
+- Added centralized semantic theme variables for Light, Dark, Gradient, and System Default, with palette and background mapping and shared overrides for the sidebar, surfaces, controls, table rows, statuses, notifications, analytics, and planner timeline.
+- Refined the shared app shell and component system across existing module templates with a compact sidebar, consistent spacing/type, page/card/form/list treatment, and responsive breakpoints.
+- Added server-selected `overview` and `timeline` planner views. The overview includes real counts and scheduled minutes; the timeline includes a 30-minute grid and existing interval-based overlap layout. The create form now keeps core fields visible and places secondary options in an expandable section.
+
+These changes are implemented in source but were not visually verified. No design reference screenshot was found in the supplied workspace. Browser access is unavailable in this chat, so there are no viewport screenshots and actual picker/theme interactions remain unverified. Existing legacy component declarations remain in `app.css`; the final token layer overrides the shared component system, but a full selector-by-selector hard-coded-color cleanup has not been done.
+- Replaced the dashboard's large duplicate module-launch grid with real daily priorities, active goal progress, and scheduled habit status; sidebar navigation remains the module index.
+- Moved the theme architecture to `static/css/design-system.css`, linked after the existing stylesheet on every full page template, and loaded saved browser preferences on login and registration pages.
+
+## Follow-up implementation pass (2026-11-23)
+
+- Focus sessions support persisted pause/resume/reset semantics. New additive migration `V9__focus_session_pause_resume.sql` adds pause timestamp and accumulated pause seconds without deleting existing rows.
+- Class routine overlap validation rejects conflicting intervals for the same owner and weekday.
+- Calendar/journal date defaults and reminder scheduling use each account's timezone.
+- Habit edit forms now let owners select weekdays when using the Selected days frequency.
+- Tasks support status filtering and sorting by current order, deadline, priority, or title.
+- Added a shared UI icon sprite for the ordinary navigation modules.
+- Scope boundary: no controller, template, calculation, schema, or module styling changes were made to the 24-Hour Planner or Time Tracking during this pass. The shared time picker expressly skips planner controls and enhances routines/habits only.
+
+Browser access is unavailable in this chat. The source changes are therefore not browser-verified. Migration V9 has not been run against the configured database. See `TEST_REPORT.md` for the latest Maven results and remaining verification limits.
+
+## Persistent login and alignment follow-up (2026-11-23)
+
+- Added opt-in Spring Security persistent remember-me with a 30-day token lifetime and a visible login checkbox. Unchecked logins continue using normal session cookies.
+- Added additive Flyway V10 table for persistent token series. The custom repository encrypts token values at rest with AES-GCM; tokens are rotated by Spring after successful persistent authentication. Logout revokes the persistent token series and clears its cookie. Password changes and admin deactivation revoke all persistent tokens for that account.
+- Remember-me cookies are HTTP-only and SameSite=Lax; the Secure flag follows the incoming HTTPS request. Local HTTP development therefore uses non-Secure cookies. The app's existing production profile requires HTTPS and now requires a stable `TANDEM_REMEMBER_ME_KEY`; set the same strong secret on every app instance. Local development has a stable development-only default.
+- Added shared layout alignment tokens and scoped refinements for in-scope panels, grids, form controls, rows, and tables. CSS explicitly excludes pages containing the Planner toolbar or Time Tracking timer panel.
+- No browser was available, and PostgreSQL was not started. Therefore close/reopen browser persistence, logout/revocation behavior, cookie flags on real HTTP/HTTPS responses, migration execution, and visual alignment at requested viewport sizes remain unverified. V10 has not been applied to the existing database.
+
+## Completion pass (2026-11-23)
+
+- Restored a clear disabled-account message and the saved-request login return path; added regression coverage for login redirects and anonymous unknown-route handling.
+- Made shared error pages render for authenticated and anonymous requests, handled missing static resources as 404s, and limited user-visible exception text to deliberate safe messages. Added field-level errors to registration, task, goal, journal, routine, and habit create flows.
+- Added a shared accessible confirmation dialog for destructive form submissions while leaving Planner and Time Tracking pages out of the JavaScript transformation.
+- Added a reusable 24-hour hour/minute selector for in-scope routine and habit time fields. It supports 5-minute increments and custom minute values, keeps the submitted value in the existing `HH:mm` input, and retains native controls on coarse-pointer devices. Planner and Time Tracking inputs are deliberately skipped.
+- Added early theme initialization from server preferences and CSS variables for Light, Dark, Gradient, and System Default. Navigation now includes a skip link, icon sprite use, current page semantics, and a single Quick Capture link. Refined Dashboard icon styling and responsive shared layout rules.
+- Added paginated task listing with search/status/category filters and deadline/title/priority sorting controls. Existing task storage labels and routes are preserved.
+- Changed browser notification polling to use bounded ID-cursor batches (100 at a time), avoiding timestamp collisions and unbounded polling queries. Added per-user cursor persistence and cross-tab coordination. Removed the unused WebSocket starter.
+- No Flyway migration was needed; V1–V10 were not edited. Planner and Time Tracking module source was not changed in this pass.
+
+These source changes are not a claim that the entire 33-item request is complete. Hard-coded legacy colors remain in older styles, so complete token coverage across all components is partial. Repository query execution and page rendering require a running PostgreSQL-backed application and are not proven by Maven tests alone.
+
+
+## Security, accessibility and documentation continuation (2026-11-23)
+
+- Added a startup guard that permits the checked-in remember-me development key only with exactly the `dev` profile; blank keys fail. Added guard tests. `.env.example` and README now explain explicit local profile and deployment key requirements.
+- Added in-memory login throttling keyed by normalized account and remote IP (five failures per 15-minute window), a non-enumerating login message, and unit tests for lockout and reset.
+- Added `lang="en"`, favicon, manifest and theme-color metadata to page heads; added 192px/512px and maskable PNG icons. Removed runtime manifest injection. Added global `:focus-visible` styling and removed the redundant mobile sidebar hamburger.
+- Changed attachment responses to stream from a validated path while retaining owner/admin authorization, MIME, Content-Disposition and `nosniff` headers.
+- Aligned compiler target and docs to Java 21. Updated architecture, implementation checklist, test report and README. `.gitignore` now excludes logs and local `.aws`, `.codex`, `.agents` folders.
+- The repository still uses Flyway 11.7.2 managed by Spring Boot. An attempted Maven dependency inspection could not reach Maven Central in this environment, so a Flyway upgrade could not be safely downloaded and build-verified. Current official docs list PostgreSQL 18 as supported, but the local managed version and target database warning remain unverified.
+- Final suite count after this continuation is 31, and the final separate test and package runs passed. Browser and PostgreSQL checks remain unavailable.
+
+## UI system continuation (2026-11-23)
+
+Implemented in source: consolidated `app.css` as the only linked stylesheet, removed the external Google Fonts import, adjusted core Light/Dark token values toward lavender and charcoal, moved in-template scripts to same-origin deferred JS files, and removed inline print/progress/confirmation handlers. Added `DESIGN_SYSTEM.md` and expanded rebuild notes. The standard system font stack is used because no local font asset was available.
+
+Verified by running after these changes: `mvn -Dmaven.repo.local=/tmp/tandem-m2 test` (34 tests, 0 failures/errors/skips) and `mvn -Dmaven.repo.local=/tmp/tandem-m2 package` (BUILD SUCCESS), rerun at 06:13 Asia/Dhaka. A JS syntax check could not run because Node.js is absent. PostgreSQL and browser are unavailable; no page render, viewport, color-contrast, theme-switching, or end-to-end verification is claimed. Remaining strict-CSP work includes Thymeleaf style attributes and dynamic planner inline positioning; command palette/top-bar redesign and the full requested page-by-page visual redesign remain incomplete.

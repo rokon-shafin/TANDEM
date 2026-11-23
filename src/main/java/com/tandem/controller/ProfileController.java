@@ -1,0 +1,11 @@
+package com.tandem.controller;
+import com.tandem.model.UserAccount;import com.tandem.repository.UserAccountRepository;import com.tandem.service.AccountService;import jakarta.validation.constraints.*;import org.springframework.security.core.Authentication;import org.springframework.stereotype.Controller;import org.springframework.ui.Model;import org.springframework.web.bind.annotation.*;
+@Controller public class ProfileController{
+ private final UserAccountRepository users;private final AccountService accounts;public ProfileController(UserAccountRepository u,AccountService a){users=u;accounts=a;}
+ @GetMapping("/profile") String profile(Authentication a,Model m){m.addAttribute("user",actor(a));return "profile";}
+ @PostMapping("/profile") String displayName(Authentication a,@RequestParam @NotBlank @Size(min=2,max=100) String displayName){accounts.updateDisplayName(actor(a),displayName);return "redirect:/profile?saved";}
+ @PostMapping("/profile/reminders") String reminders(Authentication a,@RequestParam int taskReminderMinutes){UserAccount user=actor(a);user.setTaskReminderMinutes(taskReminderMinutes);users.save(user);return "redirect:/profile?remindersSaved";}
+ @PostMapping("/profile/appearance") String appearance(Authentication a,@RequestParam String theme,@RequestParam String accent,@RequestParam String background,@RequestParam(defaultValue="false") boolean compact,@RequestParam(defaultValue="false") boolean reduceMotion){UserAccount user=actor(a);user.setAppearance(theme,accent,background,compact,reduceMotion);users.save(user);return "redirect:/appearance?saved";}
+ @PostMapping("/profile/password") String password(Authentication a,@RequestParam String currentPassword,@RequestParam @NotBlank @Size(min=12,max=100) String newPassword,@RequestParam String confirmPassword,Model m){UserAccount u=actor(a);if(!newPassword.equals(confirmPassword)){m.addAttribute("user",u);m.addAttribute("error","New password fields do not match.");return "profile";}try{accounts.changePassword(u,currentPassword,newPassword);}catch(IllegalArgumentException e){m.addAttribute("user",u);m.addAttribute("error",e.getMessage());return "profile";}return "redirect:/profile?passwordChanged";}
+ private UserAccount actor(Authentication a){return users.findByEmailIgnoreCase(a.getName()).orElseThrow();}
+}

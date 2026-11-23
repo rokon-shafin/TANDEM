@@ -1,0 +1,34 @@
+package com.tandem;
+
+import com.tandem.model.UserAccount;
+import com.tandem.repository.UserAccountRepository;
+import org.springframework.boot.CommandLineRunner;
+import org.springframework.boot.SpringApplication;
+import org.springframework.boot.autoconfigure.SpringBootApplication;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.transaction.annotation.Transactional;
+
+@SpringBootApplication @org.springframework.scheduling.annotation.EnableScheduling
+public class TandemApplication {
+    public static void main(String[] args) { SpringApplication.run(TandemApplication.class, args); }
+
+    @org.springframework.context.annotation.Bean
+    CommandLineRunner initializeMasterAdmin(UserAccountRepository users, PasswordEncoder encoder,
+            org.springframework.core.env.Environment environment) {
+        return args -> {
+            String email = environment.getProperty("app.admin.email", "");
+            String password = environment.getProperty("app.admin.password", "");
+            if (email.isBlank() && password.isBlank()) return;
+            if (email.isBlank() || password.length() < 12)
+                throw new IllegalStateException("Set TANDEM_ADMIN_EMAIL and a TANDEM_ADMIN_PASSWORD of at least 12 characters together.");
+            if (!users.existsByEmailIgnoreCase(email)) {
+                UserAccount admin = new UserAccount();
+                admin.setEmail(email.trim().toLowerCase());
+                admin.setDisplayName("Master Admin");
+                admin.setPasswordHash(encoder.encode(password));
+                admin.setRole(UserAccount.Role.MASTER_ADMIN);
+                users.save(admin);
+            }
+        };
+    }
+}

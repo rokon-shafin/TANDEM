@@ -1,0 +1,1 @@
+(()=>{const sync=form=>{const select=form.querySelector('.habit-frequency');const picker=form.querySelector('.weekday-picker');if(select&&picker)picker.hidden=select.value!=='SELECTED_DAYS'};document.querySelectorAll('form').forEach(form=>{const select=form.querySelector('.habit-frequency');if(select){sync(form);select.addEventListener('change',()=>sync(form))}})})();

@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org" xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
+<head><link rel="icon" type="image/svg+xml" href="/icons/tandem.svg"><link rel="manifest" href="/manifest.webmanifest"><meta name="theme-color" content="#152238">
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Tasks · TANDEM</title>
+  <th:block th:replace="~{fragments :: themeMeta}"></th:block><script src="/js/theme-init.js"></script><link rel="stylesheet" href="/css/app.css">
+</head>
+<body>
+<div class="layout"><nav th:replace="~{fragments :: nav}"></nav><main id="main-content">
+  <header class="topbar"><span class="eyebrow">WORKSPACE / TASKS</span></header>
+  <section class="welcome"><div><span class="eyebrow">MAKE ROOM FOR WHAT MATTERS</span><h1>Tasks</h1><p>Shared view of work in motion.</p></div></section>
+  <div class="columns task-columns">
+    <section class="panel" id="new-task">
+      <div class="panel-head"><div><h2>Create a task</h2><p>New tasks are assigned to you.</p></div></div>
+      <form th:action="@{/tasks}" th:object="${taskForm}" method="post" class="stack">
+        <label>Title<input th:field="*{title}" maxlength="160" required></label><div class="field-error" th:errors="*{title}"></div>
+        <label>Description<textarea th:field="*{description}" maxlength="2000" rows="3"></textarea></label><div class="field-error" th:errors="*{description}"></div>
+        <div class="form-grid">
+          <label>Category<select th:field="*{category}"><option th:each="cat:${categories}" th:value="${cat}" th:text="${cat.label}"></option></select></label>
+          <label>Priority<select th:field="*{priority}"><option th:each="priority:${priorities}" th:value="${priority}" th:text="${priority}"></option></select></label>
+        </div>
+        <label>Deadline<input th:field="*{deadline}" type="date"></label>
+        <label>Estimated minutes (optional)<input th:field="*{estimatedMinutes}" type="number" min="1" max="14400" placeholder="e.g. 45"></label><div class="field-error" th:errors="*{estimatedMinutes}"></div>
+        <label class="check-label"><input th:field="*{hiddenFromMembers}" type="checkbox"> Hide this task from other members</label>
+        <button class="primary">Add task</button>
+      </form>
+    </section>
+    <section class="panel">
+      <div class="panel-head"><div><h2>All tasks</h2><p th:text="|Showing ${tasks.numberOfElements} of ${tasks.totalElements} tasks|">Showing tasks</p></div></div>
+      <form th:action="@{/tasks}" method="get" class="task-toolbar" role="search">
+        <label class="task-toolbar-control">Search<input name="q" th:value="${q}" type="search" placeholder="Title, owner, category…"></label>
+        <label class="task-toolbar-control">Status<select name="status"><option value="">All statuses</option><option th:each="s:${statuses}" th:value="${s}" th:text="${s.name().replace('_',' ')}" th:selected="${s==selectedStatus}"></option></select></label>
+        <label class="task-toolbar-control">Category<select name="category"><option value="">All categories</option><option th:each="cat:${categories}" th:value="${cat.label}" th:text="${cat.label}" th:selected="${category==cat.label}"></option></select></label>
+        <label class="task-toolbar-control">Sort<select name="sort"><option value="deadline" th:selected="${sort=='deadline'}">Nearest deadline</option><option value="priority" th:selected="${sort=='priority'}">Priority</option><option value="title" th:selected="${sort=='title'}">Title</option></select></label>
+        <button class="secondary">Apply filters</button>
+      </form>
+      <div class="task-list">
+        <article class="task-row" th:each="task:${tasks.content}">
+          <form th:if="${currentUser.role.name()=='MASTER_ADMIN' or currentUser.id==task.owner.id}" th:action="@{/tasks/{id}/status(id=${task.id})}" method="post" class="task-toggle-form">
+            <input type="hidden" name="status" th:value="${task.status.name()=='COMPLETED'?'PENDING':'COMPLETED'}">
+            <button class="task-check" th:classappend="${task.status.name()=='COMPLETED'?' checked':''}" th:attr="aria-label=${task.status.name()=='COMPLETED'?'Mark '+task.title+' incomplete':'Mark '+task.title+' complete'},title=${task.status.name()=='COMPLETED'?'Mark incomplete':'Mark complete'}" th:text="${task.status.name()=='COMPLETED'?'✓':''}"></button>
+          </form>
+          <span class="task-check" th:if="${currentUser.role.name()!='MASTER_ADMIN' and currentUser.id!=task.owner.id}" th:classappend="${task.status.name()=='COMPLETED'?' checked':''}" aria-hidden="true" th:text="${task.status.name()=='COMPLETED'?'✓':''}"></span>
+          <div class="task-main"><b><a th:href="@{/tasks/{id}(id=${task.id})}" th:text="${task.title}">Task</a></b><small><span th:text="${task.owner.displayName}">Owner</span> · <span th:text="${task.category}">Category</span> · <span th:text="${task.priority}">Priority</span></small><span class="hidden-note" th:if="${task.hiddenFromMembers}">Hidden from members</span></div>
+          <form th:if="${currentUser.role.name()=='MASTER_ADMIN' or currentUser.id==task.owner.id}" th:action="@{/tasks/{id}/status(id=${task.id})}" method="post" class="inline task-status-form"><label><span class="visually-label">Status for <span th:text="${task.title}">task</span></span><select name="status"><option th:each="s:${statuses}" th:value="${s}" th:text="${s.name().replace('_',' ')}" th:selected="${s==task.status}"></option></select></label><button class="secondary">Update</button></form>
+          <form th:if="${currentUser.role.name()=='MASTER_ADMIN' or currentUser.id==task.owner.id}" th:action="@{/tasks/{id}/visibility(id=${task.id})}" method="post"><input type="hidden" name="hidden" th:value="${!task.hiddenFromMembers}"><button class="link-button" th:text="${task.hiddenFromMembers?'Unhide':'Hide'}">Hide</button></form>
+          <span class="overdue" th:if="${task.overdue}">Overdue</span><time th:if="${task.deadline}" th:text="${#temporals.format(task.deadline,'MMM d')}">Date</time>
+        </article>
+        <div class="empty compact" th:if="${tasks.totalElements==0}">No tasks match these filters.</div>
+      </div>
+      <nav class="pagination" aria-label="Task pages" th:if="${tasks.totalPages>1}">
+        <a class="secondary" th:if="${tasks.hasPrevious()}" th:href="@{/tasks(page=${tasks.number-1},q=${q},category=${category},status=${selectedStatus},sort=${sort})}">← Previous</a>
+        <span th:text="|Page ${tasks.number+1} of ${tasks.totalPages}|">Page</span>
+        <a class="secondary" th:if="${tasks.hasNext()}" th:href="@{/tasks(page=${tasks.number+1},q=${q},category=${category},status=${selectedStatus},sort=${sort})}">Load more</a>
+      </nav>
+    </section>
+  </div>
+</main></div>
+</body></html>
