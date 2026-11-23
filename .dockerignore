@@ -1,0 +1,12 @@
+.git
+.github
+.codex
+.agents
+.aws
+target
+logs
+.env
+.env.*
+!.env.example
+*.dump
+*.sql
