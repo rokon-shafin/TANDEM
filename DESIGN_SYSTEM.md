@@ -22,4 +22,4 @@ Pages include English language metadata, a skip link in the authenticated naviga
 
 ## Design references
 
-The prompt named `docs/design-reference/dark.png` and `light.png`, but neither image exists in the repository. Current styling follows the written design brief and has not been visually compared against those images.
+The supplied references are now retained at `docs/design-reference/dark.png` and `docs/design-reference/light.png`. The first has a charcoal workspace, compact KPI cards, purple accent and charts; the second uses a light neutral canvas, white cards, thin lavender-blue top edges and a right-side insight rail. The main palette and Overview layout are being aligned to these patterns while replacing all business-specific content with actual productivity records. Browser screenshot comparison remains outstanding.

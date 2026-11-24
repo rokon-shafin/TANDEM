@@ -32,7 +32,7 @@ Reviewed against the current source tree on 2026-11-23. `DONE` means implemented
 
 ## Latest checks
 
-- [DONE] `mvn -Dmaven.repo.local=/tmp/tandem-m2 test`: 34 tests, 0 failures/errors/skips, Java 21 bytecode target.
+- [DONE] `mvn -Dmaven.repo.local=/tmp/tandem-m2 test`: 40 tests, 0 failures/errors/skips, Java 25 bytecode target.
 - [DONE] `mvn -Dmaven.repo.local=/tmp/tandem-m2 package`: successful executable JAR packaging.
 - [PARTIAL] Browser access was unavailable; requested screenshots and Admin/member interaction checks could not be performed.
 - [PARTIAL] PostgreSQL was not started; Flyway migrations and repository queries were not run against a database.

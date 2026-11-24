@@ -4,7 +4,7 @@ TANDEM is a shared productivity and accountability app built with Java, Spring B
 
 ## Requirements
 
-Java 21 or newer, Maven 3.6.3+, and PostgreSQL 14+. The project compiles for Java 21.
+Java 25, Maven 3.6.3+, and PostgreSQL 14+. The project compiles for Java 25.
 
 ## Local setup
 
@@ -37,7 +37,7 @@ A demo-only profile seeds a fresh disposable PostgreSQL database for UI review. 
 
 Pages include `/login`, `/register`, `/` dashboard, `/capture`, `/tasks`, `/goals`, `/calendar`, `/planner`, `/weekly`, `/routine`, `/habits`, `/focus`, `/time`, `/learn`, `/knowledge`, `/journal`, `/challenges`, `/notifications`, `/achievements`, `/analytics`, `/reports`, `/profile`, `/appearance`, `/admin`, and `/admin/cleanup`. Writes use authenticated sessions and CSRF protection. Admin initialization is idempotent and never changes an existing account password.
 
-The current unit/web test suite contains 34 tests. Run `mvn test` and `mvn package` before deployment.
+The current unit/web test suite contains 47 tests. Run `mvn test` and `mvn package` before deployment.
 
 ## Limitations
 
@@ -45,3 +45,6 @@ Some requested areas remain partial: password reset delivery, WebSocket delivery
 
 
 See [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md) for the current tokens, theme behavior, component reuse, and visual verification gaps.
+
+
+The sidebar exposes 11 primary sections. Secondary workspace tools remain available from **System Management** at `/system`; removing a module from the main navigation does not remove its stored data. See [RESTRUCTURING_REPORT.md](RESTRUCTURING_REPORT.md) for the current implementation and verification status.

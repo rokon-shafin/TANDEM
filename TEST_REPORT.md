@@ -26,3 +26,21 @@ The repository's Maven-managed Flyway version is 11.7.2. The attempted dependenc
 
 
 - Latest front-end static inspection found no executable inline script bodies or inline event-handler attributes in the templates. Dynamic `th:style` attributes remain. `node --check` was attempted but Node.js is not installed.
+
+
+## 2026-11-24 restructuring stage verification
+
+- `mvn -o test` — **40 tests, 0 failures, 0 errors, 0 skipped; BUILD SUCCESS** on Java 25.
+- `mvn -o package` — **BUILD SUCCESS**, executable JAR produced.
+- Added MockMvc template rendering checks for the Overview, Calendar day view, System Management regular member view, and System Management master-admin view.
+- Browser inventory showed no browser tabs or desktop browsers are available. `localhost:5432` has no PostgreSQL listener. Therefore full real-data rendering, JPQL repository startup validation, existing Neon connectivity, migrations, mobile viewport screenshots, and browser console checks were not run.
+
+## 2026-11-25 routine/focus/Overview follow-up
+
+- `mvn -o test` — **47 tests, 0 failures, 0 errors, 0 skipped; BUILD SUCCESS** on Java 25.
+- `mvn -o package` — **BUILD SUCCESS**, executable JAR produced.
+- Added six MVC cases for native routine time submission, covering all five requested time ranges and invalid start/end order. The request binder delivered the selected values to service calls as the expected `LocalTime` values.
+- Dashboard, calendar, primary navigation, and system hub slice tests pass. Dashboard test checks Quick Access and confirms the Today's habits panel is absent.
+- No actual routine repository/Neon persistence round-trip or CRUD test ran: PostgreSQL is not listening on `localhost:5432`. No browser is available, so native picker interaction, fullscreen behavior, screenshots/viewports, dark/light comparison, and browser console remain unverified.
+- No Flyway migration was added or run. No production database was contacted or modified.
+- Final `mvn -o package` rerun after adding the shortcut coverage test: **47 tests, 0 failures, 0 errors, 0 skipped**, followed by successful executable JAR repackage.

@@ -108,3 +108,24 @@ These source changes are not a claim that the entire 33-item request is complete
 Implemented in source: consolidated `app.css` as the only linked stylesheet, removed the external Google Fonts import, adjusted core Light/Dark token values toward lavender and charcoal, moved in-template scripts to same-origin deferred JS files, and removed inline print/progress/confirmation handlers. Added `DESIGN_SYSTEM.md` and expanded rebuild notes. The standard system font stack is used because no local font asset was available.
 
 Verified by running after these changes: `mvn -Dmaven.repo.local=/tmp/tandem-m2 test` (34 tests, 0 failures/errors/skips) and `mvn -Dmaven.repo.local=/tmp/tandem-m2 package` (BUILD SUCCESS), rerun at 06:13 Asia/Dhaka. A JS syntax check could not run because Node.js is absent. PostgreSQL and browser are unavailable; no page render, viewport, color-contrast, theme-switching, or end-to-end verification is claimed. Remaining strict-CSP work includes Thymeleaf style attributes and dynamic planner inline positioning; command palette/top-bar redesign and the full requested page-by-page visual redesign remain incomplete.
+
+## Master restructuring continuation (2026-11-24)
+
+- Inspected the supplied dark/light dashboard references and copied them to `docs/design-reference/dark.png` and `docs/design-reference/light.png` for ongoing design work.
+- Replaced the oversized primary sidebar with exactly the requested 11 sections. Added `/system` as an authenticated System Management hub; role-gated Admin access remains visible only to `MASTER_ADMIN`. Removed modules remain accessible as secondary links; no entities, migrations, or data were removed.
+- Overview now includes task search, notifications, profile, quick-create options, accurate due-today and completed-today cards, active goals, focus time, daily completion share, weekly SVG task/focus charts, and deterministic record-derived insights.
+- Filtered the dashboard activity feed by visible records for normal members. Master Admin retains broader visibility.
+- Calendar month/week/day/agenda views now also include recurring planner activities and weekly class routine entries, with a Today shortcut. Added a MockMvc render test for scheduled activity and class content.
+- Updated mobile drawer state, keyboard close/focus handling, and responsive sidebar presentation. Full visual/device verification remains unverified because the computer session exposes no browser.
+- Aligned Maven's compiler target and README/deployment docs to Java 25, matching the existing Dockerfile runtime.
+- Verification: `mvn -o test` and `mvn -o package` pass with 40 tests, 0 failures/errors/skips. The page-slice tests render Overview, Calendar day view, and System Management for both roles. PostgreSQL is unavailable, so Flyway, JPQL startup validation, and Neon database behavior remain unverified. No schema migration was needed or added.
+
+## Routine, Focus, and Overview follow-up (2026-11-25)
+
+- Explicit ISO time binding and native `type=time` controls now preserve HH:mm values through Spring MVC; validation returns clear errors when end is not after start. Added a five-example request-binding test plus invalid-order test.
+- Routine rows are split into My Routine and Partner’s Routine using the existing authenticated owner relation. Both schedules display in the workspace/calendar/Overview; service edit authorization remains owner/admin checked, and the existing Master Admin-only deletion rule remains in effect.
+- Active focus sessions have a distraction-free full-screen layout, fullscreen API entry/exit with CSS fallback, timestamp-based progress, and a completion return message. Existing persisted pause/resume/session history remain.
+- Moved the secondary productivity tools from System Management to a compact Overview section, added ten module shortcuts and five quick actions, and removed Today’s Habit from Overview without touching habit data.
+- Expanded shared theme-token rules for buttons/controls, routine/calendar items, dashboard shortcuts/charts, and Focus Mode.
+- Verification: `mvn -o test` (47 passed) and `mvn -o package` succeeded. No migration or production DB action was performed. PostgreSQL/browser were unavailable, so persistence round-trips, browser fullscreen/time-picker interaction, viewport checks, and full page-by-page theme verification remain unverified. See `TEST_REPORT.md` and `RESTRUCTURING_REPORT.md`.
+- Final follow-up package rerun after Overview shortcut coverage was added: **47 tests passed** and the executable JAR packaged successfully.

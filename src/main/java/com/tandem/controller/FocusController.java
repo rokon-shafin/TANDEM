@@ -8,6 +8,6 @@ import com.tandem.model.*;import com.tandem.repository.UserAccountRepository;imp
  @PostMapping("/focus/pause/{id}") String pause(@PathVariable Long id,Authentication auth){service.pause(id,actor(auth));return "redirect:/focus";}
  @PostMapping("/focus/resume/{id}") String resume(@PathVariable Long id,Authentication auth){service.resume(id,actor(auth));return "redirect:/focus";}
  @PostMapping("/focus/reset/{id}") String reset(@PathVariable Long id,Authentication auth){service.reset(id,actor(auth));return "redirect:/focus";}
- @PostMapping("/focus/finish/{id}") String finish(@PathVariable Long id,Authentication auth){service.finish(id,actor(auth));return "redirect:/focus";}
+ @PostMapping("/focus/finish/{id}") String finish(@PathVariable Long id,Authentication auth){service.finish(id,actor(auth));return "redirect:/focus?completed";}
  private UserAccount actor(Authentication auth){return users.findByEmailIgnoreCase(auth.getName()).orElseThrow();}
 }

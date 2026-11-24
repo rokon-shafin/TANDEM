@@ -4,12 +4,12 @@ Baseline inspected: 2026-11-23 in `/home/rokon-yeamony-shafin/To-Do`.
 
 ## Repository and test baseline
 
-- Spring Boot 3.5.16, Java 21 target, Thymeleaf, Spring Security, JPA, PostgreSQL, Flyway.
+- Spring Boot 3.5.16, Java 25 target (updated to match Dockerfile), Thymeleaf, Spring Security, JPA, PostgreSQL, Flyway.
 - `mvn -Dmaven.repo.local=/tmp/tandem-m2 test`: **31 tests, 0 failures/errors/skips** (baseline before demo profile).
 - `mvn -Dmaven.repo.local=/tmp/tandem-m2 package`: **BUILD SUCCESS**; executable JAR packaged.
 - `pg_isready -h localhost -p 5432`: no response. There is no Docker command and no Testcontainers dependency. No test database was available; application startup was not attempted to avoid connecting to or migrating the configured user database.
 - No usable Git metadata exists in this workspace, so a Git status/diff or per-phase commit cannot be produced. No `.aws` or local `.codex` configuration files were inspected.
-- The requested `docs/design-reference/dark.png` and `light.png` are absent; the `docs` directory had no files before this note. Design work will use the written visual description unless the screenshots are supplied in the repository.
+- At initial audit, the screenshot references were not yet present. The user later supplied an archive; the dark and light references were extracted to `docs/design-reference/dark.png` and `docs/design-reference/light.png`.
 
 ## Current routes
 
@@ -47,3 +47,13 @@ Added `DemoDataSeeder` under the `demo` profile and `application-demo.properties
 - Confirmed no executable inline `<script>` bodies or listed inline event handler attributes remain in page templates. Thymeleaf `th:style` attributes still exist for progress/chart dimensions and timeline hour rows, so strict style-src CSP readiness is not achieved.
 - Re-ran test and package gates after the continuation: both pass with 34 tests, 0 failures/errors/skips. JavaScript syntax verification was attempted but the system has no `node` executable. No browser or PostgreSQL verification was possible.
 - No design screenshots were present, and no Git metadata exists. No phase commit could be created.
+
+
+## Navigation and Overview restructuring (2026-11-24)
+
+- Audited the existing controller/repository/service/entity/template structure and confirmed the 11 requested primary areas already have controllers and templates, except for a central System Management landing page, which is now added at `/system`.
+- Primary navigation now has exactly 11 links. The nine removed modules are retained as secondary links in System Management; no tables, entities, routes, or data were removed. Admin link visibility remains guarded with `hasRole('MASTER_ADMIN')`.
+- Overview now has task search, notification access, profile shortcut, a quick-create menu, task/goal/focus/due-task cards, weekly task-completion and focus charts from database records, and deterministic insight text. The task-completion denominator is due-today tasks, with the user's configured timezone used to bucket completion and focus data.
+- Dashboard recent activity now uses a visibility-aware repository query, so member views only include their own records or records tied to visible, non-hidden tasks/goals/challenges. Master Admin can inspect all activity. This JPQL query compiles but was not started against PostgreSQL because `localhost:5432` is not available.
+- Updated drawer behavior to expose expanded state, close on overlay/escape/link navigation, and constrain the mobile layout to a drawer rather than the old grid. Browser interaction remains unverified.
+- Verification: 38 tests passed after navigation and System Management tests were added; a focused Overview template-render test also passes. `mvn -o test` and `mvn -o package` both passed after these changes: 40 tests, 0 failures/errors/skips; executable JAR packaged using Java 25 bytecode.

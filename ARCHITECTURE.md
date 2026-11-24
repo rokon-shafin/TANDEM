@@ -32,9 +32,11 @@ The service worker handles notification clicks only. It does not cache authentic
 
 ## Verification boundaries
 
-The current automated suite has 31 passing tests on a Java 21 bytecode target (run on the installed Java 25 runtime). Maven tests do not start PostgreSQL or render every page. Repository startup validation, migration execution against a production-like database, role-by-role full-page rendering, browser layout, client-side interactions, and CSP behavior remain unverified. See `AUDIT_REPORT.md` and `TEST_REPORT.md`.
+The current automated suite has 40 passing tests on a Java 25 bytecode target. Maven tests do not start PostgreSQL or render every page. Repository startup validation, migration execution against a production-like database, role-by-role full-page rendering, browser layout, client-side interactions, and CSP behavior remain unverified. See `AUDIT_REPORT.md` and `TEST_REPORT.md`.
 
 
 ## Frontend structure
 
 Thymeleaf pages share navigation fragments and progressive enhancement through same-origin files under `static/js`. The consolidated token and component stylesheet is `static/css/app.css`; see `DESIGN_SYSTEM.md` for current theme behavior and known visual/CSP gaps.
+
+The authenticated `/system` page acts as the settings/admin hub; master administration links remain protected by the `MASTER_ADMIN` role. The shared navigation fragment defines the 11 primary sections; the secondary legacy tools are linked from that hub and keep their original controllers and repositories.
