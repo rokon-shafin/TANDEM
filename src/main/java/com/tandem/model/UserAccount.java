@@ -19,9 +19,12 @@ public class UserAccount {
     @Column(name="compact_density",nullable=false) private boolean compactDensity=false;
     @Column(name="reduce_motion",nullable=false) private boolean reduceMotion=false;
     @Column(nullable=false,length=64) private String timezone="Asia/Dhaka";
+    @Column(name="feature_access",nullable=false,columnDefinition="TEXT") private String featureAccess="ALL";
     @Column(name="created_at", nullable=false) private Instant createdAt=Instant.now();
     public Long getId(){return id;} public String getEmail(){return email;} public void setEmail(String v){email=v;}
     public String getDisplayName(){return displayName;} public void setDisplayName(String v){displayName=v;}
+    public String getFeatureAccess(){return featureAccess;} public void setFeatureAccess(String v){featureAccess=v==null?"":v;}
+    public boolean hasFeature(String name){return role==Role.MASTER_ADMIN||"ALL".equalsIgnoreCase(featureAccess==null?"":featureAccess.trim())||java.util.Arrays.stream(featureAccess==null?new String[0]:featureAccess.split(",")).map(String::trim).anyMatch(value->value.equalsIgnoreCase(name));}
     public String getPasswordHash(){return passwordHash;} public void setPasswordHash(String v){passwordHash=v;}
     public Role getRole(){return role;} public void setRole(Role v){role=v;}
     public boolean isActive(){return active;} public void setActive(boolean v){active=v;}

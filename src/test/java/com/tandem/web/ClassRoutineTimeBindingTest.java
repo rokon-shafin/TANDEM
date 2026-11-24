@@ -42,7 +42,7 @@ class ClassRoutineTimeBindingTest {
     @MockBean JdbcTemplate jdbc;
 
     @Test
-    void routinePageKeepsVisibleNativeTimePickers() throws Exception {
+    void routinePageUsesTheSharedTwelveHourTimePickerEnhancement() throws Exception {
         UserAccount member = account();
         when(users.findByEmailIgnoreCase("member@example.test")).thenReturn(Optional.of(member));
         when(routines.list(member)).thenReturn(List.of());
@@ -50,9 +50,49 @@ class ClassRoutineTimeBindingTest {
         mvc.perform(get("/routine").with(user("member@example.test").roles("USER")))
                 .andExpect(status().isOk())
                 .andExpect(content().string(org.hamcrest.Matchers.containsString("type=\"time\"")))
-                .andExpect(content().string(org.hamcrest.Matchers.containsString("data-native-time")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("/js/time-picker.js?v=20261125-12h-fix1")))
                 .andExpect(content().string(org.hamcrest.Matchers.containsString("name=\"startTime\"")))
-                .andExpect(content().string(org.hamcrest.Matchers.containsString("name=\"endTime\"")));
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("name=\"endTime\"")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("name=\"_csrf\"")));
+    }
+
+    @Test
+    void routinePageRendersExistingClassRows() throws Exception {
+        UserAccount member = account();
+        ClassRoutine routine = new ClassRoutine(member, DayOfWeek.MONDAY, LocalTime.of(9, 0),
+                LocalTime.of(10, 30), "Algorithms", "B-204", "Instructor", ClassRoutine.Color.BLUE);
+        ReflectionTestUtils.setField(routine, "id", 12L);
+        ClassRoutine secondMonday = new ClassRoutine(member, DayOfWeek.MONDAY, LocalTime.of(13, 0),
+                LocalTime.of(14, 0), "Databases", "C-101", null, ClassRoutine.Color.VIOLET);
+        ReflectionTestUtils.setField(secondMonday, "id", 14L);
+        UserAccount partner = account();
+        partner.setEmail("partner@example.test");
+        partner.setDisplayName("Nadia Rahman");
+        ReflectionTestUtils.setField(partner, "id", 2L);
+        ClassRoutine partnerRoutine = new ClassRoutine(partner, DayOfWeek.MONDAY, LocalTime.of(11, 0),
+                LocalTime.of(12, 0), "Statistics", null, null, ClassRoutine.Color.MINT);
+        ReflectionTestUtils.setField(partnerRoutine, "id", 13L);
+        when(users.findByEmailIgnoreCase("member@example.test")).thenReturn(Optional.of(member));
+        when(users.findAll()).thenReturn(List.of(member, partner));
+        when(routines.list(member)).thenReturn(List.of(routine, secondMonday, partnerRoutine));
+
+        String html = mvc.perform(get("/routine").with(user("member@example.test").roles("USER")))
+                .andExpect(status().isOk())
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("Algorithms")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("9:00 AM – 10:30 AM")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("Databases")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("B-204")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("Statistics")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("Nadia Rahman · Weekly schedule")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("Weekly schedule")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("Room not set")))
+                .andReturn().getResponse().getContentAsString();
+        org.junit.jupiter.api.Assertions.assertEquals(14, html.split("class=\"routine-chart-day\"", -1).length - 1);
+        org.junit.jupiter.api.Assertions.assertEquals(2, html.split(">Monday</h3>", -1).length - 1);
+        org.junit.jupiter.api.Assertions.assertFalse(html.contains("My Routine</h3>"));
+        int ownChart = html.indexOf("Member · Weekly schedule");
+        int partnerChart = html.indexOf("Nadia Rahman · Weekly schedule");
+        org.junit.jupiter.api.Assertions.assertTrue(ownChart >= 0 && partnerChart > ownChart);
     }
 
     @ParameterizedTest
@@ -86,6 +126,41 @@ class ClassRoutineTimeBindingTest {
                 .andExpect(content().string(org.hamcrest.Matchers.containsString("End time must be later than start time.")))
                 .andExpect(content().string(org.hamcrest.Matchers.containsString("Algorithms")));
         verify(routines, never()).create(any(), any(), any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void databaseConstraintFailureReturnsToTheRoutineFormWithAnActionableMessage() throws Exception {
+        UserAccount member = account();
+        when(users.findByEmailIgnoreCase("member@example.test")).thenReturn(Optional.of(member));
+        when(routines.list(member)).thenReturn(List.of());
+        when(routines.create(any(), any(), any(), any(), any(), any(), any(), any()))
+                .thenThrow(new org.springframework.dao.DataIntegrityViolationException("constraint"));
+
+        mvc.perform(post("/routine").with(user("member@example.test").roles("USER")).with(csrf())
+                        .param("subject", "Algorithms").param("weekday", "MONDAY")
+                        .param("startTime", "08:00").param("endTime", "09:30").param("color", "BLUE"))
+                .andExpect(status().isOk())
+                .andExpect(view().name("routine"))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("TANDEM could not save this class to the database.")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("Algorithms")));
+    }
+
+    @Test
+    void routineFormSurvivesWhenDatabaseAlsoFailsWhileReloadingSchedule() throws Exception {
+        UserAccount member = account();
+        when(users.findByEmailIgnoreCase("member@example.test")).thenReturn(Optional.of(member));
+        when(routines.create(any(), any(), any(), any(), any(), any(), any(), any()))
+                .thenThrow(new org.springframework.dao.DataIntegrityViolationException("constraint"));
+        when(routines.list(member)).thenThrow(new org.springframework.dao.DataAccessResourceFailureException("database unavailable"));
+
+        mvc.perform(post("/routine").with(user("member@example.test").roles("USER")).with(csrf())
+                        .param("subject", "Algorithms").param("weekday", "MONDAY")
+                        .param("startTime", "08:00").param("endTime", "09:30").param("color", "BLUE"))
+                .andExpect(status().isOk())
+                .andExpect(view().name("routine"))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("TANDEM could not save this class to the database.")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("weekly schedule could not be loaded")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("Algorithms")));
     }
 
     private static UserAccount account() {

@@ -37,7 +37,11 @@ A demo-only profile seeds a fresh disposable PostgreSQL database for UI review. 
 
 Pages include `/login`, `/register`, `/` dashboard, `/capture`, `/tasks`, `/goals`, `/calendar`, `/planner`, `/weekly`, `/routine`, `/habits`, `/focus`, `/time`, `/learn`, `/knowledge`, `/journal`, `/challenges`, `/notifications`, `/achievements`, `/analytics`, `/reports`, `/profile`, `/appearance`, `/admin`, and `/admin/cleanup`. Writes use authenticated sessions and CSRF protection. Admin initialization is idempotent and never changes an existing account password.
 
-The current unit/web test suite contains 48 tests. Run `mvn test` and `mvn package` before deployment.
+Master Admin invitation creation includes a per-module access checklist. New members inherit those selections, and Administration lets Master Admin change a regular member's modules later. Restricted modules are hidden from navigation and blocked on direct authenticated URLs. Existing users retain full feature access after the additive Flyway migration. The Class Routine page presents separate Monday–Sunday weekly charts for both members.
+
+Class Routine uses separate weekly load charts for each member. Times throughout the interface use 12-hour AM/PM display and selection, while form submissions keep the existing `HH:mm` format.
+
+The current unit/web test suite contains 52 tests. Run `mvn test` and `mvn package` before deployment.
 
 ## Limitations
 
@@ -48,3 +52,5 @@ See [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md) for the current tokens, theme behavior,
 
 
 The sidebar exposes 11 primary sections. Secondary workspace tools remain available from **System Management** at `/system`; removing a module from the main navigation does not remove its stored data. See [RESTRUCTURING_REPORT.md](RESTRUCTURING_REPORT.md) for the current implementation and verification status.
+
+On a phone, open TANDEM in Chrome on Android or Safari on iPhone and use the browser menu/share sheet to **Install app** or **Add to Home Screen**. The installed PWA opens without browser chrome and uses the responsive phone layout; a browser extension itself is desktop-only. Installation requires serving TANDEM from HTTPS (localhost is also trusted for local development).

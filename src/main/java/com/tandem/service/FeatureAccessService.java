@@ -1,0 +1,78 @@
+package com.tandem.service;
+
+import com.tandem.model.UserAccount;
+import org.springframework.stereotype.Service;
+
+import java.util.*;
+
+@Service
+public class FeatureAccessService {
+    public enum Feature {
+        TASKS("Tasks"), ATTACHMENTS("Task Attachments"), GOALS("Goals"), CALENDAR("Calendar"), PLANNER("24-Hour Planner"),
+        WEEKLY_PLAN("Weekly Plan"), CLASS_ROUTINE("Class Routine"), HABITS("Habits"),
+        FOCUS("Focus Mode"), TIME_TRACKING("Time Tracking"), LEARNING("Learning Paths"),
+        KNOWLEDGE("Knowledge Library"), JOURNAL("Journal"), DAILY_REVIEW("Daily Review"),
+        CHALLENGES("Challenges"), NOTIFICATIONS("Notifications"), ACHIEVEMENTS("Achievements"),
+        ANALYTICS("Analytics"), REPORTS("Reports"), QUICK_CAPTURE("Quick Capture");
+
+        private final String label;
+        Feature(String label) { this.label = label; }
+        public String id() { return name(); }
+        public String label() { return label; }
+    }
+
+    public record FeatureOption(String id, String label) {}
+
+    public List<FeatureOption> options() {
+        return Arrays.stream(Feature.values()).map(f -> new FeatureOption(f.id(), f.label())).toList();
+    }
+
+    public boolean enabled(UserAccount user, Feature feature) {
+        if (user == null || feature == null) return false;
+        if (user.getRole() == UserAccount.Role.MASTER_ADMIN) return true;
+        String value = user.getFeatureAccess();
+        return "ALL".equalsIgnoreCase(value == null ? "" : value.trim())
+                || Arrays.stream(value.split(",")).map(String::trim).anyMatch(feature.name()::equalsIgnoreCase);
+    }
+
+    public Set<String> enabledIds(UserAccount user) {
+        Set<String> result = new LinkedHashSet<>();
+        for (Feature feature : Feature.values()) if (enabled(user, feature)) result.add(feature.id());
+        return Collections.unmodifiableSet(result);
+    }
+
+    public String encode(Collection<String> selected) {
+        if (selected == null || selected.isEmpty()) return "";
+        EnumSet<Feature> parsed = EnumSet.noneOf(Feature.class);
+        for (String value : selected) {
+            try { parsed.add(Feature.valueOf(value.trim().toUpperCase(Locale.ROOT))); }
+            catch (RuntimeException ex) { throw new IllegalArgumentException("Unknown feature selection."); }
+        }
+        return String.join(",", parsed.stream().map(Feature::name).toList());
+    }
+
+    public Optional<Feature> requiredForPath(String path) {
+        if (path.equals("/attachments") || path.startsWith("/attachments/")
+                || path.matches("/tasks/\\d+/attachments(?:/.*)?")) return Optional.of(Feature.ATTACHMENTS);
+        if (path.equals("/tasks") || path.startsWith("/tasks/")) return Optional.of(Feature.TASKS);
+        if (path.equals("/goals") || path.startsWith("/goals/")) return Optional.of(Feature.GOALS);
+        if (path.equals("/calendar") || path.startsWith("/calendar/")) return Optional.of(Feature.CALENDAR);
+        if (path.equals("/planner") || path.startsWith("/planner/")) return Optional.of(Feature.PLANNER);
+        if (path.equals("/weekly") || path.startsWith("/weekly/")) return Optional.of(Feature.WEEKLY_PLAN);
+        if (path.equals("/routine") || path.startsWith("/routine/")) return Optional.of(Feature.CLASS_ROUTINE);
+        if (path.equals("/habits") || path.startsWith("/habits/")) return Optional.of(Feature.HABITS);
+        if (path.equals("/focus") || path.startsWith("/focus/")) return Optional.of(Feature.FOCUS);
+        if (path.equals("/time") || path.startsWith("/time/")) return Optional.of(Feature.TIME_TRACKING);
+        if (path.equals("/learn") || path.startsWith("/learn/")) return Optional.of(Feature.LEARNING);
+        if (path.equals("/knowledge") || path.startsWith("/knowledge/")) return Optional.of(Feature.KNOWLEDGE);
+        if (path.equals("/journal") || path.startsWith("/journal/")) return Optional.of(Feature.JOURNAL);
+        if (path.equals("/shutdown") || path.startsWith("/shutdown/")) return Optional.of(Feature.DAILY_REVIEW);
+        if (path.equals("/challenges") || path.startsWith("/challenges/")) return Optional.of(Feature.CHALLENGES);
+        if (path.equals("/notifications") || path.startsWith("/notifications/")) return Optional.of(Feature.NOTIFICATIONS);
+        if (path.equals("/achievements") || path.startsWith("/achievements/")) return Optional.of(Feature.ACHIEVEMENTS);
+        if (path.equals("/analytics") || path.startsWith("/analytics/")) return Optional.of(Feature.ANALYTICS);
+        if (path.equals("/reports") || path.startsWith("/reports/")) return Optional.of(Feature.REPORTS);
+        if (path.equals("/capture") || path.startsWith("/capture/")) return Optional.of(Feature.QUICK_CAPTURE);
+        return Optional.empty();
+    }
+}

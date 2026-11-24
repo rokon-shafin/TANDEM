@@ -107,3 +107,27 @@ This is not the final acceptance-complete redesign. It still needs PostgreSQL-ba
 - Productivity Tools now occupies a full-width Overview row with consistent five/three/two-column card grids at desktop/tablet/mobile breakpoints.
 - The test suite checks the native controls remain in the rendered routine page. Final `mvn -o package`: **48 tests pass**, executable JAR packaging succeeds.
 - The earlier added `/js/routine.js` reference was removed because no such script exists; the routine page no longer requests it.
+
+## Routine save error follow-up
+
+- Added an explicit persistence flush and a controller path for database exceptions, preserving form fields and logging the actual server-side exception instead of rendering only the generic request error. Conflict ID comparison is null-safe.
+- Tests now cover service create with exact times and the routine page response when persistence is rejected. Final test/package check: **52 tests pass; package succeeds**.
+- No PostgreSQL instance was available to reproduce the user’s exact storage failure, so the underlying database cause remains unverified. Check the application log if the new actionable error appears.
+
+## Routine and phone experience follow-up
+
+- The routine board now groups classes by weekday within My Routine and Partner’s Routine; multiple classes on a day appear together under one heading.
+- Tightened phone viewport and safe-area behavior, added narrow-screen routine styling, and updated PWA install metadata/instructions for Android and iPhone home-screen installation.
+- `mvn -o package` passed all 52 tests. No browser/device screenshots were available, so handset behavior remains to be visually confirmed.
+
+## Shared routine visibility follow-up
+
+- Restored separate My Routine and partner sections; the partner section uses the other active account’s display name. Classes remain grouped under weekday headings in both sections.
+- Conflict messages identify the matching saved class and its time. Full `mvn -o package` passed all 52 tests; live database contents remain unverified because PostgreSQL is not available in this environment.
+
+
+## Routine calendar and referral feature controls (2026-11-25)
+
+- Added a Monday–Sunday calendar that collects both members’ classes by day in start-time order. It shows each class’s time, subject, room, color, and owner. Detailed My Routine and partner-by-name weekday lists remain below it.
+- Invitation codes now carry the feature IDs selected by Master Admin. Registration copies those permissions to the account. Administration can later enable or remove modules for each regular account, and authenticated direct requests to restricted module routes are rejected server-side. Task attachments have a separate grant. Master Admin is exempt.
+- Added an additive V11 migration with default `ALL` for existing users and invitations, preserving existing access/data. Updated `.gitignore` to include migration SQL files in Git.

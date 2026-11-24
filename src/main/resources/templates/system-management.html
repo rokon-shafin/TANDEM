@@ -5,7 +5,7 @@
   <link rel="manifest" href="/manifest.webmanifest">
   <meta name="theme-color" content="#191827">
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <title>System Management · TANDEM</title>
   <th:block th:replace="~{fragments :: themeMeta}"></th:block>
   <script src="/js/theme-init.js"></script>
@@ -25,7 +25,7 @@
       <a class="system-link-card" href="/notifications"><span class="system-link-icon"><svg aria-hidden="true"><use href="/icons/tandem-ui.svg#notifications"></use></svg></span><span><b>Notifications</b><small>Review and manage workspace updates</small></span><span aria-hidden="true">→</span></a>
       <a class="system-link-card" href="/admin" sec:authorize="hasRole('MASTER_ADMIN')"><span class="system-link-icon"><svg aria-hidden="true"><use href="/icons/tandem-ui.svg#admin"></use></svg></span><span><b>Administration</b><small>Users, invitations, audit history, and recovery</small></span><span aria-hidden="true">→</span></a>
     </section>
-    <section class="panel secondary-tools"><div class="panel-head"><div><h2>Install on this device</h2><p>Use the installed app for a standalone workspace experience.</p></div><button class="secondary" id="installAppButton" type="button" hidden>Install TANDEM</button></div>
+    <section class="panel secondary-tools"><div class="panel-head"><div><h2>Install on this device</h2><p>On Android, open this site in Chrome and choose <b>Install app</b> or <b>Add to Home screen</b> from the browser menu. On iPhone, open it in Safari, tap Share, then <b>Add to Home Screen</b>. Open the new TANDEM icon for a phone-sized app view. Browser extensions are desktop-only.</p></div><button class="secondary" id="installAppButton" type="button" hidden>Install TANDEM</button></div>
     </section>
   </main>
 </div>

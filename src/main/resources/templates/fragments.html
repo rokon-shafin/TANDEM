@@ -18,16 +18,16 @@
   </div>
   <div class="nav-section-label">WORKSPACE</div>
   <a class="nav-link" href="/" title="Overview"><span class="nav-icon"><svg aria-hidden="true"><use href="/icons/tandem-ui.svg#dashboard"></use></svg></span><span class="nav-link-label">Overview</span></a>
-  <a class="nav-link" href="/planner" title="24-Hour Planner"><span class="nav-icon"><svg aria-hidden="true"><use href="/icons/tandem-ui.svg#planner"></use></svg></span><span class="nav-link-label">24-Hour Planner</span></a>
-  <a class="nav-link" href="/calendar" title="Calendar"><span class="nav-icon"><svg aria-hidden="true"><use href="/icons/tandem-ui.svg#calendar"></use></svg></span><span class="nav-link-label">Calendar</span></a>
-  <a class="nav-link" href="/routine" title="Class Routine"><span class="nav-icon"><svg aria-hidden="true"><use href="/icons/tandem-ui.svg#routine"></use></svg></span><span class="nav-link-label">Class Routine</span></a>
-  <a class="nav-link" href="/tasks" title="Tasks"><span class="nav-icon"><svg aria-hidden="true"><use href="/icons/tandem-ui.svg#tasks"></use></svg></span><span class="nav-link-label">Tasks</span></a>
-  <a class="nav-link" href="/goals" title="Goals"><span class="nav-icon"><svg aria-hidden="true"><use href="/icons/tandem-ui.svg#goals"></use></svg></span><span class="nav-link-label">Goals</span></a>
-  <a class="nav-link" href="/focus" title="Focus Mode"><span class="nav-icon"><svg aria-hidden="true"><use href="/icons/tandem-ui.svg#focus"></use></svg></span><span class="nav-link-label">Focus Mode</span></a>
+  <a class="nav-link" href="/planner" th:if="${currentUser.hasFeature('PLANNER')}" title="24-Hour Planner"><span class="nav-icon"><svg aria-hidden="true"><use href="/icons/tandem-ui.svg#planner"></use></svg></span><span class="nav-link-label">24-Hour Planner</span></a>
+  <a class="nav-link" href="/calendar" th:if="${currentUser.hasFeature('CALENDAR')}" title="Calendar"><span class="nav-icon"><svg aria-hidden="true"><use href="/icons/tandem-ui.svg#calendar"></use></svg></span><span class="nav-link-label">Calendar</span></a>
+  <a class="nav-link" href="/routine" th:if="${currentUser.hasFeature('CLASS_ROUTINE')}" title="Class Routine"><span class="nav-icon"><svg aria-hidden="true"><use href="/icons/tandem-ui.svg#routine"></use></svg></span><span class="nav-link-label">Class Routine</span></a>
+  <a class="nav-link" href="/tasks" th:if="${currentUser.hasFeature('TASKS')}" title="Tasks"><span class="nav-icon"><svg aria-hidden="true"><use href="/icons/tandem-ui.svg#tasks"></use></svg></span><span class="nav-link-label">Tasks</span></a>
+  <a class="nav-link" href="/goals" th:if="${currentUser.hasFeature('GOALS')}" title="Goals"><span class="nav-icon"><svg aria-hidden="true"><use href="/icons/tandem-ui.svg#goals"></use></svg></span><span class="nav-link-label">Goals</span></a>
+  <a class="nav-link" href="/focus" th:if="${currentUser.hasFeature('FOCUS')}" title="Focus Mode"><span class="nav-icon"><svg aria-hidden="true"><use href="/icons/tandem-ui.svg#focus"></use></svg></span><span class="nav-link-label">Focus Mode</span></a>
   <div class="nav-section-label">INSIGHTS</div>
-  <a class="nav-link" href="/analytics" title="Analytics"><span class="nav-icon"><svg aria-hidden="true"><use href="/icons/tandem-ui.svg#analytics"></use></svg></span><span class="nav-link-label">Analytics</span></a>
-  <a class="nav-link" href="/achievements" title="Achievements"><span class="nav-icon"><svg aria-hidden="true"><use href="/icons/tandem-ui.svg#achievement"></use></svg></span><span class="nav-link-label">Achievements</span></a>
-  <a class="nav-link" href="/reports" title="Reports"><span class="nav-icon"><svg aria-hidden="true"><use href="/icons/tandem-ui.svg#reports"></use></svg></span><span class="nav-link-label">Reports</span></a>
+  <a class="nav-link" href="/analytics" th:if="${currentUser.hasFeature('ANALYTICS')}" title="Analytics"><span class="nav-icon"><svg aria-hidden="true"><use href="/icons/tandem-ui.svg#analytics"></use></svg></span><span class="nav-link-label">Analytics</span></a>
+  <a class="nav-link" href="/achievements" th:if="${currentUser.hasFeature('ACHIEVEMENTS')}" title="Achievements"><span class="nav-icon"><svg aria-hidden="true"><use href="/icons/tandem-ui.svg#achievement"></use></svg></span><span class="nav-link-label">Achievements</span></a>
+  <a class="nav-link" href="/reports" th:if="${currentUser.hasFeature('REPORTS')}" title="Reports"><span class="nav-icon"><svg aria-hidden="true"><use href="/icons/tandem-ui.svg#reports"></use></svg></span><span class="nav-link-label">Reports</span></a>
   <div class="nav-section-label">ACCOUNT</div>
   <a class="nav-link" href="/system" title="System Management"><span class="nav-icon"><svg aria-hidden="true"><use href="/icons/tandem-ui.svg#system"></use></svg></span><span class="nav-link-label">System Management</span></a>
   <div class="sidebar-spacer"></div>
@@ -40,8 +40,8 @@
   </form>
   <script th:src="@{/js/customize.js}" defer></script>
   <script th:src="@{/js/confirm-actions.js}" defer></script>
-  <script th:src="@{/js/time-picker.js}" defer></script>
-  <script th:src="@{/js/notifications.js}" defer></script>
+  <script th:src="@{/js/time-picker.js(v='20261125-12h-fix1')}" defer></script>
+  <script th:if="${currentUser.hasFeature('NOTIFICATIONS')}" th:src="@{/js/notifications.js}" defer></script>
 </nav>
 </body>
 </html>

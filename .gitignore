@@ -5,6 +5,7 @@ target/
 !.env.example
 *.dump
 *.sql
+!src/main/resources/db/migration/*.sql
 .idea/
 .vscode/
 .DS_Store

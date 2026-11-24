@@ -21,6 +21,28 @@ Audit/implementation date: 2026-11-23
 
 Authentication, invitation registration, role-based admin pages, tasks, goals, calendar, analytics, achievement rules, focus, journal, challenges, notifications, attachments, CSV reports, admin cleanup, class routines, planner, habits, weekly plans, learning paths, knowledge items, quick capture, time tracking, daily review, and account appearance preferences remain in place.
 
+## Routine calendar and feature access continuation (2026-11-25)
+
+- Added a seven-day routine calendar with each member’s classes together by weekday and start time, including class time, room, color, and owner. The existing My Routine and partner-by-display-name listings remain below as detailed editable lists; no routine records or existing scheduling behavior are replaced.
+- Added per-feature invitation permissions and an Administration control to change an existing regular member’s module access later, including task attachments. Feature permissions are enforced in server-side route handling, not just by hiding navigation links. Master Admin remains unrestricted. Existing accounts default to `ALL` through an additive Flyway migration, and empty selections correctly mean no optional modules.
+- Updated `.gitignore` so database migration SQL is included in repository pushes; otherwise the new V11 migration would have been silently omitted.
+- Verification: `mvn -o package` — **56 tests, 0 failures, 0 errors, 0 skipped; BUILD SUCCESS**. The packaged JAR includes V11. A live PostgreSQL migration/registration round-trip and browser screenshots remain unverified because PostgreSQL/browser access is unavailable.
+
+## Member routine charts and 12-hour time display (2026-11-25)
+
+- Replaced the combined calendar plus repeated listings with two member-specific weekly schedule charts. Each has daily load bars, class cards, room/instructor details, and edit actions; existing routine records and authorization are retained.
+- Standardized displayed times and the shared time selector to 12-hour `AM/PM` across the app. The form still submits ISO `HH:mm` values, preserving LocalTime binding and database compatibility.
+- Placed the class form above both charts, set the charts side by side on desktop and stacked on narrower screens, and added shared min-width, form-grid, and text-wrapping rules to reduce clipping and misalignment across modules. Changed the picker URL version so installed browsers fetch the updated selector script.
+- Fixed the reported selector failure: an incomplete selection had dispatched `change`, which reset all three controls. It now preserves partial selections and updates the submitted time only after all three values are chosen.
+- `mvn -o package` passed **56 tests, 0 failures, 0 errors, 0 skipped**. Browser interaction and phone screenshots remain unverified in this environment.
+
+## Personalized routine order and quick theme switch (2026-11-25)
+
+- Stacked the routine charts vertically. The controller already builds the first chart from the authenticated account's owned classes, so each member sees their own chart first and the other member's chart below.
+- Added a top-bar Light/Dark control that saves the selected mode to the account and updates the current page immediately. Other appearance choices are preserved.
+- Standardized shared navigation/action icon sizing and alignment with accompanying labels.
+- Added request tests for both directions of the theme toggle and a rendered routine-order assertion. `mvn -o package`: **58 tests passed**.
+
 ## Partially implemented / not completed
 
 - The four theme choices do not yet have consistent full-component styling; System theme overrides are partial.
@@ -129,3 +151,21 @@ Verified by running after these changes: `mvn -Dmaven.repo.local=/tmp/tandem-m2 
 - Expanded shared theme-token rules for buttons/controls, routine/calendar items, dashboard shortcuts/charts, and Focus Mode.
 - Verification: `mvn -o test` (48 passed) and `mvn -o package` succeeded. No migration or production DB action was performed. PostgreSQL/browser were unavailable, so persistence round-trips, browser fullscreen/time-picker interaction, viewport checks, and full page-by-page theme verification remain unverified. See `TEST_REPORT.md` and `RESTRUCTURING_REPORT.md`.
 - Final follow-up package rerun after Overview shortcut coverage was added: **48 tests passed** and the executable JAR packaged successfully.
+
+## Routine request-error follow-up
+
+- Routine creation now flushes its insert before returning, so SQL constraints fail within the create request. The controller logs persistence exceptions and returns the user to the populated form with a clear message instead of the generic Request error screen.
+- The conflict check now compares IDs null-safely. Added successful service-save and database-rejection MVC tests. Final verification: 52 tests pass and `mvn -o package` succeeds.
+- The actual local/Neon database exception could not be reproduced because PostgreSQL is unavailable in this environment. The detailed server log is needed if the app continues to reject a valid routine.
+
+## Routine grouping and phone app follow-up
+
+- Class schedules are grouped separately by owner and weekday, with every class for that day shown beneath one day heading.
+- Added mobile safe-area viewport metadata across pages, compact phone layout rules, PWA standalone display preferences, and Android/iPhone add-to-home-screen instructions in System Management. Browser extensions are documented as desktop-only; users should install the PWA from the normal HTTPS site.
+- MVC test covers multiple Monday classes under one weekday heading. `mvn -o package`: **52 tests pass; BUILD SUCCESS**. Real-device screenshots/browser testing remain unverified.
+
+## Shared weekday visibility follow-up
+
+- Restored separate My Routine and partner sections, with the partner heading taken from the other active account’s saved display name. Each section groups its classes by weekday.
+- Overlap errors now name the saved subject, weekday, and time range so an existing row that blocks a submission is identifiable.
+- Full package verification: 52 tests pass; PostgreSQL is unavailable here, so the user's live rows could not be inspected directly.

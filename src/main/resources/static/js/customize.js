@@ -16,6 +16,50 @@
   const customize = document.getElementById('customizeToggle');
   const customizer = document.getElementById('customizer');
   if (!sidebar) return;
+  const topbar = document.querySelector('.topbar');
+  if (topbar && !document.getElementById('quickThemeToggle')) {
+    const themeButton = document.createElement('button');
+    themeButton.type = 'button';
+    themeButton.id = 'quickThemeToggle';
+    themeButton.className = 'theme-toggle';
+    const renderThemeButton = () => {
+      const dark = root.dataset.theme === 'dark';
+      const icon = dark
+        ? '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2m0 16v2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M2 12h2m16 0h2M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42"></path></svg>'
+        : '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 15.2A8.7 8.7 0 0 1 8.8 3.5 8.9 8.9 0 1 0 20.5 15.2Z"></path></svg>';
+      const action = dark ? 'Light mode' : 'Dark mode';
+      themeButton.innerHTML = `${icon}<span>${action}</span>`;
+      themeButton.setAttribute('aria-label', `Switch to ${action.toLowerCase()}`);
+      themeButton.setAttribute('aria-pressed', String(dark));
+      themeButton.title = `Switch to ${action.toLowerCase()}`;
+    };
+    renderThemeButton();
+    const actionHost = topbar.querySelector('.dashboard-actions, .top-actions');
+    (actionHost || topbar).append(themeButton);
+    themeButton.addEventListener('click', async () => {
+      if (themeButton.disabled) return;
+      themeButton.disabled = true;
+      const csrf = sidebar.querySelector('input[name="_csrf"]')?.value;
+      try {
+        const response = await fetch('/profile/theme', {
+          method: 'POST', credentials: 'same-origin',
+          headers: { Accept: 'application/json', ...(csrf ? { 'X-CSRF-TOKEN': csrf } : {}) }
+        });
+        if (!response.ok) throw new Error('Theme preference could not be saved.');
+        const result = await response.json();
+        root.dataset.theme = String(result.theme).toLowerCase();
+        sidebar.dataset.theme = result.theme;
+        write('tandem-mode', result.theme);
+        document.querySelectorAll('#modeChoice,#pageModeChoice').forEach(choice => { choice.value = result.theme; });
+        document.querySelector('meta[name="tandem-theme"]')?.setAttribute('content', result.theme);
+        renderThemeButton();
+      } catch {
+        themeButton.title = 'Could not save the theme. Please try again.';
+      } finally {
+        themeButton.disabled = false;
+      }
+    });
+  }
   const currentPath = location.pathname.replace(/\/$/, '') || '/';
   let activeLink = null;
   sidebar.querySelectorAll('.nav-link').forEach(link => {

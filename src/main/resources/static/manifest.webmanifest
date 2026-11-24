@@ -3,8 +3,10 @@
   "short_name": "TANDEM",
   "description": "Shared productivity and personal routine workspace",
   "start_url": "/",
+  "id": "/",
   "scope": "/",
   "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
   "background_color": "#f3f6fb",
   "theme_color": "#152238",
   "icons": [

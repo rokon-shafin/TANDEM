@@ -31,6 +31,11 @@ public class GlobalExceptionHandler {
         return render(HttpStatus.FORBIDDEN, "Access denied", "You do not have permission to perform that action.", model, response);
     }
 
+    @ExceptionHandler(FeatureAccessDeniedException.class)
+    public String featureForbidden(FeatureAccessDeniedException ex, Model model, HttpServletResponse response) {
+        return render(HttpStatus.FORBIDDEN, "Feature unavailable", ex.getMessage(), model, response);
+    }
+
     @ExceptionHandler({NoSuchElementException.class, NoResourceFoundException.class})
     public String notFound(Exception ex, Model model, HttpServletResponse response) {
         return render(HttpStatus.NOT_FOUND, "Record not found", "The requested record could not be found.", model, response);
