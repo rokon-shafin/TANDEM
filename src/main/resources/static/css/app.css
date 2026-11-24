@@ -557,3 +557,11 @@ body.sidebar-open { overflow: hidden; }
 .routine-legend span { display:inline-flex; align-items:center; gap:6px; }
 .routine-legend i { width:10px; height:10px; border-radius:50%; background:var(--color-primary); }
 .routine-legend i.partner-class { background:var(--color-success); }
+
+/* Keep routine times on the browser's native, accessible time picker. */
+.routine-layout input[type="time"][data-native-time] { display:block; width:100%; min-width:0; min-height:54px; padding:10px 14px; border:1px solid var(--color-border); border-radius:12px; background:var(--color-control); color:var(--color-control-text); color-scheme:inherit; font-size:16px; font-variant-numeric:tabular-nums; cursor:pointer; }
+.routine-layout input[type="time"][data-native-time]:focus-visible { outline:3px solid var(--color-primary); outline-offset:2px; }
+.productivity-tools-card { width:100%; margin:18px 0; }
+.productivity-tools-card .tool-shortcuts { grid-template-columns:repeat(5,minmax(150px,1fr)); }
+@media(max-width:1100px){.productivity-tools-card .tool-shortcuts{grid-template-columns:repeat(3,minmax(145px,1fr));}}
+@media(max-width:650px){.productivity-tools-card .tool-shortcuts{grid-template-columns:repeat(2,minmax(0,1fr));}}

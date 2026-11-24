@@ -68,7 +68,7 @@ Quick Capture, Habits, Time Tracking, Challenges, Learning Paths, Knowledge Base
 
 ## Verification
 
-- `mvn -o test`: **47 tests, 0 failures, 0 errors, 0 skipped; BUILD SUCCESS** using Java 25. Includes five MVC time-binding examples (08:00–09:30, 10:00–11:30, 13:00–14:30, 15:30–17:00, 18:00–20:00) and an invalid-order validation case.
+- `mvn -o test`: **48 tests, 0 failures, 0 errors, 0 skipped; BUILD SUCCESS** using Java 25. Includes five MVC time-binding examples (08:00–09:30, 10:00–11:30, 13:00–14:30, 15:30–17:00, 18:00–20:00) and an invalid-order validation case.
 - `mvn -o package`: **BUILD SUCCESS**; executable JAR built.
 - MockMvc rendered Overview with empty datasets, Calendar day view with a scheduled activity and class routine, and System Management for regular and master-admin roles.
 - Static navigation test confirms exactly 11 primary links and verifies secondary tools are linked from the Overview. Dashboard rendering also checks Quick Access and absence of the removed habit heading.
@@ -99,4 +99,11 @@ For the existing Render deployment, follow [DEPLOYMENT.md](DEPLOYMENT.md): confi
 ## Remaining work
 
 This is not the final acceptance-complete redesign. It still needs PostgreSQL-backed full-page tests for both roles, real production-like migration/query validation, end-to-end workflows, full responsive browser screenshots at the requested widths, JavaScript/browser console checks, comprehensive chart/report modules, and a page-by-page visual redesign and theme audit.
-- Final package rerun included the added static coverage for all ten Quick Access modules and five Overview quick actions: **47 tests passed**, then executable JAR packaging succeeded.
+- Final package rerun included the added static coverage for all ten Quick Access modules and five Overview quick actions: **48 tests passed**, then executable JAR packaging succeeded.
+
+## Screenshot follow-up (2026-11-25)
+
+- The supplied routine screenshot showed the custom hour/minute selector from `time-picker.js`, which hid the actual `input[type=time]`. Routine create and edit controls now carry `data-native-time`, leaving the browser's native picker visible and selectable; saved values remain `HH:mm` and continue binding to `LocalTime`.
+- Productivity Tools now occupies a full-width Overview row with consistent five/three/two-column card grids at desktop/tablet/mobile breakpoints.
+- The test suite checks the native controls remain in the rendered routine page. Final `mvn -o package`: **48 tests pass**, executable JAR packaging succeeds.
+- The earlier added `/js/routine.js` reference was removed because no such script exists; the routine page no longer requests it.

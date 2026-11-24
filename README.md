@@ -37,7 +37,7 @@ A demo-only profile seeds a fresh disposable PostgreSQL database for UI review. 
 
 Pages include `/login`, `/register`, `/` dashboard, `/capture`, `/tasks`, `/goals`, `/calendar`, `/planner`, `/weekly`, `/routine`, `/habits`, `/focus`, `/time`, `/learn`, `/knowledge`, `/journal`, `/challenges`, `/notifications`, `/achievements`, `/analytics`, `/reports`, `/profile`, `/appearance`, `/admin`, and `/admin/cleanup`. Writes use authenticated sessions and CSRF protection. Admin initialization is idempotent and never changes an existing account password.
 
-The current unit/web test suite contains 47 tests. Run `mvn test` and `mvn package` before deployment.
+The current unit/web test suite contains 48 tests. Run `mvn test` and `mvn package` before deployment.
 
 ## Limitations
 

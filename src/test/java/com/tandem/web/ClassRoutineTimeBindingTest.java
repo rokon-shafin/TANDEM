@@ -27,6 +27,7 @@ import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 @WebMvcTest(com.tandem.controller.ClassRoutineController.class)
@@ -39,6 +40,20 @@ class ClassRoutineTimeBindingTest {
     @MockBean RememberMeServices rememberMeServices;
     @MockBean com.tandem.security.LoginRateLimiter loginRateLimiter;
     @MockBean JdbcTemplate jdbc;
+
+    @Test
+    void routinePageKeepsVisibleNativeTimePickers() throws Exception {
+        UserAccount member = account();
+        when(users.findByEmailIgnoreCase("member@example.test")).thenReturn(Optional.of(member));
+        when(routines.list(member)).thenReturn(List.of());
+
+        mvc.perform(get("/routine").with(user("member@example.test").roles("USER")))
+                .andExpect(status().isOk())
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("type=\"time\"")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("data-native-time")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("name=\"startTime\"")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("name=\"endTime\"")));
+    }
 
     @ParameterizedTest
     @CsvSource({"08:00,09:30", "10:00,11:30", "13:00,14:30", "15:30,17:00", "18:00,20:00"})

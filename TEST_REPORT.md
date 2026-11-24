@@ -37,10 +37,16 @@ The repository's Maven-managed Flyway version is 11.7.2. The attempted dependenc
 
 ## 2026-11-25 routine/focus/Overview follow-up
 
-- `mvn -o test` — **47 tests, 0 failures, 0 errors, 0 skipped; BUILD SUCCESS** on Java 25.
+- `mvn -o test` — **48 tests, 0 failures, 0 errors, 0 skipped; BUILD SUCCESS** on Java 25.
 - `mvn -o package` — **BUILD SUCCESS**, executable JAR produced.
 - Added six MVC cases for native routine time submission, covering all five requested time ranges and invalid start/end order. The request binder delivered the selected values to service calls as the expected `LocalTime` values.
 - Dashboard, calendar, primary navigation, and system hub slice tests pass. Dashboard test checks Quick Access and confirms the Today's habits panel is absent.
 - No actual routine repository/Neon persistence round-trip or CRUD test ran: PostgreSQL is not listening on `localhost:5432`. No browser is available, so native picker interaction, fullscreen behavior, screenshots/viewports, dark/light comparison, and browser console remain unverified.
 - No Flyway migration was added or run. No production database was contacted or modified.
-- Final `mvn -o package` rerun after adding the shortcut coverage test: **47 tests, 0 failures, 0 errors, 0 skipped**, followed by successful executable JAR repackage.
+- Final `mvn -o package` rerun after adding the shortcut coverage test: **48 tests, 0 failures, 0 errors, 0 skipped**, followed by successful executable JAR repackage.
+
+## Routine picker and Overview layout follow-up (2026-11-25)
+
+- The routine page render test verifies its four create/edit controls remain visible native `type=time` inputs and are excluded from the custom picker enhancement.
+- The five native time-value binding examples, invalid-order validation, dashboard tool rendering, all requested shortcut paths, and full suite passed in `mvn -o package`: **48 tests, 0 failures, 0 errors, 0 skipped; BUILD SUCCESS**.
+- Browser-native picker interaction and visual alignment are not screenshot-verified in this environment; the supplied screenshot shows the prior custom picker that this change now bypasses.

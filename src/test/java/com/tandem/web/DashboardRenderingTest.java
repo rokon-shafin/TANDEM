@@ -73,6 +73,7 @@ class DashboardRenderingTest {
                 .andExpect(content().string(org.hamcrest.Matchers.containsString("Focus time by day")))
                 .andExpect(content().string(org.hamcrest.Matchers.containsString("Productivity insights")))
                 .andExpect(content().string(org.hamcrest.Matchers.containsString("Quick Access")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("Productivity Tools")))
                 .andExpect(content().string(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("Today’s habits"))));
     }
 }
