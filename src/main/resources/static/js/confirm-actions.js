@@ -3,14 +3,14 @@
   const dialog = document.createElement('dialog');
   dialog.className = 'confirm-dialog';
   dialog.setAttribute('aria-labelledby', 'confirm-title');
-  dialog.innerHTML = '<form method="dialog"><h2 id="confirm-title">Confirm action</h2><p class="confirm-message"></p><div class="confirm-actions"><button value="cancel" class="secondary" autofocus>Cancel</button><button value="confirm" class="danger">Continue</button></div></form>';
+  dialog.innerHTML = '<form method="dialog"><h2 id="confirm-title">Confirm action</h2><p class="confirm-message"></p><div class="confirm-actions"><button value="cancel" class="secondary" autofocus>Cancel</button><button type="submit" value="confirm" class="danger">Continue</button></div></form>';
   document.body.append(dialog);
   let pending = null;
   const confirmed = new WeakSet();
 
   document.addEventListener('submit', event => {
     const form = event.target;
-    if (!(form instanceof HTMLFormElement)) return;
+    if (!(form instanceof HTMLFormElement) || form.closest('.confirm-dialog')) return;
     const button = event.submitter;
     if (confirmed.has(form)) { confirmed.delete(form); return; }
     const excluded = form.closest('.planner-form, .compact-edit, .timeline-panel, .timer-panel');

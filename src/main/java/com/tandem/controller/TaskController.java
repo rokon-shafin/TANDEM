@@ -4,6 +4,7 @@ import com.tandem.model.*;
 import com.tandem.repository.*;
 import com.tandem.service.AttachmentService;
 import com.tandem.service.TaskService;
+import com.tandem.service.MemberDataVisibilityService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
 import org.springframework.data.domain.PageRequest;
@@ -25,10 +26,11 @@ public class TaskController {
     private final TaskService service;
     private final TaskHistoryRepository history;
     private final AttachmentService attachments;
+    private final MemberDataVisibilityService dataVisibility;
 
     TaskController(TaskRepository tasks, UserAccountRepository users, TaskService service,
-                   TaskHistoryRepository history, AttachmentService attachments) {
-        this.tasks = tasks; this.users = users; this.service = service; this.history = history; this.attachments = attachments;
+                   TaskHistoryRepository history, AttachmentService attachments, MemberDataVisibilityService dataVisibility) {
+        this.tasks = tasks; this.users = users; this.service = service; this.history = history; this.attachments = attachments; this.dataVisibility=dataVisibility;
     }
 
     record TaskForm(@NotBlank @Size(max=160) String title, @Size(max=2000) String description,
@@ -66,7 +68,7 @@ public class TaskController {
         TaskRecord task = tasks.findWithOwnerById(id).orElseThrow();
         UserAccount user = actor(auth); boolean admin = user.getRole() == UserAccount.Role.MASTER_ADMIN;
         if (task.getDeletedAt()!=null && !admin) throw new org.springframework.security.access.AccessDeniedException("This task has been removed.");
-        if (task.isHiddenFromMembers() && !admin && !task.getOwner().getId().equals(user.getId())) throw new org.springframework.security.access.AccessDeniedException("This task is hidden from members.");
+        if (!dataVisibility.mayView(task.getOwner(),user,"TASKS",!task.isHiddenFromMembers())) throw new org.springframework.security.access.AccessDeniedException("This task is hidden from members.");
         model.addAttribute("task", task); model.addAttribute("currentUser", user); model.addAttribute("attachments", attachments.forTask(id));
         model.addAttribute("history", history.findTop50ByTaskIdOrderByCreatedAtDesc(id));
         model.addAttribute("statuses", TaskRecord.Status.values()); model.addAttribute("members", admin ? users.findAll() : List.of());

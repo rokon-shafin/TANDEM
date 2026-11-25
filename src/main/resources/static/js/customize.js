@@ -9,6 +9,15 @@
   root.dataset.bg = (serverPrefs.background || read('tandem-background', 'CLOUD')).toLowerCase();
   root.classList.toggle('reduce-motion', serverPrefs.reduceMotion === 'true' || read('tandem-motion', 'on') === 'off');
   root.classList.toggle('compact-density', serverPrefs.compact === 'true');
+  const viewportMeta = document.querySelector('meta[name="viewport"]');
+  const mobileViewportContent = viewportMeta?.content || 'width=device-width,initial-scale=1,viewport-fit=cover';
+  const setDesktopSite = enabled => {
+    write('tandem-desktop-site', enabled ? 'on' : 'off');
+    const fitScale = Math.min(1, (window.screen?.width || window.innerWidth) / 1024);
+    if (viewportMeta) viewportMeta.content = enabled ? `width=1024,initial-scale=${fitScale.toFixed(2)},maximum-scale=5` : mobileViewportContent;
+    document.body.classList.toggle('desktop-site', enabled);
+  };
+  setDesktopSite(read('tandem-desktop-site', 'off') === 'on');
   if (read('tandem-sidebar', 'open') === 'closed' && innerWidth > 780) body.classList.add('sidebar-collapsed');
 
   const sidebar = document.querySelector('.sidebar');
@@ -16,7 +25,18 @@
   const customize = document.getElementById('customizeToggle');
   const customizer = document.getElementById('customizer');
   if (!sidebar) return;
+  const routineDialog = document.createElement('dialog');
+  routineDialog.className = 'routine-editor-dialog';
+  routineDialog.setAttribute('aria-label', 'Edit class routine');
+  document.body.appendChild(routineDialog);
+  let restoreRoutineForm = null;
   const topbar = document.querySelector('.topbar');
+  const topActions = topbar ? (topbar.querySelector('.dashboard-actions, .top-actions') || (() => {
+    const host = document.createElement('div');
+    host.className = 'top-actions';
+    topbar.append(host);
+    return host;
+  })()) : null;
   if (topbar && !document.getElementById('quickThemeToggle')) {
     const themeButton = document.createElement('button');
     themeButton.type = 'button';
@@ -34,8 +54,7 @@
       themeButton.title = `Switch to ${action.toLowerCase()}`;
     };
     renderThemeButton();
-    const actionHost = topbar.querySelector('.dashboard-actions, .top-actions');
-    (actionHost || topbar).append(themeButton);
+    (topActions || topbar).append(themeButton);
     themeButton.addEventListener('click', async () => {
       if (themeButton.disabled) return;
       themeButton.disabled = true;
@@ -60,6 +79,26 @@
       }
     });
   }
+  if (topbar && !document.getElementById('desktopSiteToggle')) {
+    const desktopButton = document.createElement('button');
+    desktopButton.type = 'button';
+    desktopButton.id = 'desktopSiteToggle';
+    desktopButton.className = 'desktop-site-toggle';
+    const renderDesktopButton = () => {
+      const enabled = read('tandem-desktop-site', 'off') === 'on';
+      desktopButton.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="2"></rect><path d="M8 21h8m-4-4v4"></path></svg><span>Desktop site</span>';
+      desktopButton.setAttribute('aria-pressed', String(enabled));
+      desktopButton.setAttribute('aria-label', `Turn desktop site ${enabled ? 'off' : 'on'}`);
+      desktopButton.title = `Desktop site ${enabled ? 'on' : 'off'}`;
+      desktopButton.classList.toggle('active', enabled);
+    };
+    (topActions || topbar).append(desktopButton);
+    renderDesktopButton();
+    desktopButton.addEventListener('click', () => {
+      setDesktopSite(read('tandem-desktop-site', 'off') !== 'on');
+      renderDesktopButton();
+    });
+  }
   const currentPath = location.pathname.replace(/\/$/, '') || '/';
   let activeLink = null;
   sidebar.querySelectorAll('.nav-link').forEach(link => {
@@ -74,32 +113,106 @@
   menu.className = 'mobile-menu-trigger'; menu.type = 'button'; menu.textContent = '☰'; menu.setAttribute('aria-label', 'Open navigation');
   menu.setAttribute('aria-controls', 'main-navigation'); menu.setAttribute('aria-expanded', 'false');
   document.body.appendChild(menu);
-  const overlay = document.createElement('button'); overlay.type = 'button'; overlay.className = 'mobile-overlay'; overlay.setAttribute('aria-label', 'Close navigation'); document.body.appendChild(overlay);
+  const drawer = document.createElement('dialog');
+  drawer.className = 'mobile-navigation-dialog';
+  drawer.setAttribute('aria-label', 'Main navigation');
+  document.body.appendChild(drawer);
+  const originalSidebarParent = sidebar.parentElement;
+  const sidebarPlaceholder = document.createComment('main-navigation-placeholder');
+  sidebar.before(sidebarPlaceholder);
+  drawer.append(sidebar);
+  const close = document.createElement('button');
+  close.type = 'button'; close.className = 'mobile-drawer-close'; close.textContent = '×';
+  close.setAttribute('aria-label', 'Close navigation');
+  sidebar.querySelector('.brand-line')?.append(close);
   const mobileBreakpoint = window.matchMedia('(max-width: 780px)');
-  const syncDrawerState = () => {
-    if (!mobileBreakpoint.matches) { body.classList.remove('sidebar-open'); menu.setAttribute('aria-expanded', 'false'); sidebar.inert = false; sidebar.removeAttribute('aria-hidden'); return; }
-    const closed = !body.classList.contains('sidebar-open');
-    sidebar.inert = closed; sidebar.setAttribute('aria-hidden', String(closed));
-    menu.setAttribute('aria-expanded', String(!closed));
-  };
-  const closeDrawer = (returnFocus = false) => { body.classList.remove('sidebar-open'); syncDrawerState(); if (returnFocus) menu.focus(); };
-  menu.addEventListener('click', () => { body.classList.add('sidebar-open'); syncDrawerState(); sidebar.querySelector('.nav-link')?.focus(); });
-  overlay.addEventListener('click', () => closeDrawer(true));
-  sidebar.querySelectorAll('a.nav-link').forEach(link => link.addEventListener('click', () => closeDrawer()));
-  document.addEventListener('keydown', event => {
-    if (!body.classList.contains('sidebar-open')) return;
-    if (event.key === 'Escape') { closeDrawer(true); return; }
-    if (event.key === 'Tab') {
-      const focusable = [...sidebar.querySelectorAll('a[href], button:not([disabled]), input:not([disabled])')];
-      const first = focusable[0], last = focusable.at(-1);
-      if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
-      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
+  let linkNavigation = false;
+  const restoreSidebar = () => {
+    if (sidebar.parentElement === drawer) {
+      if (sidebarPlaceholder.isConnected) sidebarPlaceholder.replaceWith(sidebar);
+      else originalSidebarParent.append(sidebar);
     }
+    sidebar.inert = false;
+    sidebar.removeAttribute('aria-hidden');
+  };
+  const closeDrawer = (returnFocus = false, afterNavigation = false) => {
+    body.classList.remove('sidebar-open');
+    linkNavigation = afterNavigation;
+    if (drawer.open) drawer.close();
+    if (!mobileBreakpoint.matches) restoreSidebar();
+    if (returnFocus) menu.focus();
+  };
+  const syncDrawerState = () => {
+    if (mobileBreakpoint.matches) {
+      if (sidebar.parentElement !== drawer) {
+        if (!sidebarPlaceholder.isConnected) sidebar.before(sidebarPlaceholder);
+        drawer.append(sidebar);
+      }
+      sidebar.inert = !drawer.open;
+      sidebar.setAttribute('aria-hidden', String(!drawer.open));
+      if (!drawer.open) body.classList.remove('sidebar-open');
+      return;
+    }
+    body.classList.remove('sidebar-open');
+    if (drawer.open) drawer.close();
+    restoreSidebar();
+    menu.setAttribute('aria-expanded', 'false');
+  };
+  menu.addEventListener('click', () => {
+    if (!mobileBreakpoint.matches) return;
+    sidebar.inert = false;
+    sidebar.removeAttribute('aria-hidden');
+    body.classList.add('sidebar-open');
+    drawer.showModal();
+    menu.setAttribute('aria-expanded', 'true');
+    close.focus();
+  });
+  close.addEventListener('click', () => closeDrawer(true));
+  drawer.addEventListener('click', event => { if (event.target === drawer) closeDrawer(true); });
+  drawer.addEventListener('close', () => {
+    body.classList.remove('sidebar-open');
+    menu.setAttribute('aria-expanded', 'false');
+    if (mobileBreakpoint.matches) {
+      if (linkNavigation) requestAnimationFrame(() => { sidebar.inert = true; sidebar.setAttribute('aria-hidden', 'true'); });
+      else { sidebar.inert = true; sidebar.setAttribute('aria-hidden', 'true'); menu.focus(); }
+    } else restoreSidebar();
+    linkNavigation = false;
+  });
+  sidebar.querySelectorAll('a.nav-link').forEach(link => link.addEventListener('click', () => closeDrawer(false, true)));
+  document.addEventListener('click', event => {
+    const target = event.target instanceof Element ? event.target : null;
+    const summary = target?.closest('.routine-edit > summary');
+    if (!summary) return;
+    const form = summary.parentElement.querySelector(':scope > form');
+    if (!form) return;
+    event.preventDefault();
+    if (routineDialog.open) return;
+    const placeholder = document.createComment('routine-editor-placeholder');
+    form.before(placeholder);
+    form.classList.add('routine-editor-form');
+    restoreRoutineForm = () => {
+      placeholder.replaceWith(form);
+      form.classList.remove('routine-editor-form');
+      restoreRoutineForm = null;
+    };
+    const heading = document.createElement('h2');
+    heading.textContent = 'Edit class routine';
+    routineDialog.replaceChildren(heading, form);
+    routineDialog.showModal();
+  });
+  document.addEventListener('click', event => {
+    const target = event.target instanceof Element ? event.target : null;
+    if (target?.closest('.routine-edit-close')) routineDialog.close();
+  });
+  routineDialog.addEventListener('click', event => { if (event.target === routineDialog) routineDialog.close(); });
+  routineDialog.addEventListener('close', () => {
+    restoreRoutineForm?.();
+    routineDialog.replaceChildren();
   });
   mobileBreakpoint.addEventListener?.('change', syncDrawerState);
   syncDrawerState();
   collapse?.addEventListener('click', () => {
-    if (innerWidth <= 780) body.classList.remove('sidebar-open');
+    if (innerWidth <= 780) closeDrawer(true);
     else { body.classList.toggle('sidebar-collapsed'); write('tandem-sidebar', body.classList.contains('sidebar-collapsed') ? 'closed' : 'open'); }
   });
   customize?.addEventListener('click', () => customizer?.classList.toggle('open'));

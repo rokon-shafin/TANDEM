@@ -43,6 +43,7 @@ class CalendarRenderingTest {
     @MockBean UserAccountRepository users;
     @MockBean ScheduledActivityRepository scheduledActivities;
     @MockBean ClassRoutineRepository classRoutines;
+    @MockBean com.tandem.service.MemberDataVisibilityService visibility;
     @MockBean PersistentTokenRepository persistentTokens;
     @MockBean RememberMeServices rememberMeServices;
     @MockBean com.tandem.security.LoginRateLimiter loginRateLimiter;
@@ -66,6 +67,7 @@ class CalendarRenderingTest {
         when(scheduledActivities.findPotentialOccurrencesBetween(anyLong(), anyBoolean(), any(), any(), any()))
                 .thenReturn(List.of(activity));
         when(classRoutines.findVisibleToWorkspace()).thenReturn(List.of(course));
+        when(visibility.mayView(any(), any(), anyString(), anyBoolean())).thenReturn(true);
 
         mvc.perform(get("/calendar").param("view", "day").param("date", date.toString())
                         .with(user("member@example.test").roles("USER")))

@@ -9,6 +9,7 @@ import com.tandem.repository.TaskRepository;
 import com.tandem.repository.UserAccountRepository;
 import com.tandem.service.AccountService;
 import com.tandem.service.FeatureAccessService;
+import com.tandem.service.MemberDataVisibilityService;
 import com.tandem.service.TaskService;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
@@ -34,11 +35,12 @@ public class AdminController {
     private final TaskRepository tasks;
     private final TaskService taskService;
     private final FeatureAccessService featureAccess;
+    private final MemberDataVisibilityService dataVisibility;
     private final SecureRandom random = new SecureRandom();
 
     AdminController(InvitationRepository invitations, UserAccountRepository users, AuditLogRepository audit,
                     AccountService accounts, TaskRepository tasks, TaskService taskService,
-                    FeatureAccessService featureAccess) {
+                    FeatureAccessService featureAccess, MemberDataVisibilityService dataVisibility) {
         this.invitations = invitations;
         this.users = users;
         this.audit = audit;
@@ -46,16 +48,39 @@ public class AdminController {
         this.tasks = tasks;
         this.taskService = taskService;
         this.featureAccess = featureAccess;
+        this.dataVisibility = dataVisibility;
     }
 
     @GetMapping
-    String index(Model model) {
+    String index(@RequestParam(required=false) Long ownerId, @RequestParam(required=false) Long viewerId, Model model) {
         model.addAttribute("invitations", invitations.findAll());
+        List<UserAccount> members=users.findAll().stream().filter(user->user.getRole()==UserAccount.Role.USER).toList();
         model.addAttribute("users", users.findAll());
         model.addAttribute("featureOptions", featureAccess.options());
+        model.addAttribute("dataModules", MemberDataVisibilityService.MODULES);
+        UserAccount owner=members.stream().filter(user->user.getId().equals(ownerId)).findFirst().orElseGet(()->members.stream().findFirst().orElse(null));
+        UserAccount viewer=members.stream().filter(user->user.getId().equals(viewerId)&& (owner==null||!user.getId().equals(owner.getId()))).findFirst()
+                .orElseGet(()->members.stream().filter(user->owner==null||!user.getId().equals(owner.getId())).findFirst().orElse(null));
+        List<com.tandem.model.MemberDataVisibility> pairRules=owner==null||viewer==null?List.of():dataVisibility.pair(owner.getId(),viewer.getId());
+        model.addAttribute("memberAccounts",members); model.addAttribute("selectedDataOwner",owner); model.addAttribute("selectedDataViewer",viewer);
+        model.addAttribute("selectedDataModules",pairRules.stream().filter(com.tandem.model.MemberDataVisibility::isCanView).map(com.tandem.model.MemberDataVisibility::getModule).toList());
+        model.addAttribute("hasDataVisibilityRules",!pairRules.isEmpty());
         model.addAttribute("auditLogs", audit.findTop100ByOrderByCreatedAtDesc());
         model.addAttribute("deletedTasks", tasks.findAllByDeletedAtIsNotNullOrderByUpdatedAtDesc());
         return "admin";
+    }
+
+    @PostMapping("/visibility")
+    @Transactional
+    String visibility(@RequestParam Long ownerId, @RequestParam Long viewerId,
+                      @RequestParam(name="modules", required=false) List<String> modules,
+                      Authentication authentication) {
+        dataVisibility.save(ownerId, viewerId, modules);
+        UserAccount administrator=users.findByEmailIgnoreCase(authentication.getName()).orElseThrow();
+        audit.save(new AuditLog(administrator, users.findById(ownerId).orElseThrow(), "MEMBER_DATA_VISIBILITY",
+                ownerId, "UPDATE", null, "viewer="+viewerId+", modules="+(modules==null?"none":modules),
+                "Master Admin updated owner/viewer module visibility"));
+        return "redirect:/admin?ownerId="+ownerId+"&viewerId="+viewerId+"&visibilityUpdated";
     }
 
     @PostMapping("/invitations")

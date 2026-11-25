@@ -12,7 +12,7 @@ public interface ScheduledActivityRepository extends JpaRepository<ScheduledActi
     @Query("""
             select distinct a from ScheduledActivity a
             join fetch a.owner left join fetch a.task left join fetch a.goal
-            where (:admin = true or a.owner.id = :viewer)
+            where (:admin = true or a.owner.id = :viewer or exists (select p.id from MemberDataVisibility p where p.owner.id=a.owner.id and p.viewer.id=:viewer and p.module='PLANNER' and p.canView=true))
               and ((a.recurrence = :none and a.activityDate between :start and :end)
                 or (a.recurrence <> :none and a.activityDate <= :end
                     and (a.recurrenceUntil is null or a.recurrenceUntil >= :start)))
@@ -26,7 +26,7 @@ public interface ScheduledActivityRepository extends JpaRepository<ScheduledActi
     @Query("""
             select distinct a from ScheduledActivity a
             join fetch a.owner left join fetch a.task left join fetch a.goal
-            where (:admin = true or a.owner.id = :viewer)
+            where (:admin = true or a.owner.id = :viewer or exists (select p.id from MemberDataVisibility p where p.owner.id=a.owner.id and p.viewer.id=:viewer and p.module='PLANNER' and p.canView=true))
               and (a.activityDate = :day or (a.recurrence <> :none and a.activityDate < :day
                   and (a.recurrenceUntil is null or a.recurrenceUntil >= :day)))
             """)

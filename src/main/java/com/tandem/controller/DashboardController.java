@@ -36,11 +36,13 @@ public class DashboardController {
     private final ScheduleService schedule;
     private final FocusSessionRepository focus;
     private final ClassRoutineRepository classRoutines;
+    private final com.tandem.service.MemberDataVisibilityService dataVisibility;
     private final NotificationService notifications;
 
     public DashboardController(TaskRepository tasks, ActivityRepository activities, UserAccountRepository users,
                                GoalRepository goals, ScheduleService schedule,
-                               FocusSessionRepository focus, NotificationService notifications, ClassRoutineRepository classRoutines) {
+                               FocusSessionRepository focus, NotificationService notifications, ClassRoutineRepository classRoutines,
+                               com.tandem.service.MemberDataVisibilityService dataVisibility) {
         this.tasks = tasks;
         this.activities = activities;
         this.users = users;
@@ -48,6 +50,7 @@ public class DashboardController {
         this.schedule = schedule;
         this.focus = focus;
         this.classRoutines = classRoutines;
+        this.dataVisibility = dataVisibility;
         this.notifications = notifications;
     }
 
@@ -96,7 +99,7 @@ public class DashboardController {
         model.addAttribute("today", today);
         model.addAttribute("tasks", allTasks);
         model.addAttribute("todaySchedule", daySchedule);
-        model.addAttribute("todayClasses", classRoutines.findVisibleToWorkspace().stream()
+        model.addAttribute("todayClasses", classRoutines.findVisibleToWorkspace().stream().filter(c -> dataVisibility.mayView(c.getOwner(), me, "ROUTINE", true))
                 .filter(c -> c.getWeekday() == today.getDayOfWeek())
                 .sorted(Comparator.comparing(com.tandem.model.ClassRoutine::getStartTime)).toList());
         model.addAttribute("todayPriorities", allTasks.stream()

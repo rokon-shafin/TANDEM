@@ -30,18 +30,22 @@ public class CalendarController {
     private final UserAccountRepository users;
     private final ScheduledActivityRepository scheduledActivities;
     private final ClassRoutineRepository classRoutines;
+    private final com.tandem.service.MemberDataVisibilityService visibility;
 
     public CalendarController(TaskRepository tasks, GoalRepository goals, UserAccountRepository users,
-                              ScheduledActivityRepository scheduledActivities, ClassRoutineRepository classRoutines) {
+                              ScheduledActivityRepository scheduledActivities, ClassRoutineRepository classRoutines,
+                              com.tandem.service.MemberDataVisibilityService visibility) {
         this.tasks = tasks;
         this.goals = goals;
         this.users = users;
         this.scheduledActivities = scheduledActivities;
         this.classRoutines = classRoutines;
+        this.visibility = visibility;
     }
 
-    public record DayCell(LocalDate date, List<TaskRecord> tasks, List<Goal> goals,
-                          List<ScheduledActivity> activities, List<ClassRoutine> classes) {}
+    public record PersonSchedule(List<TaskRecord> tasks, List<Goal> goals,
+                                 List<ScheduledActivity> activities, List<ClassRoutine> classes) {}
+    public record DayCell(LocalDate date, PersonSchedule mine, PersonSchedule partner) {}
 
     @GetMapping("/calendar")
     String calendar(@RequestParam(required = false) String month,
@@ -75,7 +79,8 @@ public class CalendarController {
         List<Goal> goalRows = goals.findCalendarVisibleTo(start, end, current.getId(), admin);
         List<ScheduledActivity> activityRows = scheduledActivities.findPotentialOccurrencesBetween(
                 current.getId(), admin, start, end, ScheduledActivity.Recurrence.NONE);
-        List<ClassRoutine> classRows = classRoutines.findVisibleToWorkspace();
+        List<ClassRoutine> classRows = classRoutines.findVisibleToWorkspace().stream()
+                .filter(c -> visibility.mayView(c.getOwner(), current, "ROUTINE", true)).toList();
         if ("mine".equals(filter)) {
             taskRows = taskRows.stream().filter(t -> t.getOwner().getId().equals(current.getId())).toList();
             goalRows = goalRows.stream().filter(g -> g.getOwner().getId().equals(current.getId())).toList();
@@ -86,15 +91,23 @@ public class CalendarController {
         List<DayCell> days = new ArrayList<>();
         for (LocalDate day = start; !day.isAfter(end); day = day.plusDays(1)) {
             LocalDate currentDay = day;
-            days.add(new DayCell(day,
-                    taskRows.stream().filter(t -> currentDay.equals(t.getDeadline())).toList(),
-                    goalRows.stream().filter(g -> currentDay.equals(g.getTargetDate())).toList(),
-                    activityRows.stream().filter(a -> a.occursOn(currentDay))
+            List<TaskRecord> dayTasks=taskRows.stream().filter(t -> currentDay.equals(t.getDeadline())).toList();
+            List<Goal> dayGoals=goalRows.stream().filter(g -> currentDay.equals(g.getTargetDate())).toList();
+            List<ScheduledActivity> dayActivities=activityRows.stream().filter(a -> a.occursOn(currentDay))
                             .sorted(java.util.Comparator.comparing(ScheduledActivity::isAllDay).reversed()
                                     .thenComparing(ScheduledActivity::getStartTime,
-                                            java.util.Comparator.nullsFirst(java.util.Comparator.naturalOrder()))).toList(),
-                    classRows.stream().filter(c -> c.getWeekday() == currentDay.getDayOfWeek())
-                            .sorted(java.util.Comparator.comparing(ClassRoutine::getStartTime)).toList()));
+                                            java.util.Comparator.nullsFirst(java.util.Comparator.naturalOrder()))).toList();
+            List<ClassRoutine> dayClasses=classRows.stream().filter(c -> c.getWeekday() == currentDay.getDayOfWeek())
+                            .sorted(java.util.Comparator.comparing(ClassRoutine::getStartTime)).toList();
+            days.add(new DayCell(day,
+                    new PersonSchedule(dayTasks.stream().filter(t->t.getOwner().getId().equals(current.getId())).toList(),
+                            dayGoals.stream().filter(g->g.getOwner().getId().equals(current.getId())).toList(),
+                            dayActivities.stream().filter(a->a.getOwner().getId().equals(current.getId())).toList(),
+                            dayClasses.stream().filter(c->c.getOwner().getId().equals(current.getId())).toList()),
+                    new PersonSchedule(dayTasks.stream().filter(t->!t.getOwner().getId().equals(current.getId())).toList(),
+                            dayGoals.stream().filter(g->!g.getOwner().getId().equals(current.getId())).toList(),
+                            dayActivities.stream().filter(a->!a.getOwner().getId().equals(current.getId())).toList(),
+                            dayClasses.stream().filter(c->!c.getOwner().getId().equals(current.getId())).toList())));
         }
 
         model.addAttribute("days", days);
