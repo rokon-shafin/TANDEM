@@ -1,0 +1,1 @@
+document.getElementById('journal-search').addEventListener('input',e=>{const q=e.target.value.toLowerCase();document.querySelectorAll('.filterable').forEach(r=>r.hidden=!r.dataset.search.includes(q))})

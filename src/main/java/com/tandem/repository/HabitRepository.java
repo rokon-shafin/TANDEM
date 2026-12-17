@@ -1,0 +1,3 @@
+package com.tandem.repository;
+import com.tandem.model.Habit;import org.springframework.data.jpa.repository.JpaRepository;import org.springframework.data.jpa.repository.EntityGraph;import java.time.LocalDate;import java.util.List;
+public interface HabitRepository extends JpaRepository<Habit,Long>{@EntityGraph(attributePaths="owner") List<Habit> findAllByOwnerIdOrderByArchivedAscCreatedAtDesc(Long ownerId);@EntityGraph(attributePaths="owner") List<Habit> findAllByOrderByArchivedAscCreatedAtDesc();List<Habit> findAllByPausedFalseAndArchivedFalse();List<Habit> findAllByOwnerIdAndPausedFalseAndArchivedFalse(Long ownerId);}

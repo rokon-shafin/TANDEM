@@ -1,0 +1,9 @@
+package com.tandem.model;
+import jakarta.persistence.*;import java.time.*;
+@Entity @Table(name="time_entries") public class TimeEntry{
+ @Id @GeneratedValue(strategy=GenerationType.IDENTITY) private Long id;
+ @Embedded private AuditAttribution auditAttribution = new AuditAttribution();
+@ManyToOne(optional=false) @JoinColumn(name="owner_id",nullable=false) private UserAccount owner;@ManyToOne(fetch=FetchType.LAZY) @JoinColumn(name="task_id") private TaskRecord task;@ManyToOne(fetch=FetchType.LAZY) @JoinColumn(name="activity_id") private ScheduledActivity activity;@Column(name="started_at",nullable=false) private Instant startedAt=Instant.now();@Column(name="stopped_at") private Instant stoppedAt;@Column(name="duration_seconds") private Long durationSeconds;@Column(length=500) private String notes;
+ protected TimeEntry(){}public TimeEntry(UserAccount owner,TaskRecord task,ScheduledActivity activity,String notes){this.owner=owner;this.task=task;this.activity=activity;this.notes=notes;}public Long getId(){return id;}public UserAccount getOwner(){return owner;}public TaskRecord getTask(){return task;}public ScheduledActivity getActivity(){return activity;}public Instant getStartedAt(){return startedAt;}public Instant getStoppedAt(){return stoppedAt;}public Long getDurationSeconds(){return durationSeconds;}public String getNotes(){return notes;}public boolean isRunning(){return stoppedAt==null;}public void stop(Instant now){if(stoppedAt!=null)return;long seconds=Math.max(0,Duration.between(startedAt,now).getSeconds());durationSeconds=seconds;stoppedAt=now;}
+ public UserAccount getCreatedBy(){return auditAttribution.getCreatedBy();} public UserAccount getUpdatedBy(){return auditAttribution.getUpdatedBy();} public void setCreatedBy(UserAccount actor){auditAttribution.setCreatedBy(actor);} public void setUpdatedBy(UserAccount actor){auditAttribution.setUpdatedBy(actor);}
+}

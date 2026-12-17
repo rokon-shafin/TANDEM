@@ -1,0 +1,94 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1500 760" role="img" aria-labelledby="title desc">
+<title id="title">Two-stage BC547 common-emitter amplifier</title>
+<desc id="desc">Complete two-stage amplifier schematic with input and output coupling capacitors, divider bias networks, split emitter resistors and bypass capacitors, and supply decoupling.</desc>
+<defs>
+ <style>
+  text{font-family:Inter,ui-sans-serif,system-ui,Arial,sans-serif;fill:#e7edf3}.wire{fill:none;stroke:#c3d0dc;stroke-width:3;stroke-linecap:round;stroke-linejoin:round}.rail{fill:none;stroke:#8fe0aa;stroke-width:4}.res{fill:none;stroke:#f3b66e;stroke-width:3}.cap{fill:none;stroke:#69d7e5;stroke-width:3}.trans{fill:#172633;stroke:#c3d0dc;stroke-width:3}.label{font-size:21px;font-weight:650}.value{font-size:18px;fill:#b6c6d3}.small{font-size:16px;fill:#a9bac8}.railtext{font-size:20px;font-weight:700;fill:#a7edb9}.node{fill:#dce7ef}.title{font-size:27px;font-weight:750}.pol{font-size:20px;font-weight:800;fill:#69d7e5}.ground{stroke:#c3d0dc;stroke-width:3}
+ </style>
+ <marker id="arrow" markerWidth="10" markerHeight="10" refX="7" refY="5" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#c3d0dc"/></marker>
+</defs>
+<rect width="1500" height="760" rx="22" fill="#101923"/>
+<text class="title" x="50" y="52">Two-stage BC547 common-emitter amplifier</text>
+<text class="small" x="50" y="82">12 V supply · RC-coupled stages · emitter degeneration with bypass capacitors</text>
+
+<!-- Continuous supply and ground rails -->
+<path class="rail" d="M95 145H1470"/><text class="railtext" x="95" y="124">+12 V</text>
+<path class="wire" d="M95 640H1470"/><text class="small" x="95" y="674">0 V / common ground</text>
+
+<!-- Q1 bias divider and collector resistor -->
+<path class="wire" d="M270 145V184M270 286V337M270 407V640"/>
+<path class="res" d="M270 184l-12 8 24 12-24 12 24 12-24 12 24 12-12 8M270 337l-12 8 24 12-24 12 24 12-24 12 24 12-12 8"/>
+<text class="label" x="190" y="221">R1</text><text class="value" x="178" y="246">47 kΩ</text>
+<text class="label" x="190" y="365">R2</text><text class="value" x="178" y="390">8.2 kΩ</text>
+<path class="wire" d="M270 337H467"/><circle class="node" cx="270" cy="337" r="6"/>
+<path class="wire" d="M467 145V184M467 286V292"/>
+<path class="res" d="M467 184l-12 8 24 12-24 12 24 12-24 12 24 12-12 8"/>
+<text class="label" x="486" y="220">RC1</text><text class="value" x="486" y="245">4.7 kΩ</text>
+
+<!-- Input coupling capacitor C1, positive at biased base -->
+<path class="wire" d="M74 337H137M165 337H270"/>
+<path class="cap" d="M137 313V361M165 313V361"/>
+<text class="label" x="95" y="295">C1</text><text class="value" x="95" y="385">10 µF</text><text class="pol" x="169" y="311">+</text><text class="label" x="47" y="326">Vin</text>
+
+<!-- Q1 transistor symbol and emitter -->
+<circle class="trans" cx="500" cy="337" r="34"/>
+<path class="wire" d="M467 337H486M500 303V286M500 371V407M500 407H550"/>
+<path class="wire" d="M486 322L515 345M486 352L515 329"/>
+<path class="wire" d="M503 350L516 362" marker-end="url(#arrow)"/>
+<text class="label" x="480" y="315">Q1</text><text class="value" x="476" y="438">BC547</text>
+<!-- Q1 emitter resistors, CE1 across RE1b -->
+<path class="wire" d="M550 407V421M550 480V492M550 492V507M550 567V640"/>
+<path class="res" d="M550 421l-12 8 24 12-24 12 24 12-12 7M550 507l-12 8 24 12-24 12 24 12-12 7"/>
+<text class="label" x="578" y="451">RE1a</text><text class="value" x="578" y="475">100 Ω</text>
+<text class="label" x="578" y="534">RE1b</text><text class="value" x="578" y="558">910 Ω</text>
+<circle class="node" cx="550" cy="492" r="6"/>
+<path class="wire" d="M550 492H655V522M655 576V640"/><path class="cap" d="M631 522H679M631 576H679"/>
+<text class="label" x="686" y="548">CE1</text><text class="value" x="686" y="573">100 µF</text><text class="pol" x="682" y="523">+</text>
+
+<!-- Interstage coupling C2, positive toward Q1 collector -->
+<path class="wire" d="M467 286H650M678 286H850M850 286V337"/>
+<path class="cap" d="M650 262V310M678 262V310"/>
+<text class="label" x="622" y="230">C2</text><text class="value" x="622" y="253">10 µF</text><text class="pol" x="682" y="260">+</text>
+
+<!-- Q2 bias divider and collector resistor -->
+<path class="wire" d="M850 145V184M850 286V337M850 407V640"/>
+<path class="res" d="M850 184l-12 8 24 12-24 12 24 12-24 12 24 12-12 8M850 337l-12 8 24 12-24 12 24 12-24 12 24 12-12 8"/>
+<text class="label" x="770" y="221">R3</text><text class="value" x="758" y="246">47 kΩ</text>
+<text class="label" x="770" y="365">R4</text><text class="value" x="758" y="390">8.2 kΩ</text>
+<circle class="node" cx="850" cy="337" r="6"/>
+<path class="wire" d="M1045 145V184M1045 286V292"/>
+<path class="res" d="M1045 184l-12 8 24 12-24 12 24 12-24 12 24 12-12 8"/>
+<text class="label" x="1064" y="220">RC2</text><text class="value" x="1064" y="245">4.7 kΩ</text>
+
+<!-- Q2 transistor and emitter network -->
+<circle class="trans" cx="1078" cy="337" r="34"/>
+<path class="wire" d="M1045 337H1064M1078 303V286M1078 371V407M1078 407H1128"/>
+<path class="wire" d="M1064 322L1093 345M1064 352L1093 329"/>
+<path class="wire" d="M1081 350L1094 362" marker-end="url(#arrow)"/>
+<text class="label" x="1058" y="315">Q2</text><text class="value" x="1054" y="438">BC547</text>
+<path class="wire" d="M1128 407V421M1128 480V492M1128 492V507M1128 567V640"/>
+<path class="res" d="M1128 421l-12 8 24 12-24 12 24 12-12 7M1128 507l-12 8 24 12-24 12 24 12-12 7"/>
+<text class="label" x="1156" y="451">RE2a</text><text class="value" x="1156" y="475">100 Ω</text>
+<text class="label" x="1156" y="534">RE2b</text><text class="value" x="1156" y="558">910 Ω</text>
+<circle class="node" cx="1128" cy="492" r="6"/>
+<path class="wire" d="M1128 492H1233V522M1233 576V640"/><path class="cap" d="M1209 522H1257M1209 576H1257"/>
+<text class="label" x="1264" y="548">CE2</text><text class="value" x="1264" y="573">100 µF</text><text class="pol" x="1260" y="523">+</text>
+
+<!-- Output coupling and load -->
+<path class="wire" d="M1045 286H1220M1248 286H1332V337H1380"/>
+<path class="cap" d="M1220 262V310M1248 262V310"/>
+<text class="label" x="1201" y="230">C3</text><text class="value" x="1201" y="253">10 µF</text><text class="pol" x="1252" y="260">+</text>
+<circle class="node" cx="1332" cy="337" r="6"/>
+<text class="railtext" x="1370" y="326">Vout</text>
+<path class="wire" d="M1332 337V404M1332 506V640"/>
+<path class="res" d="M1332 404l-12 8 24 12-24 12 24 12-24 12 24 12-12 8"/>
+<text class="label" x="1355" y="445">RL</text><text class="value" x="1355" y="470">10 kΩ</text>
+
+<!-- Two supply bypass capacitors in parallel across the rails -->
+<path class="wire" d="M1400 145V300M1400 316V640M1450 145V300M1450 316V640"/>
+<path class="cap" d="M1382 300H1418M1382 316H1418M1432 300H1468M1432 316H1468"/>
+<text class="label" x="1360" y="251">Supply bypass</text><text class="value" x="1360" y="275">100 µF + 0.1 µF</text><text class="pol" x="1404" y="298">+</text>
+<circle class="node" cx="1400" cy="145" r="6"/><circle class="node" cx="1400" cy="640" r="6"/>
+
+<text class="small" x="50" y="720">Electrolytic polarity: C1 + toward Q1 base; C2/C3 + toward collector side; CE1/CE2 + toward emitter resistor junction. Supply bypass capacitors are across +12 V and ground.</text>
+</svg>

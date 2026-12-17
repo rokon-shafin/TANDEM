@@ -1,0 +1,1 @@
+const range=document.getElementById('analyticsRange'),custom=document.querySelectorAll('.range-custom');function updateRange(){custom.forEach(x=>x.hidden=range.value!=='custom')}range.addEventListener('change',updateRange);updateRange()
