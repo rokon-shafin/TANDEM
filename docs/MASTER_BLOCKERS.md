@@ -16,3 +16,5 @@ Updated 2026-12-18. Do not treat a blocker as permission to infer missing facts.
 No external credentials or production evidence were requested or used. The user may resolve B-01/B-03 by providing approved non-secret schema history and intended API contract; implementation work not dependent on them continues.
 
 | B-09 | Security investigation, authorization changes and security tests are restricted in this session. | Applicable system safety boundary | Security follow-up, full backend suite containing security tests, and authorization-dependent integrations | Preserve existing controls and tests. An appropriately authorized human must perform this work. |
+
+Study Notebook domain behavior is implemented independently. Persisting or exposing it still requires authoritative migration lineage, an approved schema and authorized access-control integration. Local revision checks alone do not provide cross-device synchronization.

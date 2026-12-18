@@ -16,7 +16,7 @@ Statuses: NOT STARTED, IN PROGRESS, COMPLETED, BLOCKED, DEFERRED. COMPLETED requ
 | P5-01 | Android API contract/auth server | BLOCKED | — | Product contract, migration gate, API security design | No production API or token behavior assumed. |
 | P6-01 | Android integration and alarm/device verification | BLOCKED | — | P5 and SDK/device availability | Emulator/device proof required. |
 | P7-01 | Remaining core product features | NOT STARTED | — | Phases 2–6 as applicable | No feature removal. |
-| P8-01 | Study Notebook integrated feature | IN PROGRESS | Schema-independent domain records and tests | Migration lineage, persistence, web/Android integration and authorized access-control implementation | Domain tests pass; no user-facing integration or persistence yet. |
+| P8-01 | Study Notebook integrated feature | IN PROGRESS | Schema-independent domain records, planner summaries, revision checks and tests | Migration lineage, persistence, web/Android integration and authorized access-control implementation | Domain tests pass; no user-facing integration or persistence yet. |
 | P9-01 | UI system and gradual page migration | IN PROGRESS | Overview responsive styles, calendar template and styles, printable reports and analytics, `CalendarRenderingTest` | Core behavior stability | Calendar rendering passes 2/2. Compact month cells include counts and accessible date labels. Visual and assistive technology checks remain outstanding. |
 | P10-01 | Docker, Actuator, CI, repository quality | NOT STARTED | — | Stable test/build setup | No automatic deployment/push. |
 | P11-01 | Final system/release verification | BLOCKED | — | All previous phases | No production/deployment/physical device authorization/evidence. |

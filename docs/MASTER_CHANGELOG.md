@@ -121,3 +121,8 @@
 ## 2026-12-18 — Disposable migration verification
 
 - Add a local PostgreSQL migration and Hibernate validation probe. Clean and synthetic V12→V20 paths pass on PostgreSQL 16.4. Existing deployment compatibility remains unverified.
+
+## 2026-12-18 — Study Notebook domain
+
+- Add immutable notebook, dated page and topic records with completion history, ordering, archive, planner summaries and local revision checks.
+- Persistence and user-facing integration remain unimplemented. Revision checks must also be enforced atomically in storage.

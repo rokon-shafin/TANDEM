@@ -71,3 +71,7 @@ The task-editing files listed in the resume checkpoint remain uncommitted and we
 - A disposable PostgreSQL 16.4 cluster passed a clean install of 13 migrations and a synthetic V12→V20 upgrade. Both Flyway validations and Hibernate schema validations passed. The 335-column inventories matched. This is not evidence of an existing deployment's lineage or data compatibility.
 - The probe is reproducible with `PG_BIN=/path/to/postgresql/bin bash tools/recovery/run-migration-probe.sh`. It creates a fresh cluster under `target/`, stops it on exit, and retains logs and data.
 - Android offline unit/build tasks remain blocked by missing SDK configuration. Alarm scheduling and boot restoration were inspected in source only. No device behavior was verified.
+
+## Study Notebook domain checkpoint
+
+Schema-independent records now represent notebooks, dated pages, ordered topics, completion/reopen history, archive state, planner-date summaries and revision checks. Focused tests pass. These records are not connected to persistence, web pages, Android, or a sync service. Database-backed revision checks, actor attribution, access control and integration remain outstanding.
