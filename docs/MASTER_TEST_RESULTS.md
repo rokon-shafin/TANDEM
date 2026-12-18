@@ -172,3 +172,5 @@ The initial PostgreSQL probe exposed invalid generated HQL. After correcting the
 The optional disposable benchmark measured 20 warm page queries over 10,000 synthetic tasks. This environment recorded p50 61 ms, p95 76 ms and maximum 82 ms. These figures include page content and count retrieval and do not establish production performance. Set `TANDEM_BENCHMARK=1` with `PG_BIN` to repeat.
 
 Planner form validation passed with the timing and slot tests after correcting the test fixture argument list. Browser rendering remains unverified.
+
+Planner edit conflict tests passed with `mvn -q -Dtest=PlannerFormErrorTest,PlannerStudyPresentationTest test`. Initial test fixture compilation and matching errors were corrected. Browser rendering remains unverified.

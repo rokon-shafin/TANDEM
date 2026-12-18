@@ -149,3 +149,5 @@ Task priority sorting now passes real PostgreSQL paging in both directions. The 
 A synthetic task-page benchmark is available through the disposable PostgreSQL probe. Representative production performance remains unverified.
 
 Planner creation now preserves the form and displays scheduling validation errors. Inline edit error handling remains pending.
+
+Planner creation and inline edit now surface business validation errors. Failed edits retain the submitted form and reopen on the original day.

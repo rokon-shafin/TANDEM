@@ -216,3 +216,7 @@ Priority sorting now uses a function-wrapped rank expression that Spring Data ca
 ## Planner form errors
 
 Activity creation now returns the submitted form with a visible business validation message when scheduling rejects a conflict.
+
+## Planner edit errors
+
+Inline rescheduling now retains submitted values and displays validation conflicts on the original day.

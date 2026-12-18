@@ -11,6 +11,7 @@ import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.validation.BindingResult;
+import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 import org.springframework.web.bind.annotation.*;
 import java.time.*;
 import java.util.*;
@@ -42,7 +43,31 @@ public class PlannerController {
         return "planner";
     }
 
-    @PostMapping("/{id}/edit") String edit(@PathVariable Long id,@ModelAttribute ActivityForm form,Authentication auth){service.update(id,actor(auth),form.getTitle(),form.getDescription(),form.getActivityDate(),form.getStartTime(),form.getEndTime(),form.isAllDay(),form.getCategory(),form.getPriority(),form.getNotes(),form.getTaskId(),form.getGoalId(),form.getRecurrence(),form.dayNames(),form.getRecurrenceUntil(),form.getReminderMinutes());return "redirect:/planner?date="+form.getActivityDate()+"&saved";}
+    @PostMapping("/{id}/edit")
+    String edit(@PathVariable Long id, @Valid @ModelAttribute ActivityForm form, BindingResult errors,
+                @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate returnDate,
+                Authentication auth, RedirectAttributes redirect) {
+        UserAccount user = actor(auth);
+        if (!errors.hasErrors()) {
+            try {
+                service.update(id, user, form.getTitle(), form.getDescription(), form.getActivityDate(),
+                        form.getStartTime(), form.getEndTime(), form.isAllDay(), form.getCategory(),
+                        form.getPriority(), form.getNotes(), form.getTaskId(), form.getGoalId(),
+                        form.getRecurrence(), form.dayNames(), form.getRecurrenceUntil(), form.getReminderMinutes());
+                return "redirect:/planner?date=" + form.getActivityDate() + "&saved";
+            } catch (IllegalArgumentException invalid) {
+                errors.reject("planner.invalid", invalid.getMessage());
+            }
+        }
+        LocalDate selected = returnDate != null ? returnDate : LocalDate.now(ZoneId.of(user.getTimezone()));
+        redirect.addFlashAttribute("plannerEditId", id);
+        redirect.addFlashAttribute("plannerEditForm", form);
+        redirect.addFlashAttribute("plannerEditError", errors.getAllErrors().stream()
+                .map(error -> error.getDefaultMessage() == null ? "Check the activity details." : error.getDefaultMessage())
+                .toList());
+        return "redirect:/planner?date=" + selected;
+    }
+
     @PostMapping("/{id}/duplicate") String duplicate(@PathVariable Long id,@RequestParam @DateTimeFormat(iso=DateTimeFormat.ISO.DATE) LocalDate date,Authentication auth){service.duplicate(id,actor(auth),date);return "redirect:/planner?date="+date+"&duplicated";}
     @PostMapping("/{id}/status") String status(@PathVariable Long id,@RequestParam @DateTimeFormat(iso=DateTimeFormat.ISO.DATE) LocalDate date,@RequestParam ScheduledActivity.Status status,Authentication auth){service.status(id,actor(auth),date,status);return "redirect:/planner?date="+date;}
     @PostMapping("/suggestions/approve") String approveSuggestion(Authentication auth,@RequestParam Long taskId,@RequestParam @DateTimeFormat(iso=DateTimeFormat.ISO.DATE) LocalDate date,@RequestParam @DateTimeFormat(iso=DateTimeFormat.ISO.TIME) LocalTime start,@RequestParam @DateTimeFormat(iso=DateTimeFormat.ISO.TIME) LocalTime end){service.approveSuggestion(actor(auth),taskId,date,start,end);return "redirect:/planner?date="+date+"&suggested";}
