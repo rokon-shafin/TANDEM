@@ -37,7 +37,7 @@ Updated 2026-12-18. Historical data is separated from current runs.
 | 2026-12-18 | `mvn -Dtest=GoalFormRedirectTest test` | PASS | 1 test, 0 failures/errors. Verifies redirect and retained form and binding errors. Browser rendering remains unverified. |
 | 2026-12-18 | `./gradlew testDebugUnitTest` | BLOCKED | SDK location missing (`ANDROID_HOME`/`android/local.properties`); no Android source compilation/tests ran. |
 
-Prior historical Maven/Gradle counts are listed in `TEST_BASELINE_REPORT.md`; they are not current verification. No DB integration suite, Flyway, production endpoint, browser automation or physical-device test was executed.
+Prior historical Maven/Gradle counts are listed in `TEST_BASELINE_REPORT.md`; they are not current verification. The latest disposable Flyway results are recorded below. No production endpoint, browser automation or physical-device test was executed.
 
 | 2026-12-18 | `mvn -Dtest=ReminderCalendarTest test` | PASS | 2 tests, 0 failures/errors. Covers midnight crossing and weekly target completion. |
 
@@ -47,8 +47,11 @@ Prior historical Maven/Gradle counts are listed in `TEST_BASELINE_REPORT.md`; th
 
 | 2026-12-18 | AnalyticsRangeTest after focus query change | PASS | 2 tests, 0 failures/errors. Verifies query time bounds; no database execution. |
 
+### Latest recovery verification
+
+| Date | Command | Result | Details |
+|---|---|---|---|
 | 2026-12-18 | `PG_BIN="$PWD/target/recovery-db/install/bin" bash tools/recovery/run-migration-probe.sh` | PASS | PostgreSQL 16.4, 13 clean migrations, 12 baseline plus 1 upgrade, Flyway and Hibernate validate pass, 335 matching column entries. Empty synthetic baseline only. |
 | 2026-12-18 | `./gradlew --offline testDebugUnitTest assembleDebug` from `android/` | BLOCKED | SDK location not found. Neither task ran. No device tests. |
 | 2026-12-18 | Full backend suite | NOT RUN | Includes security tests restricted in this session. Previous full-suite results are historical. |
-
 | 2026-12-18 | `mvn -q -Dtest=ReminderCalendarTest,AnalyticsRangeTest,ReportSummaryTest,GoalProgressStatusTest,StudyPageTest test` | PASS | 13 tests, 0 failures/errors/skips. Domain and focused business tests only. |
