@@ -168,3 +168,7 @@ Malformed custom dates now show a fallback message and retain valid input instea
 ## Goal presentation batching
 
 Goal milestones and recent progress history now load in batches. History retains a maximum of 50 entries per goal with an ID tie-breaker.
+
+## Android Planner projection
+
+Timeline lanes now use a sweep with reusable lanes. Month and agenda views index activities by date and routines by weekday before projecting blocks.

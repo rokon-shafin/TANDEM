@@ -117,3 +117,5 @@ Disposable PostgreSQL clean and synthetic upgrades, Hibernate validation, rollba
 Analytics custom date parsing now handles malformed dates with the existing seven-day fallback and preserves valid input. Four focused tests pass. Browser rendering remains unverified.
 
 Goal page presentation now batches milestone and history retrieval. PostgreSQL verified per-goal history limits and grouping. Representative latency measurements remain outstanding.
+
+Android Planner timeline layout and date projection now avoid repeatedly scanning all blocks. Four standalone Kotlin tests pass. Android SDK and device verification remain unavailable.

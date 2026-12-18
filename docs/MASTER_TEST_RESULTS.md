@@ -106,3 +106,7 @@ Final selected business suite passed 50 tests across 19 classes, with no failure
 ## Goal presentation batching
 
 `mvn -q -Dtest=GoalFormRedirectTest,AnalyticsRangeTest test` passed 5 tests. The disposable PostgreSQL migration probe passed `GOAL_PRESENTATION_BATCH_PASS` with two goals having 55 history entries each and one empty goal. An initial probe failed on a missing fixture goal type, then passed after correction.
+
+## Android Planner projection
+
+`bash tools/recovery/run-planner-kotlin-probe.sh` passed 4 standalone Kotlin tests covering overlap chains, minimum visual height, late-night blocks and indexed date projection. This does not verify Compose or Android compilation.
