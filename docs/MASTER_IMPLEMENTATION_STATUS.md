@@ -44,3 +44,5 @@ The workspace is on `master` at `9f930bb`. Task editing changes and `MemberTaskE
 Independent interface work improved phone overview text and progress layout. Calendar month cells now show item counts on phones, expose date and count labels to assistive technology, and identify the selected view. `CalendarRenderingTest` passed with two tests. Device, browser layout, and screen-reader checks remain outstanding.
 
 The next interface task is to review responsive layouts for remaining workspace pages. The task editing checkpoint remains pending. Database and Android environment limitations still apply.
+
+Goal progress now preserves the paused status when progress changes and validates the range in the service. Two focused tests pass. The separate manual and milestone progress modes remain pending schema reconciliation.

@@ -83,3 +83,8 @@
 - Increased phone overview text sizes and placed the progress summary in the page layout.
 - Added compact calendar item counts, accessible date labels, and a selected view indicator.
 - Updated `app.css`, `calendar.html`, and `CalendarRenderingTest`. The focused calendar rendering suite passes 2/2. Browser and assistive technology checks remain open.
+
+## 2026-12-18 — Paused goal progress
+
+- Preserve the paused status when recording progress, including at 100%. Validate the progress range in the service and award completion only when the goal becomes completed.
+- `GoalProgressStatusTest` passes 2/2. Manual and milestone progress modes remain pending schema reconciliation.
