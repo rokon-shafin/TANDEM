@@ -40,3 +40,5 @@ Updated 2026-12-18. Historical data is separated from current runs.
 Prior historical Maven/Gradle counts are listed in `TEST_BASELINE_REPORT.md`; they are not current verification. No DB integration suite, Flyway, production endpoint, browser automation or physical-device test was executed.
 
 | 2026-12-18 | `mvn -Dtest=ReminderCalendarTest test` | PASS | 2 tests, 0 failures/errors. Covers midnight crossing and weekly target completion. |
+
+| 2026-12-18 | Report print presentation checks | PASS | ReportSummaryTest 1/1, JavaScript syntax and print-control presence checks. Browser print preview not verified. |

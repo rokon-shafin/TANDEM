@@ -834,3 +834,57 @@ body:not(.sidebar-collapsed) .sidebar .nav-link-label { display:block; line-heig
     text-align: center;
   }
 }
+
+.print-trend-values { display: none; }
+
+@media print {
+  .analytics-page, .reports-page {
+    background: white !important;
+    color: black !important;
+    --color-text-primary: #111;
+    --color-text-secondary: #333;
+    --color-surface: white;
+    --color-surface-elevated: white;
+    --color-border: #aaa;
+  }
+  .analytics-page .layout > nav, .reports-page .layout > nav,
+  .analytics-page [data-print-page], .reports-page [data-print-page],
+  .analytics-page .analytics-filter form, .reports-page .report-range,
+  .reports-page .report-links, .analytics-page .topbar, .reports-page .topbar {
+    display: none !important;
+  }
+  .analytics-page main, .reports-page main {
+    margin: 0 !important;
+    padding: 0 !important;
+    width: 100% !important;
+    max-width: none !important;
+  }
+  .analytics-page .welcome, .reports-page .welcome,
+  .analytics-page .panel, .reports-page .panel,
+  .analytics-page .stat, .reports-page .stat {
+    background: white !important;
+    box-shadow: none !important;
+    border: 1px solid #aaa !important;
+    break-inside: avoid;
+  }
+  .analytics-page .welcome::after, .reports-page .welcome::after { display: none; }
+  .analytics-page .columns, .reports-page .columns { display: block !important; }
+  .analytics-page .stats, .reports-page .stats {
+    display: grid !important;
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+  }
+  .analytics-page .trend-chart {
+    background: white !important;
+    height: auto !important;
+    display: flex !important;
+    align-items: end;
+  }
+  .analytics-page .trend-day > b { display: none; }
+  .analytics-page .print-trend-values { display: block; font-size: 8px; }
+  .analytics-page .bar.created { background: #777 !important; }
+  .analytics-page .bar.completed { background: #222 !important; }
+  .analytics-page .bar, .analytics-page .progress span {
+    print-color-adjust: exact;
+    animation: none !important;
+  }
+}

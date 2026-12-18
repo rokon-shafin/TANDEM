@@ -103,3 +103,8 @@
 
 - Include next-day activity occurrences when computing reminders before midnight. Skip weekly habit reminders after the weekly target is met.
 - `ReminderCalendarTest` passes 2/2. Durable catch-up and multi-instance coordination remain open.
+
+## 2026-12-18 — Report printing
+
+- Add print and save-as-PDF controls to analytics and reports. Format printed pages and include created/completed counts for trend buckets.
+- Report summary tests pass 1/1 and JavaScript syntax checks pass. Print preview requires browser verification.
