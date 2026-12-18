@@ -152,3 +152,5 @@ Android verification found no ADB devices. The initial Gradle run timed out afte
 ## Web Planner timeline
 
 `node --test tools/recovery/planner-layout.test.cjs` passed 6 tests covering layout, overview initialization, non-today dates and last-hour quick add. Browser visual review remains pending.
+
+The CI workflow YAML parsed locally. Hosted execution remains unverified because this checkout has no configured remote.

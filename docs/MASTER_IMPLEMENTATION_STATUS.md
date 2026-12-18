@@ -137,3 +137,5 @@ Planner suggestions now use bounded slot selection, with tests for late-night ac
 Combined business verification passed through V24. The executable JAR builds locally. Docker execution remains unverified because no Docker or Podman command is available.
 
 Web Planner timeline positioning and overview initialization are fixed with standalone JavaScript regression tests.
+
+A GitHub Actions business-verification workflow is available for future hosted runs. It has not run remotely.

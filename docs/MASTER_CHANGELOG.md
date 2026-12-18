@@ -200,3 +200,7 @@ Added a narrow Docker build context and a PostgreSQL Planner projection probe.
 ## Web Planner timeline
 
 Timeline layout now runs for every selected date. Overview initialization tolerates the absent timeline, and last-hour quick add uses a valid end time.
+
+## Business CI workflow
+
+Added a GitHub Actions workflow for selected business tests, disposable PostgreSQL probes and backend packaging.

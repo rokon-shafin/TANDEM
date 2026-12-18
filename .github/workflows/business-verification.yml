@@ -1,0 +1,31 @@
+name: Business verification
+
+on:
+  workflow_dispatch:
+  pull_request:
+  push:
+
+jobs:
+  business:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install PostgreSQL tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql
+          binary=$(find /usr/lib/postgresql -path '*/bin/initdb' | sort -V | tail -n 1)
+          test -n "$binary"
+          echo "PG_BIN=$(dirname "$binary")" >> "$GITHUB_ENV"
+      - name: Run selected business tests and disposable database probes
+        run: bash tools/recovery/run-business-verification.sh
+      - name: Package backend
+        run: mvn -q -DskipTests package
