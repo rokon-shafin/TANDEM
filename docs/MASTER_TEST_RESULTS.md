@@ -138,3 +138,7 @@ The disposable PostgreSQL migration probe passed `FOCUS_LOCK_QUERIES_PASS` for b
 `mvn -q -Dtest=ScheduleTimingTest,PlannerStudyPresentationTest,CalendarSelectionTest test` passed 8 tests.
 
 Android verification found no ADB devices. The initial Gradle run timed out after downloading the wrapper. `./gradlew --offline --no-daemon :app:compileDebugKotlin` then failed with “SDK location not found.” No SDK path or global settings were changed.
+
+## Planner suggestions
+
+`mvn -q -Dtest=ScheduleSlotsTest test` passed 4 tests. An initial combined compile caught a typo in the new implementation, which was corrected before the passing run.

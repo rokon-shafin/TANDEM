@@ -131,3 +131,5 @@ Goal progress now supports manual and milestone modes. Milestones have equal wei
 Calendar date selection now handles malformed parameters and retains the selected month across views. Four selection tests pass.
 
 Planner timing now marks past unfinished activities overdue and limits occurrence loading to displayed activities. Android Gradle configuration reached SDK discovery and failed because the SDK location is absent. ADB listed no devices.
+
+Planner suggestions now use bounded slot selection, with tests for late-night activities, overlapping intervals and all-day blocks.

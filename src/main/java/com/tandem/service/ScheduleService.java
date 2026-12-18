@@ -52,7 +52,38 @@ public class ScheduleService {
     @Transactional public void update(Long id,UserAccount actor,String title,String description,LocalDate date,LocalTime start,LocalTime end,boolean allDay,String category,TaskRecord.Priority priority,String notes,Long taskId,Long goalId,ScheduledActivity.Recurrence recurrence,String dayNames,LocalDate until,int reminder){ScheduledActivity a=activities.findById(id).orElseThrow();requireOwnerOrAdmin(a,actor);validate(title,date,start,end,allDay,category,recurrence,dayNames,until,reminder);TaskRecord task=taskId==null?null:accessibleTask(taskId,actor);Goal goal=goalId==null?null:accessibleGoal(goalId,actor);a.update(title.trim(),description,date,start,end,allDay,category.trim(),priority,notes,task,goal,recurrence,normalizeDays(dayNames),until,reminder);checkConflicts(a,a.getOwner(),id);}
     @Transactional public ScheduledActivity duplicate(Long id,UserAccount actor,LocalDate date){ScheduledActivity source=activities.findById(id).orElseThrow();requireOwnerOrAdmin(source,actor);ScheduledActivity copy=new ScheduledActivity(source.getOwner(),source.getTitle(),source.getDescription(),date,source.getStartTime(),source.getEndTime(),source.isAllDay(),source.getCategory(),source.getPriority(),source.getNotes(),source.getTask(),source.getGoal(),ScheduledActivity.Recurrence.NONE,null,null,source.getReminderMinutes());checkConflicts(copy,source.getOwner(),null);return activities.save(copy);}
     @Transactional public void status(Long id,UserAccount actor,LocalDate date,ScheduledActivity.Status status){ScheduledActivity a=activities.findById(id).orElseThrow();requireOwnerOrAdmin(a,actor);if(!a.occursOn(date))throw new IllegalArgumentException("This activity does not occur on that date.");ScheduledActivityOccurrence saved=occurrences.findByActivityIdAndOccurrenceDate(id,date).orElseGet(()->new ScheduledActivityOccurrence(a,date,status));saved.setStatus(status);occurrences.save(saved);}
-    @Transactional(readOnly=true) public List<Suggestion> suggestions(UserAccount user,LocalDate date){List<ScheduledActivity> busy=new ArrayList<>(activities.findPotentialOccurrences(user.getId(),false,date,ScheduledActivity.Recurrence.NONE).stream().filter(a->a.occursOn(date)).toList());Set<Long> alreadyScheduled=new HashSet<>();busy.stream().filter(a->a.getTask()!=null).forEach(a->alreadyScheduled.add(a.getTask().getId()));List<TaskRecord> open=tasks.findVisibleTo(user.getId(),false).stream().filter(t->t.getOwner().getId().equals(user.getId())&&(t.getStatus()==TaskRecord.Status.PENDING||t.getStatus()==TaskRecord.Status.IN_PROGRESS)&&!alreadyScheduled.contains(t.getId())).sorted(Comparator.comparingInt((TaskRecord t)->t.getPriority().ordinal()).reversed().thenComparing(TaskRecord::getDeadline,Comparator.nullsLast(Comparator.naturalOrder())).thenComparing(TaskRecord::getCreatedAt)).toList();List<Suggestion> result=new ArrayList<>();LocalDate today=LocalDate.now(ZoneId.of(user.getTimezone()));for(TaskRecord task:open){if(result.size()>=8)break;int duration=task.getEstimatedMinutes()==null?30:task.getEstimatedMinutes();duration=Math.min(duration,240);LocalTime[] start=new LocalTime[]{LocalTime.of(9,0),LocalTime.of(13,0)};LocalTime[] end=new LocalTime[]{LocalTime.NOON,LocalTime.of(17,0)};boolean found=false;for(int block=0;block<start.length&&!found;block++){LocalTime cursor=start[block];while(!cursor.plusMinutes(duration).isAfter(end[block])){LocalTime slotStart=cursor,finish=cursor.plusMinutes(duration);ScheduledActivity collision=busy.stream().filter(a->overlapsAt(a,slotStart,finish)).findFirst().orElse(null);if(collision==null){String reason=task.getPriority().name()+" priority"+(task.getDeadline()!=null?(task.getDeadline().isBefore(today)?" · overdue":" · due "+task.getDeadline()):"")+" · "+duration+" min";result.add(new Suggestion(task,date,slotStart,finish,reason));busy.add(new ScheduledActivity(user,"Suggested slot","",date,slotStart,finish,false,task.getCategory(),task.getPriority(),null,task,null,ScheduledActivity.Recurrence.NONE,null,null,ScheduledActivity.NO_REMINDER));cursor=finish.plusMinutes(15);found=true;break;}cursor=collision.isAllDay()?end[block]:collision.getEndTime();cursor=cursor.plusMinutes(5);}}}return result;}
+    @Transactional(readOnly = true)
+    public List<Suggestion> suggestions(UserAccount user, LocalDate date) {
+        List<ScheduledActivity> scheduled = activities.findPotentialOccurrences(user.getId(), false, date,
+                ScheduledActivity.Recurrence.NONE).stream().filter(a -> a.occursOn(date)).toList();
+        Set<Long> alreadyScheduled = new HashSet<>();
+        scheduled.stream().filter(a -> a.getTask() != null).forEach(a -> alreadyScheduled.add(a.getTask().getId()));
+        List<ScheduleSlots.Busy> busy = new ArrayList<>();
+        scheduled.forEach(a -> busy.add(new ScheduleSlots.Busy(a.getStartTime(), a.getEndTime(), a.isAllDay())));
+        List<TaskRecord> open = tasks.findVisibleTo(user.getId(), false).stream()
+                .filter(t -> t.getOwner().getId().equals(user.getId()))
+                .filter(t -> t.getStatus() == TaskRecord.Status.PENDING || t.getStatus() == TaskRecord.Status.IN_PROGRESS)
+                .filter(t -> !alreadyScheduled.contains(t.getId()))
+                .sorted(Comparator.comparingInt((TaskRecord t) -> t.getPriority().ordinal()).reversed()
+                        .thenComparing(TaskRecord::getDeadline, Comparator.nullsLast(Comparator.naturalOrder()))
+                        .thenComparing(TaskRecord::getCreatedAt)).toList();
+        List<Suggestion> result = new ArrayList<>();
+        LocalDate today = LocalDate.now(ZoneId.of(user.getTimezone()));
+        for (TaskRecord task : open) {
+            if (result.size() >= 8) break;
+            int minutes = Math.min(task.getEstimatedMinutes() == null ? 30 : task.getEstimatedMinutes(), 240);
+            var available = ScheduleSlots.firstAvailable(busy, minutes);
+            if (available.isEmpty()) continue;
+            var slot = available.get();
+            String reason = task.getPriority().name() + " priority"
+                    + (task.getDeadline() == null ? "" : task.getDeadline().isBefore(today)
+                        ? " · overdue" : " · due " + task.getDeadline()) + " · " + minutes + " min";
+            result.add(new Suggestion(task, date, slot.start(), slot.end(), reason));
+            busy.add(new ScheduleSlots.Busy(slot.start(), slot.end(), false));
+        }
+        return result;
+    }
+
     @Transactional public ScheduledActivity approveSuggestion(UserAccount user,Long taskId,LocalDate date,LocalTime start,LocalTime end){TaskRecord task=accessibleTask(taskId,user);return create(user,task.getTitle(),task.getDescription(),date,start,end,false,task.getCategory(),task.getPriority(),"Suggested based on priority, deadline, and available time.",taskId,null,ScheduledActivity.Recurrence.NONE,null,null,ScheduledActivity.NO_REMINDER);}
     @Transactional public void delete(Long id,UserAccount actor){if(actor.getRole()!=UserAccount.Role.MASTER_ADMIN)throw new AccessDeniedException("Only Master Admin can delete records.");ScheduledActivity a=activities.findById(id).orElseThrow();activities.delete(a);}
     @Transactional public List<ScheduledActivity> todayFor(UserAccount owner,LocalDate day){return activities.findPotentialOccurrences(owner.getId(),false,day,ScheduledActivity.Recurrence.NONE).stream().filter(a->a.occursOn(day)).toList();}

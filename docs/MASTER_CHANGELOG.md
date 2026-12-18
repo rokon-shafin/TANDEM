@@ -188,3 +188,7 @@ Month selection now anchors subsequent day and week navigation to the selected m
 ## Planner timing
 
 Past unfinished activities now show overdue status, including all-day activities. Timed activities become overdue at their end time. Planner occurrence loading is limited to the displayed activities.
+
+## Planner suggestions
+
+Suggestion slots now use bounded time windows without midnight wraparound and preserve the five-minute gap after overlapping activities.
