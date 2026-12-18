@@ -58,3 +58,9 @@ Reports and analytics now offer browser printing and saving as PDF. Print styles
 Analytics now preserves invalid custom dates with an explanatory fallback to the last seven days. Trend labels use the actual bucket size. AnalyticsRangeTest passes 2/2. Malformed date binding and browser behavior remain unverified.
 
 Analytics now requests completed focus sessions within the selected date range. AnalyticsRangeTest passes 2/2; database query execution remains unverified.
+
+## Latest checkpoint
+
+Reminder calendar boundaries, report printing, and analytics date handling have focused verification. Analytics also requests focus sessions only for the selected dates. Browser print preview and database execution remain unverified. The last full-suite result is historical.
+
+The task-editing files listed in the resume checkpoint remain uncommitted and were preserved. Migration lineage, Android SDK/device verification, Study Notebook persistence and remaining implementation phases are outstanding. No deployment or remote push was performed.
