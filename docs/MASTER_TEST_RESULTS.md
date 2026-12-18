@@ -178,3 +178,11 @@ Planner edit conflict tests passed with `mvn -q -Dtest=PlannerFormErrorTest,Plan
 ## Final combined business verification
 
 `PG_BIN="$PWD/target/recovery-db/install/bin" bash tools/recovery/run-business-verification.sh` passed 65 selected Java tests, 8 standalone Kotlin tests, 6 JavaScript tests and all disposable PostgreSQL probes. Clean and synthetic upgrades through V25 matched 364 columns and passed Hibernate validation. The run included task priority paging, schedule projection, goal lifecycle, task time concurrency, focus queries, study persistence and reminder recovery probes. This was a selected business suite. Android compilation and device behavior remain unverified.
+
+## Release checkpoint verification
+
+`PG_BIN="$PWD/target/recovery-db/install/bin" bash tools/recovery/run-business-verification.sh` exited 0. The expanded selection passed 77 Java tests, 34 standalone Kotlin tests and 6 JavaScript tests. All web JavaScript files passed `node --check`. Disposable PostgreSQL probes passed through V25, including clean and synthetic upgrades and Hibernate validation. This is a selected suite.
+
+`mvn -q -DskipTests package` passed. A local packaged application launch against a disposable PostgreSQL database failed during startup with `Failed to instantiate [com.tandem.service.PersistentLoginCleanup]: No default constructor found`. The database server was stopped. The browser tool reported that local browser access is unavailable for this chat, so visual workflows remain unverified.
+
+The CI workflow YAML parsed locally with PyYAML. Hosted execution remains unverified. Android SDK discovery remains unresolved and standalone Kotlin tests do not establish Android compilation.

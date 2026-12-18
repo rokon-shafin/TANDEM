@@ -153,3 +153,5 @@ Planner creation now preserves the form and displays scheduling validation error
 Planner creation and inline edit now surface business validation errors. Failed edits retain the submitted form and reopen on the original day.
 
 The final combined business verification passed 65 selected Java tests, 8 standalone Kotlin tests, 6 JavaScript tests and all disposable PostgreSQL probes through V25. Full-suite and Android build verification remain outstanding.
+
+The release checkpoint expanded standalone Android business verification to Planner, Focus, Habit and Insights and added web JavaScript syntax checks. The combined runner passed 77 selected Java tests, 34 standalone Kotlin tests, 6 JavaScript tests and all disposable PostgreSQL probes. Packaging passed. A disposable local application launch failed during bean initialization with a missing default constructor for `PersistentLoginCleanup`. Browser access was unavailable, so visual verification remains open.
