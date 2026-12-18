@@ -174,3 +174,7 @@ The optional disposable benchmark measured 20 warm page queries over 10,000 synt
 Planner form validation passed with the timing and slot tests after correcting the test fixture argument list. Browser rendering remains unverified.
 
 Planner edit conflict tests passed with `mvn -q -Dtest=PlannerFormErrorTest,PlannerStudyPresentationTest test`. Initial test fixture compilation and matching errors were corrected. Browser rendering remains unverified.
+
+## Final combined business verification
+
+`PG_BIN="$PWD/target/recovery-db/install/bin" bash tools/recovery/run-business-verification.sh` passed 65 selected Java tests, 8 standalone Kotlin tests, 6 JavaScript tests and all disposable PostgreSQL probes. Clean and synthetic upgrades through V25 matched 364 columns and passed Hibernate validation. The run included task priority paging, schedule projection, goal lifecycle, task time concurrency, focus queries, study persistence and reminder recovery probes. This was a selected business suite. Android compilation and device behavior remain unverified.

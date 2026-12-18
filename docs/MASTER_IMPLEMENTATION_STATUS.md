@@ -151,3 +151,5 @@ A synthetic task-page benchmark is available through the disposable PostgreSQL p
 Planner creation now preserves the form and displays scheduling validation errors. Inline edit error handling remains pending.
 
 Planner creation and inline edit now surface business validation errors. Failed edits retain the submitted form and reopen on the original day.
+
+The final combined business verification passed 65 selected Java tests, 8 standalone Kotlin tests, 6 JavaScript tests and all disposable PostgreSQL probes through V25. Full-suite and Android build verification remain outstanding.
