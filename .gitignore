@@ -4,6 +4,7 @@ target/
 # Gradle / Android build outputs
 .gradle/
 **/.gradle/
+android/.kotlin/
 build/
 **/build/
 android/local.properties
