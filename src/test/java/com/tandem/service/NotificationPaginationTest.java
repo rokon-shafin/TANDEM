@@ -59,8 +59,6 @@ class NotificationPaginationTest {
         TaskRepository tasks = mock(TaskRepository.class);
         when(tasks.findAllByOwnerIdAndDeletedAtIsNullAndDeadline(4L, java.time.LocalDate.of(2026, 3, 9)))
                 .thenReturn(List.of(task));
-        when(notificationRepository.existsByUserIdAndDedupeKey(4L, "task-deadline:21:2026-03-09"))
-                .thenReturn(false);
         Clock clock = Clock.fixed(Instant.parse("2026-03-08T12:00:00Z"), ZoneOffset.UTC);
         NotificationService service = new NotificationService(notificationRepository, users, tasks,
                 mock(GoalRepository.class), mock(ScheduledActivityRepository.class),
@@ -70,7 +68,8 @@ class NotificationPaginationTest {
         service.remindForTomorrow();
 
         verify(tasks).findAllByOwnerIdAndDeletedAtIsNullAndDeadline(4L, java.time.LocalDate.of(2026, 3, 9));
-        verify(notificationRepository).save(argThat(n -> "TASK_DEADLINE".equals(n.getType())));
+        verify(notificationRepository).insertReminderIfAbsent(eq(4L), anyString(), anyString(), anyString(),
+                eq("TASK_DEADLINE"), eq("task-deadline:21:2026-03-09"), any(Instant.class));
     }
 
     private NotificationService service(NotificationRepository repository, Clock clock) {

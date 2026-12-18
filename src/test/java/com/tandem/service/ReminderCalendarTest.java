@@ -28,8 +28,8 @@ class ReminderCalendarTest {
 
         service.remindForScheduledActivities();
 
-        verify(notifications).save(argThat(n -> "SCHEDULE_REMINDER".equals(n.getType())
-                && ("/planner?date=" + tomorrow).equals(n.getLink())));
+        verify(notifications).insertReminderIfAbsent(eq(1L), anyString(), anyString(),
+                eq("/planner?date=" + tomorrow), eq("SCHEDULE_REMINDER"), anyString(), any(Instant.class));
     }
 
     @Test
@@ -46,7 +46,27 @@ class ReminderCalendarTest {
         NotificationRepository notifications = mock(NotificationRepository.class);
         service(user, notifications, scheduled, mock(HabitRepository.class), mock(HabitEntryRepository.class),
                 "2026-12-18T08:48:00Z").remindForScheduledActivities();
-        verify(notifications).save(argThat(n -> n.getBody().contains("starts in 12 minutes")));
+        verify(notifications).insertReminderIfAbsent(eq(1L), anyString(), contains("starts in 12 minutes"),
+                anyString(), eq("SCHEDULE_REMINDER"), anyString(), any(Instant.class));
+    }
+
+    @Test
+    void longActivityTitleFitsNotificationColumn() {
+        UserAccount user = user();
+        LocalDate date = LocalDate.of(2026, 12, 18);
+        ScheduledActivity activity = new ScheduledActivity(user, "📚".repeat(160), null, date,
+                LocalTime.of(9, 0), LocalTime.of(10, 0), false, "Study", TaskRecord.Priority.MEDIUM,
+                null, null, null, ScheduledActivity.Recurrence.NONE, null, null, 15);
+        ReflectionTestUtils.setField(activity, "id", 10L);
+        ScheduledActivityRepository scheduled = mock(ScheduledActivityRepository.class);
+        when(scheduled.findPotentialOccurrences(1L, false, date, ScheduledActivity.Recurrence.NONE))
+                .thenReturn(List.of(activity));
+        NotificationRepository notifications = mock(NotificationRepository.class);
+        service(user, notifications, scheduled, mock(HabitRepository.class), mock(HabitEntryRepository.class),
+                "2026-12-18T08:45:00Z").remindForScheduledActivities();
+        verify(notifications).insertReminderIfAbsent(eq(1L),
+                argThat(title -> title.codePointCount(0, title.length()) == 160),
+                anyString(), anyString(), eq("SCHEDULE_REMINDER"), anyString(), any(Instant.class));
     }
 
     @Test
@@ -61,7 +81,8 @@ class ReminderCalendarTest {
         NotificationRepository notifications = mock(NotificationRepository.class);
         service(user, notifications, mock(ScheduledActivityRepository.class), habits,
                 mock(HabitEntryRepository.class), "2026-12-18T08:03:00Z").remindForHabits();
-        verify(notifications).save(argThat(n -> "HABIT_REMINDER".equals(n.getType())));
+        verify(notifications).insertReminderIfAbsent(eq(1L), anyString(), anyString(), anyString(),
+                eq("HABIT_REMINDER"), anyString(), any(Instant.class));
     }
 
     @Test
@@ -76,8 +97,8 @@ class ReminderCalendarTest {
         NotificationRepository notifications = mock(NotificationRepository.class);
         service(user, notifications, mock(ScheduledActivityRepository.class), habits,
                 mock(HabitEntryRepository.class), "2026-12-19T00:02:00Z").remindForHabits();
-        verify(notifications).existsByUserIdAndDedupeKey(1L, "habit-reminder:11:" + yesterday);
-        verify(notifications).save(any());
+        verify(notifications).insertReminderIfAbsent(eq(1L), anyString(), anyString(), anyString(),
+                eq("HABIT_REMINDER"), eq("habit-reminder:11:" + yesterday), any(Instant.class));
     }
 
     @Test
@@ -102,8 +123,10 @@ class ReminderCalendarTest {
                 mock(MemberDataVisibilityService.class), Clock.fixed(Instant.parse("2026-12-18T08:03:00Z"), ZoneOffset.UTC));
         service.remindForTomorrow();
         service.remindAboutIncompleteTasks();
-        verify(notifications).save(argThat(n -> "TASK_DEADLINE".equals(n.getType())));
-        verify(notifications).save(argThat(n -> "TASK_REMINDER".equals(n.getType())));
+        verify(notifications).insertReminderIfAbsent(eq(1L), anyString(), anyString(), anyString(),
+                eq("TASK_DEADLINE"), anyString(), any(Instant.class));
+        verify(notifications).insertReminderIfAbsent(eq(1L), anyString(), anyString(), anyString(),
+                eq("TASK_REMINDER"), anyString(), any(Instant.class));
     }
 
     @Test
@@ -124,7 +147,8 @@ class ReminderCalendarTest {
 
         service.remindForHabits();
 
-        verify(notifications, never()).save(any());
+        verify(notifications, never()).insertReminderIfAbsent(anyLong(), anyString(), anyString(),
+                anyString(), anyString(), anyString(), any(Instant.class));
     }
 
     private UserAccount user() {

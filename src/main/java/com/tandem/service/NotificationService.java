@@ -12,8 +12,13 @@ import com.tandem.model.*;import com.tandem.repository.*;import org.springframew
  @Transactional(readOnly=true) public long unread(Long userId){return notifications.countByUserIdAndReadAtIsNull(userId);}
  @Transactional public void markRead(Long id,UserAccount actor){Notification n=notifications.findByIdAndUserId(id,actor.getId()).orElseThrow();n.markRead();}
  @Transactional public int markAllRead(UserAccount actor){return notifications.markAllUnreadAsRead(actor.getId(),Instant.now(clock));}
- @Scheduled(cron="0 * * * * *") @Transactional public void remindForTomorrow(){for(UserAccount user:users.findAll()){if(!user.isActive())continue;ZoneId zone=ZoneId.of(user.getTimezone());ZonedDateTime now=ZonedDateTime.now(clock.withZone(zone));if(!ReminderWindow.due(now.toLocalDate().atTime(8,0).atZone(zone).toInstant(),now.toInstant()))continue;LocalDate tomorrow=now.toLocalDate().plusDays(1);for(TaskRecord task:tasks.findAllByOwnerIdAndDeletedAtIsNullAndDeadline(user.getId(),tomorrow)){if(task.getStatus()==TaskRecord.Status.COMPLETED||task.getStatus()==TaskRecord.Status.CANCELLED)continue;String key="task-deadline:"+task.getId()+":"+tomorrow;if(!notifications.existsByUserIdAndDedupeKey(user.getId(),key))notifications.save(new Notification(user,"Task deadline tomorrow",task.getTitle()+" is due tomorrow.","/tasks/"+task.getId(),"TASK_DEADLINE",key));}for(Goal goal:goals.findAllByOwnerIdAndTargetDate(user.getId(),tomorrow)){if(goal.getStatus()==Goal.Status.COMPLETED)continue;String key="goal-deadline:"+goal.getId()+":"+tomorrow;if(!notifications.existsByUserIdAndDedupeKey(user.getId(),key))notifications.save(new Notification(user,"Goal target tomorrow",goal.getTitle()+" reaches its target tomorrow.","/goals","GOAL_DEADLINE",key));}}}
- @Scheduled(fixedRate=60000) @Transactional public void remindAboutIncompleteTasks(){long minute=Instant.now(clock).getEpochSecond()/60;for(UserAccount user:users.findAll()){if(!user.isActive())continue;ZoneId zone=ZoneId.of(user.getTimezone());LocalTime now=LocalTime.now(clock.withZone(zone));if(now.isBefore(LocalTime.of(8,0))||now.isAfter(LocalTime.of(22,0)))continue;int interval=user.getTaskReminderMinutes();if(interval==0||minute%interval>ReminderWindow.GRACE.toMinutes())continue;List<TaskRecord> pending=tasks.findAllByOwnerIdAndDeletedAtIsNullAndStatusInOrderByDeadlineAsc(user.getId(),List.of(TaskRecord.Status.PENDING,TaskRecord.Status.IN_PROGRESS));if(pending.isEmpty())continue;long bucket=minute/interval;String key="incomplete-reminder:"+interval+":"+bucket;if(notifications.existsByUserIdAndDedupeKey(user.getId(),key))continue;String first=pending.getFirst().getTitle();String body=pending.size()==1?"Still incomplete: “"+first+"”.":"You have "+pending.size()+" incomplete tasks. Next up: “"+first+"”.";notifications.save(new Notification(user,"A gentle task reminder",body,"/tasks","TASK_REMINDER",key));}}
+ @Scheduled(cron="0 * * * * *") @Transactional public void remindForTomorrow(){for(UserAccount user:users.findAll()){if(!user.isActive())continue;ZoneId zone=ZoneId.of(user.getTimezone());ZonedDateTime now=ZonedDateTime.now(clock.withZone(zone));if(!ReminderWindow.due(now.toLocalDate().atTime(8,0).atZone(zone).toInstant(),now.toInstant()))continue;LocalDate tomorrow=now.toLocalDate().plusDays(1);for(TaskRecord task:tasks.findAllByOwnerIdAndDeletedAtIsNullAndDeadline(user.getId(),tomorrow)){if(task.getStatus()==TaskRecord.Status.COMPLETED||task.getStatus()==TaskRecord.Status.CANCELLED)continue;String key="task-deadline:"+task.getId()+":"+tomorrow;deliverReminder(user,"Task deadline tomorrow",task.getTitle()+" is due tomorrow.","/tasks/"+task.getId(),"TASK_DEADLINE",key);}for(Goal goal:goals.findAllByOwnerIdAndTargetDate(user.getId(),tomorrow)){if(goal.getStatus()==Goal.Status.COMPLETED)continue;String key="goal-deadline:"+goal.getId()+":"+tomorrow;deliverReminder(user,"Goal target tomorrow",goal.getTitle()+" reaches its target tomorrow.","/goals","GOAL_DEADLINE",key);}}}
+ @Scheduled(fixedRate=60000) @Transactional public void remindAboutIncompleteTasks(){long minute=Instant.now(clock).getEpochSecond()/60;for(UserAccount user:users.findAll()){if(!user.isActive())continue;ZoneId zone=ZoneId.of(user.getTimezone());LocalTime now=LocalTime.now(clock.withZone(zone));if(now.isBefore(LocalTime.of(8,0))||now.isAfter(LocalTime.of(22,0)))continue;int interval=user.getTaskReminderMinutes();if(interval==0||minute%interval>ReminderWindow.GRACE.toMinutes())continue;List<TaskRecord> pending=tasks.findAllByOwnerIdAndDeletedAtIsNullAndStatusInOrderByDeadlineAsc(user.getId(),List.of(TaskRecord.Status.PENDING,TaskRecord.Status.IN_PROGRESS));if(pending.isEmpty())continue;long bucket=minute/interval;String key="incomplete-reminder:"+interval+":"+bucket; String first=pending.getFirst().getTitle();String body=pending.size()==1?"Still incomplete: “"+first+"”.":"You have "+pending.size()+" incomplete tasks. Next up: “"+first+"”.";deliverReminder(user,"A gentle task reminder",body,"/tasks","TASK_REMINDER",key);}}
+ private void deliverReminder(UserAccount user,String title,String body,String link,String type,String key) {
+  int length = title.codePointCount(0, title.length());
+  String boundedTitle = length <= 160 ? title : title.substring(0, title.offsetByCodePoints(0, 160));
+  notifications.insertReminderIfAbsent(user.getId(),boundedTitle,body,link,type,key,clock.instant());
+ }
  @Scheduled(fixedRate=60000) @Transactional
  public void remindForScheduledActivities() {
   Instant now = Instant.now(clock);
@@ -34,12 +39,11 @@ import com.tandem.model.*;import com.tandem.repository.*;import org.springframew
      if (!ReminderWindow.due(reminder, now)) continue;
      if (activity.getEndTime() != null && !day.atTime(activity.getEndTime()).atZone(zone).toInstant().isAfter(now)) continue;
      String key = "schedule-reminder:" + activity.getId() + ":" + day + ":" + activity.getReminderMinutes();
-     if (notifications.existsByUserIdAndDedupeKey(user.getId(), key)) continue;
      Instant start = day.atTime(activity.getStartTime()).atZone(zone).toInstant().truncatedTo(java.time.temporal.ChronoUnit.MINUTES);
      long until = java.time.Duration.between(minute, start).toMinutes();
      String when = until > 0 ? "starts in " + until + (until == 1 ? " minute" : " minutes")
        : until == 0 ? "starts now" : "started recently";
-     notifications.save(new Notification(user, "Upcoming: " + activity.getTitle(), activity.getTitle() + " " + when + ".", "/planner?date=" + day, "SCHEDULE_REMINDER", key));
+     deliverReminder(user, "Upcoming: " + activity.getTitle(), activity.getTitle() + " " + when + ".", "/planner?date=" + day, "SCHEDULE_REMINDER", key);
     }
    }
   }
@@ -63,7 +67,7 @@ import com.tandem.model.*;import com.tandem.repository.*;import org.springframew
       if (completed >= habit.getWeeklyTarget()) continue;
      } else if (habitEntries.findByHabitIdAndEntryDate(habit.getId(), day).map(HabitEntry::isCompleted).orElse(false)) continue;
      String key = "habit-reminder:" + habit.getId() + ":" + day;
-     if (!notifications.existsByUserIdAndDedupeKey(user.getId(), key)) notifications.save(new Notification(user, "Habit check-in", "A gentle reminder for “" + habit.getName() + "”.", "/habits", "HABIT_REMINDER", key));
+     deliverReminder(user, "Habit check-in", "A gentle reminder for “" + habit.getName() + "”.", "/habits", "HABIT_REMINDER", key);
     }
    }
   }
