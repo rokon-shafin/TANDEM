@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org" xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
+<head>
+  <link rel="icon" type="image/svg+xml" href="/icons/tandem.svg">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <meta name="theme-color" content="#191827">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <title>System Management · TANDEM</title>
+  <th:block th:replace="~{fragments :: themeMeta}"></th:block>
+  <script src="/js/theme-init.js"></script>
+  <link rel="stylesheet" href="/css/app.css">
+</head>
+<body>
+<div class="layout">
+  <nav th:replace="~{fragments :: nav}"></nav>
+  <main id="main-content">
+    <header class="topbar"><span class="eyebrow">ACCOUNT / SYSTEM MANAGEMENT</span></header>
+    <section class="welcome">
+      <div><span class="eyebrow">YOUR WORKSPACE CONTROLS</span><h1>System Management</h1><p>Manage your account, appearance, notifications, and workspace tools.</p></div>
+    </section>
+    <section class="system-link-grid" aria-label="Account settings">
+      <a class="system-link-card" href="/profile"><span class="system-link-icon"><svg aria-hidden="true"><use href="/icons/tandem-ui.svg#profile"></use></svg></span><span><b>Profile &amp; security</b><small>Identity, password, and reminders</small></span><span aria-hidden="true">→</span></a>
+      <a class="system-link-card" href="/appearance"><span class="system-link-icon"><svg aria-hidden="true"><use href="/icons/tandem-ui.svg#appearance"></use></svg></span><span><b>Appearance</b><small>Theme, color palette, motion, and density</small></span><span aria-hidden="true">→</span></a>
+      <a class="system-link-card" href="/notifications"><span class="system-link-icon"><svg aria-hidden="true"><use href="/icons/tandem-ui.svg#notifications"></use></svg></span><span><b>Notifications</b><small>Review and manage workspace updates</small></span><span aria-hidden="true">→</span></a>
+      <a class="system-link-card" href="/admin" sec:authorize="hasRole('MASTER_ADMIN')"><span class="system-link-icon"><svg aria-hidden="true"><use href="/icons/tandem-ui.svg#admin"></use></svg></span><span><b>Administration</b><small>Users, invitations, audit history, and recovery</small></span><span aria-hidden="true">→</span></a>
+    </section>
+    <section class="panel secondary-tools"><div class="panel-head"><div><h2>Install on this device</h2><p>On Android, open this site in Chrome and choose <b>Install app</b> or <b>Add to Home screen</b> from the browser menu. On iPhone, open it in Safari, tap Share, then <b>Add to Home Screen</b>. Open the new TANDEM icon for a phone-sized app view. Browser extensions are desktop-only.</p></div><button class="secondary" id="installAppButton" type="button" hidden>Install TANDEM</button></div>
+    </section>
+  </main>
+</div>
+</body>
+</html>

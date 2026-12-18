@@ -1,0 +1,551 @@
+package com.tandem.mobile.ui
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.tandem.mobile.data.*
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.Instant
+import java.net.SocketTimeoutException
+import java.io.InterruptedIOException
+import java.net.UnknownHostException
+import java.net.ConnectException
+import retrofit2.HttpException
+import android.util.Log
+
+internal enum class DashboardLoadState { LOADING, ERROR, EMPTY, CONTENT }
+
+internal fun dashboardLoadState(loading: Boolean, error: String?, data: OverviewDto?): DashboardLoadState = when {
+    loading && data == null -> DashboardLoadState.LOADING
+    data == null && !error.isNullOrBlank() -> DashboardLoadState.ERROR
+    data == null -> DashboardLoadState.EMPTY
+    else -> DashboardLoadState.CONTENT
+}
+
+internal fun completionFraction(summary: DashboardTaskSummary): Float =
+    (summary.dueTodayCompletionPercent.coerceIn(0, 100) / 100f)
+
+internal fun trendFraction(value: Long, maxValue: Long): Float =
+    if (maxValue <= 0L) 0f else (value.toDouble() / maxValue.toDouble()).toFloat().coerceIn(0f, 1f)
+
+internal fun requestErrorMessage(error: Throwable): String = when (error) {
+    is TimeoutCancellationException -> "TANDEM took too long to respond. Check your connection and retry."
+    is SocketTimeoutException -> "The TANDEM server did not respond in time. If this happened during sign-in, the app could not confirm the result; check your connection and retry once."
+    is InterruptedIOException -> if (error.message?.contains("timeout", ignoreCase = true) == true) "The TANDEM request exceeded its time limit. The result was not confirmed; check your connection and retry once." else "The network request was interrupted. Check your connection and try again."
+    is UnknownHostException, is ConnectException -> "TANDEM could not be reached. Check your internet connection and try again."
+    is HttpException -> when {
+        error.code() == 401 -> "Authentication was rejected (401). Check your credentials or sign in again."
+        error.code() == 429 -> "Too many requests (429). Wait a moment before trying again."
+        error.code() >= 500 -> "TANDEM returned a server error (${error.code()}). The service may be starting; retry shortly."
+        else -> "TANDEM request failed (${error.code()}). Please try again."
+    }
+    else -> error.message?.take(180) ?: "The request could not be completed. Please try again."
+}
+
+internal data class DashboardSections(val tasks: Boolean, val planner: Boolean, val habits: Boolean, val focus: Boolean, val notifications: Boolean, val insights: Boolean)
+
+internal fun dashboardSections(access: Map<String, ModuleAccessDto>) = DashboardSections(
+    tasks = access["TASKS_PROJECTS"]?.view == true,
+    planner = access["PLANNER"]?.view == true,
+    habits = access["HABITS_ROUTINES"]?.view == true,
+    focus = access["FOCUS"]?.view == true,
+    notifications = access["NOTIFICATIONS"]?.view == true,
+    insights = access["INSIGHTS"]?.view == true
+)
+
+internal data class DashboardQuickActions(val task: Boolean, val planner: Boolean, val focus: Boolean)
+
+internal fun dashboardQuickActions(access: Map<String, ModuleAccessDto>) = DashboardQuickActions(
+    task = access["TASKS_PROJECTS"]?.create == true,
+    planner = access["PLANNER"]?.create == true,
+    focus = access["FOCUS"]?.create == true
+)
+
+data class AppState(
+    val signedIn: Boolean = false, val authenticating: Boolean = false, val accountId: Long? = null, val displayName: String = "", val role: String = "USER",
+    val timezone: String? = null,
+    val module: String = "Today", val navigationModule: String = "Today", val loading: Boolean = false, val error: String? = null,
+    val deviceAppearance: DeviceAppearance = DeviceAppearance(),
+    val loadedScreens: Set<String> = emptySet(),
+    val accessLoaded: Boolean = false,
+    val overview: OverviewDto? = null, val tasks: List<TaskDto> = emptyList(), val goals: List<GoalDto> = emptyList(), val planner: List<PlannerDto> = emptyList(),
+    val taskQuery: String = "", val taskStatus: String? = null, val taskPage: Int = 0, val taskTotalPages: Int = 0,
+    val plannerDate: String = LocalDate.now().toString(), val calendarDate: String = LocalDate.now().toString(),
+    val calendarPlanner: List<PlannerDto> = emptyList(), val calendarAccountability: List<AccountabilityDto> = emptyList(),
+    val habits: List<HabitDto> = emptyList(), val focus: FocusSummary? = null,
+    val focusTasks: List<TaskDto> = emptyList(),
+    val plannerMode: String = "DAY",
+    val routines: List<RoutineDto> = emptyList(),
+    val routinesLoaded: Boolean = false,
+    val routineOwners: List<PlannerOwnerOption> = emptyList(),
+    val routineOwnersLoaded: Boolean = false,
+    val plannerOwners: List<PlannerOwnerOption> = emptyList(),
+    val plannerOwnersLoaded: Boolean = false,
+    val plannerSuggestions: List<PlannerSuggestionDto> = emptyList(),
+    val accountability: List<AccountabilityDto> = emptyList(),
+    val accountabilityEvents: Map<String,List<AccountabilityEventDto>> = emptyMap(),
+    val insight: InsightDto? = null, val notifications: List<NoticeDto> = emptyList(), val settings: SettingsDto? = null,
+    val notificationPage: Int = 0, val notificationTotalPages: Int = 0, val notificationUnread: Long = 0,
+    val notificationReadFilter: String = "ALL", val notificationTypeFilter: String = "ALL",
+    val insightRange: String = "last7", val insightFrom: String? = null, val insightTo: String? = null,
+    val sessions: List<DeviceSession> = emptyList(), val users: List<AdminUserDto> = emptyList(),
+    val moduleAccess: Map<String, ModuleAccessDto> = emptyMap(), val adminNotice: String? = null,
+    val permissionOwner: Long? = null, val permissionViewer: Long? = null, val permissions: List<PermissionDto> = emptyList()
+)
+
+internal fun canApplyRemoteSettings(
+    requestedRevision: Int,
+    currentRevision: Int,
+    requestedAccountId: Long?,
+    currentAccountId: Long?
+): Boolean = requestedRevision == currentRevision && requestedAccountId == currentAccountId
+
+internal fun shouldLoadScreen(screen: String, loaded: Set<String>, pending: Set<String>): Boolean =
+    screen !in loaded && screen !in pending
+
+internal fun clearWorkspaceCaches(state: AppState): AppState = state.copy(
+    loadedScreens = emptySet(), overview = null, tasks = emptyList(), goals = emptyList(), planner = emptyList(),
+    calendarPlanner = emptyList(), calendarAccountability = emptyList(),
+    habits = emptyList(), focus = null, focusTasks = emptyList(), routines = emptyList(), routinesLoaded = false,
+    routineOwners = emptyList(), routineOwnersLoaded = false, plannerOwners = emptyList(), plannerOwnersLoaded = false,
+    plannerSuggestions = emptyList(), accountability = emptyList(), accountabilityEvents = emptyMap(), insight = null,
+    notifications = emptyList(), sessions = emptyList(), users = emptyList(), permissions = emptyList()
+)
+
+internal fun preserveServerAppearance(edited: SettingsDto, server: SettingsDto): SettingsDto = edited.copy(
+    theme = server.theme, accent = server.accent, background = server.background,
+    compact = server.compact, reduceMotion = server.reduceMotion
+)
+
+internal fun calendarOpeningDate(timezone: String?, now: Instant = Instant.now()): String =
+    now.atZone(runCatching { ZoneId.of(timezone ?: "") }.getOrDefault(ZoneId.systemDefault())).toLocalDate().toString()
+
+internal fun restoredSessionState(saved: TokenState?, appearance: DeviceAppearance = DeviceAppearance()): AppState = saved?.let {
+    AppState(signedIn = true, accountId = it.accountId, displayName = it.displayName, role = it.role,
+        timezone = it.timezone, deviceAppearance = appearance)
+} ?: AppState(deviceAppearance = appearance)
+
+internal fun applyPostLoginBootstrap(state: AppState, outcome: BootstrapOutcome): AppState = when (outcome) {
+    BootstrapOutcome.Ready -> state
+    BootstrapOutcome.TimedOut -> state.copy(error = "You are signed in, but account access is taking too long. Retry.")
+    is BootstrapOutcome.Failed -> if (outcome.cause is InvalidSessionException) {
+        AppState(error = "Your session expired. Please sign in again.", deviceAppearance = state.deviceAppearance)
+    } else {
+        state.copy(error = "You are signed in, but account data could not be loaded. Retry.")
+    }
+}
+
+class AppViewModel(private val repository: WorkspaceRepository, private val tokens: SessionTokenStore) : ViewModel() {
+    private val mutable = MutableStateFlow(AppState())
+    private val settingsMutex = Mutex()
+    private var settingsRevision = 0
+    private var accountGeneration = 0
+    private val pendingScreenLoads = mutableSetOf<String>()
+    val state: StateFlow<AppState> = mutable.asStateFlow()
+    init {
+        val saved = tokens.read()
+        val deviceAppearance = tokens.readDeviceAppearance() ?: DeviceAppearance()
+        mutable.value = restoredSessionState(saved, deviceAppearance)
+        saved?.let { session ->
+            if (session.timezone.isNullOrBlank()) viewModelScope.launch {
+                try {
+                    val span = AuthDiagnostics.start("profile_request_and_parse")
+                    val profile = repository.me()
+                    AuthDiagnostics.complete(span)
+                    mutable.value = mutable.value.copy(displayName = profile.displayName, timezone = profile.timezone)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    Log.w("TandemAuth", "session_profile_restore_failed type=${failure.javaClass.simpleName}")
+                }
+                refresh("Today")
+            } else refresh("Today")
+        }
+    }
+
+    fun login(email: String, password: String) {
+        if (state.value.authenticating) return
+        mutable.value = state.value.copy(authenticating = true, loading = false, error = null)
+        viewModelScope.launch {
+            val attemptSpan = AuthDiagnostics.start("login_attempt")
+            try {
+                AuthDiagnostics.event("login_attempt", "login_request_started")
+                when (val attempt = runAuthenticationAttempt { repository.login(email, password) }) {
+                    is AuthenticationAttempt.Success -> {
+                        AuthDiagnostics.complete(attemptSpan)
+                        val user = attempt.value.user
+                        if (mutable.value.accountId != user.id || !mutable.value.signedIn) invalidateAccountSettings()
+                        mutable.value = mutable.value.copy(signedIn = true, authenticating = false, accountId = user.id,
+                            displayName = user.displayName, role = user.role, timezone = user.timezone,
+                            accessLoaded = false, loading = true, error = null, module = "Today", navigationModule = "Today", settings = null,
+                            deviceAppearance = tokens.readDeviceAppearance() ?: mutable.value.deviceAppearance)
+                        AuthDiagnostics.event("authentication", "authentication_succeeded")
+                        val bootstrapSpan = AuthDiagnostics.start("post_login_bootstrap")
+                        val bootstrap = runPostLoginBootstrap(POST_LOGIN_BOOTSTRAP_TIMEOUT_MILLIS) { load("Today") }
+                        when (bootstrap) {
+                            BootstrapOutcome.Ready -> AuthDiagnostics.complete(bootstrapSpan)
+                            BootstrapOutcome.TimedOut -> AuthDiagnostics.fail(bootstrapSpan, DiagnosticTimeoutException())
+                            is BootstrapOutcome.Failed -> AuthDiagnostics.fail(bootstrapSpan, bootstrap.cause)
+                        }
+                        if (bootstrap != BootstrapOutcome.Ready) mutable.value = applyPostLoginBootstrap(mutable.value, bootstrap)
+                    }
+                    AuthenticationAttempt.TimedOut -> {
+                        AuthDiagnostics.fail(attemptSpan, java.net.SocketTimeoutException())
+                        mutable.value = mutable.value.copy(signedIn = false, accessLoaded = false,
+                            error = requestErrorMessage(java.net.SocketTimeoutException()))
+                    }
+                    is AuthenticationAttempt.Failed -> {
+                        AuthDiagnostics.fail(attemptSpan, attempt.cause)
+                        mutable.value = mutable.value.copy(signedIn = false, accessLoaded = false,
+                            error = requestErrorMessage(attempt.cause))
+                    }
+                }
+            } catch (cancelled: CancellationException) {
+                AuthDiagnostics.event("login_attempt", "login_coroutine_cancelled")
+                if (mutable.value.authenticating) mutable.value = mutable.value.copy(error = "Sign-in was interrupted. Please try again.")
+                throw cancelled
+            } finally {
+                mutable.value = mutable.value.copy(authenticating = false, loading = false)
+            }
+        }
+    }
+    fun logout() {
+        invalidateAccountSettings()
+        work { repository.logout(); mutable.value = AppState(deviceAppearance = tokens.readDeviceAppearance() ?: mutable.value.deviceAppearance) }
+    }
+    fun registerPushToken(token: String) = work { repository.registerPushToken(token) }
+    fun refresh(module: String = state.value.navigationModule) = work {
+        val key = module
+        if (module == "Calendar") load("Planner", "CALENDAR", mutable.value.calendarDate)
+        else if (module == "Planner") loadPlannerWindow(mutable.value.plannerDate, "DAY")
+        else load(canonicalModuleLabel(module))
+        mutable.value = mutable.value.copy(loadedScreens = mutable.value.loadedScreens + key)
+    }
+    fun select(module: String) {
+        if (!canOpenWorkspaceModule(module, state.value.role, state.value.moduleAccess)) return
+        val canonical = canonicalModuleLabel(module)
+        mutable.value = state.value.copy(module = canonical, navigationModule = module, error = null)
+        if (!shouldLoadScreen(module, mutable.value.loadedScreens, pendingScreenLoads)) return
+        pendingScreenLoads.add(module)
+        val selectedCalendarDate = if (module == "Calendar") calendarOpeningDate(state.value.timezone) else null
+        work {
+            try {
+                if (module == "Calendar") load(canonical, "CALENDAR", selectedCalendarDate ?: mutable.value.calendarDate)
+                else load(canonical)
+                mutable.value = mutable.value.copy(loadedScreens = mutable.value.loadedScreens + module)
+            } finally { pendingScreenLoads.remove(module) }
+        }
+    }
+    fun openCalendarDate(date: String?) {
+        val validDate = date?.takeIf { runCatching { LocalDate.parse(it) }.isSuccess }
+        mutable.value = state.value.copy(module = "Planner", navigationModule = "Calendar", error = null)
+        work { load("Planner", "CALENDAR", validDate ?: mutable.value.calendarDate); mutable.value = mutable.value.copy(loadedScreens = mutable.value.loadedScreens + "Calendar") }
+    }
+    fun openPlannerDate(date: String?) {
+        val validDate = date?.takeIf { runCatching { LocalDate.parse(it) }.isSuccess }
+        mutable.value = state.value.copy(module = "Planner", navigationModule = "Planner", error = null)
+        work { load("Planner", "DAY", validDate); mutable.value = mutable.value.copy(loadedScreens = mutable.value.loadedScreens + "Planner") }
+    }
+    fun plannerDay(date: String) = plannerWindow(date, "DAY")
+    fun calendarMonth(date: String) {
+        val target = runCatching { LocalDate.parse(date) }.getOrElse { accountToday(state.value.timezone) }
+        val current = state.value
+        if ("Calendar" in current.loadedScreens && runCatching { LocalDate.parse(current.calendarDate) }.getOrNull()?.let { java.time.YearMonth.from(it) == java.time.YearMonth.from(target) } == true) {
+            mutable.value = current.copy(module = "Planner", navigationModule = "Calendar", calendarDate = target.toString(), error = null)
+            return
+        }
+        mutable.value = state.value.copy(module = "Planner", navigationModule = "Calendar", calendarDate = target.toString())
+        work { loadCalendarWindow(target.toString()); mutable.value = mutable.value.copy(loadedScreens = mutable.value.loadedScreens + "Calendar") }
+    }
+    fun plannerWindow(date: String, mode: String) {
+        val current = state.value
+        val nav = plannerNavigationAfterDateSelection(current.navigationModule)
+        val target = runCatching { LocalDate.parse(date) }.getOrElse { accountToday(current.timezone) }
+        if (nav == "Calendar") { calendarMonth(target.toString()); return }
+        mutable.value = current.copy(module = "Planner", navigationModule = nav)
+        if (current.plannerDate == target.toString() && current.plannerMode == "DAY" && "Planner" in current.loadedScreens) return
+        work { loadPlannerWindow(target.toString(), "DAY"); mutable.value = mutable.value.copy(loadedScreens = mutable.value.loadedScreens + "Planner") }
+    }
+    fun loadPlannerOwners() = work {
+        mutable.value = mutable.value.copy(plannerOwners = emptyList(), plannerOwnersLoaded = false)
+        val options = repository.plannerOwners()
+        mutable.value = mutable.value.copy(plannerOwners = options, plannerOwnersLoaded = true)
+    }
+    fun createTask(title: String, category: String, priority: String, deadline: String?, refreshModule: String = "Tasks & Projects") = work { repository.createTask(TaskCreate(title, null, category, priority, deadline, null)); mutable.value = mutable.value.copy(taskPage = 0); load(refreshModule) }
+    fun updateTask(id: Long, value: TaskUpdate) = work { repository.updateTask(id, value); load("Tasks & Projects") }
+    fun updateTaskStatus(id: Long, status: String) = work { repository.setTaskStatus(id, status); load("Tasks & Projects") }
+    fun deleteTask(id: Long) = work { repository.removeTask(id); load("Tasks & Projects") }
+    fun createGoal(value: GoalCreate) = work { repository.createGoal(value); load("Goals") }
+    fun updateGoalProgress(id: Long, value: Int) = work { repository.updateGoalProgress(id, value); load("Goals") }
+    fun deleteGoal(id: Long) = work { repository.deleteGoal(id); load("Goals") }
+    fun createGoalMilestone(goalId: Long, value: GoalMilestoneWrite) = work { repository.createGoalMilestone(goalId, value); load("Goals") }
+    fun updateGoalMilestone(id: Long, value: GoalMilestoneWrite) = work { repository.updateGoalMilestone(id, value); load("Goals") }
+    fun completeGoalMilestone(id: Long) = work { repository.completeGoalMilestone(id); load("Goals") }
+    fun deleteGoalMilestone(id: Long) = work { repository.deleteGoalMilestone(id); load("Goals") }
+    fun taskSearch(query: String) = work { mutable.value = mutable.value.copy(taskQuery = query, taskPage = 0); load("Tasks & Projects") }
+    fun taskFilter(status: String?) = work { mutable.value = mutable.value.copy(taskStatus = status, taskPage = 0); load("Tasks & Projects") }
+    fun taskPage(page: Int) = work { mutable.value = mutable.value.copy(taskPage = page.coerceAtLeast(0)); load("Tasks & Projects") }
+    fun savePlanner(id: Long?, request: PlannerCreate, ownerId: Long?, refreshModule: String = "Planner") = work {
+        if (id != null) repository.updatePlanner(id, request)
+        else if (ownerId != null) repository.createPlannerForOwner(ownerId, request)
+        else repository.createPlanner(request)
+        if (refreshModule == "Today") load("Today")
+        refreshPlannerViews(if (refreshModule == "Planner") request.date else null)
+    }
+    fun updatePlannerStatus(id: Long, date: String, status: String) = work { repository.setPlannerStatus(id, date, status); refreshPlannerViews() }
+    fun deletePlanner(id: Long) = work { repository.deletePlanner(id); refreshPlannerViews() }
+    fun updateRoutineFromPlanner(id: Long, value: RoutineWrite) = work { repository.updateRoutine(id, value); mutable.value = mutable.value.copy(routinesLoaded = false); refreshPlannerViews() }
+    fun deleteRoutineFromPlanner(id: Long) = work { repository.deleteRoutine(id); mutable.value = mutable.value.copy(routinesLoaded = false); refreshPlannerViews() }
+    fun duplicatePlanner(item: PlannerDto, date: String) = work {
+        repository.createPlannerForOwner(item.ownerId, PlannerCreate(item.title, item.description, date, item.start, item.end, item.allDay, item.category, item.priority, item.notes,
+            item.taskId, item.goalId, "NONE", null, null, item.reminderMinutes))
+        refreshPlannerViews(date)
+    }
+    fun respondAccountability(id: String, outcome: String) = work { repository.respondAccountability(id, outcome); refreshPlannerViews() }
+    fun cancelAccountability(id: String) = work { repository.cancelAccountability(id); refreshPlannerViews() }
+    fun loadAccountabilityEvents(id: String) = work { mutable.value = mutable.value.copy(accountabilityEvents = mutable.value.accountabilityEvents + (id to repository.accountabilityEvents(id))) }
+    fun approvePlannerSuggestion(suggestion: PlannerSuggestionDto) = work {
+        repository.approvePlannerSuggestion(PlannerSuggestionApprove(suggestion.taskId, suggestion.date, suggestion.start, suggestion.end))
+        refreshPlannerViews(suggestion.date)
+    }
+    fun createHabit(request: HabitCreate, ownerId: Long? = null) = work {
+        val owner = ownerId ?: state.value.accountId
+        if (owner != null && owner != state.value.accountId) repository.createHabitForOwner(owner, request) else repository.createHabit(request)
+        load("Habits & Routines")
+    }
+    fun updateHabit(id: Long, request: HabitCreate) = work { repository.updateHabit(id, request); load("Habits & Routines") }
+    fun toggleHabit(id: Long, date: String, refreshModule: String = "Habits & Routines") = work { repository.toggleHabit(id, date); load(refreshModule) }
+    fun pauseHabit(id: Long, paused: Boolean) = work { repository.pauseHabit(id, paused); load("Habits & Routines") }
+    fun archiveHabit(id: Long, archived: Boolean) = work { repository.archiveHabit(id, archived); load("Habits & Routines") }
+    fun deleteHabit(id: Long) = work { repository.deleteHabit(id); load("Habits & Routines") }
+    fun createRoutine(value: RoutineWrite, ownerId: Long? = null) = work {
+        val owner = ownerId ?: state.value.accountId
+        if (owner != null && owner != state.value.accountId) repository.createRoutineForOwner(owner, value) else repository.createRoutine(value)
+        load("Habits & Routines")
+        refreshPlannerViews()
+    }
+    fun updateRoutine(id: Long, value: RoutineWrite) = work { repository.updateRoutine(id, value); load("Habits & Routines"); refreshPlannerViews() }
+    fun deleteRoutine(id: Long) = work { repository.deleteRoutine(id); load("Habits & Routines"); refreshPlannerViews() }
+    fun completeHabit(id: Long) = work { repository.toggleHabit(id, accountToday(state.value.timezone).toString()); load("Today") }
+    fun startFocus(type: String, seconds: Int, taskId: Long? = null, notes: String? = null) = work { repository.startFocus(FocusStart(type, seconds, taskId, notes)); load("Focus") }
+    fun finishFocus(id: Long) = work { repository.finishFocus(id); load("Focus") }
+    fun toggleFocusPause(id: Long, paused: Boolean) = work { if (paused) repository.resumeFocus(id) else repository.pauseFocus(id); load("Focus") }
+    fun resetFocus(id: Long) = work { repository.resetFocus(id); load("Focus") }
+    fun recordFocusInterruption(id: Long, category: String, minutes: Int, notes: String?) = work { repository.recordFocusInterruption(id, FocusInterruptionCreate(category, minutes, notes)); load("Focus") }
+    fun notificationFilters(readFilter: String = state.value.notificationReadFilter, type: String = state.value.notificationTypeFilter) = work {
+        mutable.value = mutable.value.copy(notificationPage = 0, notificationReadFilter = readFilter, notificationTypeFilter = type)
+        loadNotificationPage(0)
+    }
+    fun notificationPage(page: Int) = work { loadNotificationPage(page.coerceAtLeast(0)) }
+    fun markRead(id: Long) = work { repository.markRead(id); loadNotificationPage(state.value.notificationPage) }
+    fun markAllNotificationsRead() = work { repository.markAllNotificationsRead(); loadNotificationPage(0) }
+    fun dismissNotification(id: Long) = work { repository.dismissNotification(id); loadNotificationPage(state.value.notificationPage) }
+    fun snoozeNotification(id: Long, hours: Int) = work { repository.snoozeNotification(id, hours); loadNotificationPage(state.value.notificationPage) }
+    fun selectInsightRange(range: String, from: String? = null, to: String? = null) = work {
+        mutable.value = mutable.value.copy(insightRange = range, insightFrom = from, insightTo = to, insight = null)
+        val result = repository.insights(range, from, to)
+        mutable.value = mutable.value.copy(insight = result)
+    }
+    fun saveSettings(value: SettingsDto) {
+        val ownerId = state.value.accountId ?: return
+        val generation = accountGeneration
+        val revision = ++settingsRevision
+        // Android appearance is device-local. Keep the server's web appearance values out of Android edits.
+        val serverAppearance = state.value.settings ?: value
+        val profileValue = preserveServerAppearance(value, serverAppearance)
+        mutable.value = state.value.copy(settings = profileValue, timezone = value.timezone, error = null)
+        viewModelScope.launch {
+            settingsMutex.withLock {
+                if (revision != settingsRevision || ownerId != mutable.value.accountId || generation != accountGeneration) return@withLock
+                mutable.value = mutable.value.copy(loading = true)
+                try {
+                    // Read the newest optimistic snapshot so rapid appearance selections
+                    // cannot persist an older full-profile value over a newer one.
+                    val latest = mutable.value.settings ?: profileValue
+                    val updated = ProfileUpdate(latest.displayName, latest.timezone, latest.taskReminderMinutes, latest.theme, latest.accent, latest.background, latest.compact, latest.reduceMotion, latest.quietHoursStart, latest.quietHoursEnd, latest.accountabilityEarlyReminderMinutes)
+                    val saved = repository.updateSettings(updated)
+                    if (ownerId == mutable.value.accountId && generation == accountGeneration && revision == settingsRevision) {
+                        mutable.value = mutable.value.copy(timezone = saved.timezone, settings = saved)
+                    }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: Throwable) {
+                    if (revision == settingsRevision && ownerId == mutable.value.accountId && generation == accountGeneration) {
+                        // Keep the selected theme locally; surface the sync failure without reverting it.
+                        mutable.value = mutable.value.copy(error = failure.message?.take(180) ?: "Preferences could not be saved. Your appearance choice is kept on this device.")
+                    }
+                } finally {
+                    if (revision == settingsRevision && ownerId == mutable.value.accountId && generation == accountGeneration) mutable.value = mutable.value.copy(loading = false)
+                }
+            }
+        }
+    }
+    fun updateAppearance(theme: String? = null, accent: String? = null, background: String? = null, compact: Boolean? = null, reduceMotion: Boolean? = null) {
+        val current = state.value.deviceAppearance
+        val next = current.copy(
+            theme = theme ?: current.theme,
+            accent = accent ?: current.accent,
+            background = background ?: current.background,
+            compact = compact ?: current.compact,
+            reduceMotion = reduceMotion ?: current.reduceMotion
+        )
+        tokens.writeDeviceAppearance(next)
+        mutable.value = state.value.copy(deviceAppearance = next)
+    }
+    fun changePassword(current: String, next: String) = work { repository.changePassword(PasswordChange(current, next)); repository.logout(); mutable.value = AppState(error = "Password changed. Sign in again.", deviceAppearance = tokens.readDeviceAppearance() ?: mutable.value.deviceAppearance) }
+    fun revokeSession(id: String) = work { repository.revokeSession(id); load("Settings") }
+    fun setUserActive(id: Long, active: Boolean) = work { repository.updateActive(id, active); load("User Management"); mutable.value = mutable.value.copy(adminNotice = if (active) "Account activated." else "Account deactivated.") }
+    fun loadPermissions(owner: Long, viewer: Long) = work { val rows = repository.permissions(owner, viewer); mutable.value = mutable.value.copy(permissionOwner = owner, permissionViewer = viewer, permissions = rows, adminNotice = null) }
+    fun savePermissions(view: List<String>, create: List<String>, edit: List<String>, delete: List<String>) = work {
+        val owner = state.value.permissionOwner ?: return@work; val viewer = state.value.permissionViewer ?: return@work
+        repository.updatePermissions(PermissionUpdate(owner, viewer, view, create, edit, delete))
+        val rows = repository.permissions(owner, viewer)
+        mutable.value = mutable.value.copy(permissionOwner = owner, permissionViewer = viewer, permissions = rows, adminNotice = "Permissions saved and effective access refreshed.")
+    }
+    fun dismissError() { mutable.value = mutable.value.copy(error = null) }
+
+    private suspend fun load(module: String, preferredPlannerMode: String? = null, preferredPlannerDate: String? = null) {
+        if (!mutable.value.signedIn) return
+        val access = try {
+            measuredAuthStage("module_access_response_parse") { repository.access() }.associateBy { it.module }
+        } catch (failure: Throwable) {
+            if (failure is CancellationException) throw failure
+            mutable.value = mutable.value.copy(moduleAccess = emptyMap(), accessLoaded = false)
+            throw failure
+        }
+        if (mutable.value.accessLoaded && mutable.value.moduleAccess != access) {
+            mutable.value = clearWorkspaceCaches(mutable.value)
+        }
+        val selected = availableWorkspaceModules(mutable.value.role, access)
+            .firstOrNull { it.label == module }
+            ?: availableWorkspaceModules(mutable.value.role, access).firstOrNull()
+        val requestedNavigation = mutable.value.navigationModule
+        val resolvedNavigation = if (selected != null && selected.label != module && canonicalModuleLabel(requestedNavigation) == module) selected.label else requestedNavigation
+        mutable.value = mutable.value.copy(
+            moduleAccess = access,
+            accessLoaded = true,
+            module = selected?.label ?: module,
+            navigationModule = resolvedNavigation
+        )
+        val settingsRequestRevision = settingsRevision
+        val settingsRequestAccount = mutable.value.accountId
+        val settingsRequestGeneration = accountGeneration
+        if (mutable.value.settings == null) {
+            try {
+                val saved = measuredAuthStage("appearance_settings_response_parse") { repository.settings() }
+                if (canApplyRemoteSettings(settingsRequestRevision, settingsRevision, settingsRequestAccount, mutable.value.accountId) &&
+                    settingsRequestGeneration == accountGeneration) {
+                    mutable.value = mutable.value.copy(settings = saved, timezone = saved.timezone)
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                // Appearance is optional to authentication; retain local settings and allow workspace loading to continue.
+                mutable.value = mutable.value.copy(error = "Signed in, but appearance settings could not be loaded. Retry to sync settings.")
+            }
+        }
+        val selectedModule = selected?.label ?: return
+        when (selectedModule) {
+            "Today" -> { val data = measuredAuthStage("dashboard_response_parse") { repository.dashboard() }; mutable.value = mutable.value.copy(overview = data); if (access["FOCUS"]?.view == true) mutable.value = mutable.value.copy(focus = repository.apiFocus()) }
+            "Tasks & Projects" -> { val result=repository.tasks(mutable.value.taskQuery,mutable.value.taskStatus,mutable.value.taskPage); mutable.value=mutable.value.copy(tasks=result.items,taskTotalPages=result.totalPages) }
+            "Goals" -> mutable.value=mutable.value.copy(goals=repository.goals())
+            "Planner" -> {
+                val date = preferredPlannerDate ?: if (preferredPlannerMode != null) mutable.value.plannerDate else accountToday(mutable.value.timezone).toString()
+                mutable.value = mutable.value.copy(plannerOwners = emptyList(), plannerOwnersLoaded = false)
+                if (preferredPlannerMode == "CALENDAR") loadCalendarWindow(date) else loadPlannerWindow(date, "DAY")
+            }
+            "Habits & Routines" -> {
+                val habits = repository.habits(); val routines = repository.routines()
+                val owners = repository.habitOwners()
+                mutable.value = mutable.value.copy(habits = habits, routines = routines, routinesLoaded = true, routineOwners = owners, routineOwnersLoaded = true)
+            }
+            "Focus" -> {
+                val summary = repository.apiFocus()
+                val ownTasks = if (access["TASKS_PROJECTS"]?.view == true) repository.tasks().items.filter { it.ownerId == mutable.value.accountId } else emptyList()
+                mutable.value = mutable.value.copy(focus = summary, focusTasks = ownTasks)
+            }
+            "Insights" -> mutable.value = mutable.value.copy(insight = repository.insights(mutable.value.insightRange, mutable.value.insightFrom, mutable.value.insightTo))
+            "Notifications" -> loadNotificationPage(mutable.value.notificationPage)
+            "User Management" -> if (mutable.value.role == "MASTER_ADMIN") mutable.value = mutable.value.copy(users = repository.users())
+            "Settings" -> {
+                val settings = mutable.value.settings ?: repository.settings()
+                if (canApplyRemoteSettings(settingsRequestRevision, settingsRevision, settingsRequestAccount, mutable.value.accountId) &&
+                    settingsRequestGeneration == accountGeneration) {
+                    mutable.value = mutable.value.copy(settings = settings, timezone = settings.timezone)
+                }
+                mutable.value = mutable.value.copy(sessions = repository.sessions())
+            }
+        }
+        val visibleScreen = mutable.value.navigationModule
+        if (canonicalModuleLabel(visibleScreen) == selectedModule) {
+            mutable.value = mutable.value.copy(loadedScreens = mutable.value.loadedScreens + visibleScreen)
+        }
+    }
+    private suspend fun loadNotificationPage(page: Int) {
+        val unread = when (mutable.value.notificationReadFilter) { "UNREAD" -> true; "READ" -> false; else -> null }
+        val type = mutable.value.notificationTypeFilter.takeIf { it != "ALL" }
+        val result = repository.notificationCenter(page, unread, type)
+        mutable.value = mutable.value.copy(notifications = result.items, notificationPage = result.page,
+            notificationTotalPages = result.totalPages, notificationUnread = result.unread)
+    }
+    private suspend fun loadPlannerWindow(date: String, mode: String) {
+        val range = plannerDateRange(LocalDate.parse(date), "DAY")
+        val rows = repository.plannerRange(range.from.toString(), range.to.toString())
+        val accountability = if (mutable.value.moduleAccess["PLANNER"]?.view == true) repository.accountability(range.from.toString(), range.to.toString()) else emptyList()
+        val canViewRoutines = mutable.value.moduleAccess["HABITS_ROUTINES"]?.view == true
+        val routines = when { !canViewRoutines -> emptyList(); mutable.value.routinesLoaded -> mutable.value.routines; else -> repository.routines() }
+        val canCreatePlanner = mutable.value.moduleAccess["PLANNER"]?.create == true
+        val owners = if (canCreatePlanner && !mutable.value.plannerOwnersLoaded) repository.plannerOwners() else mutable.value.plannerOwners
+        val suggestions = if (mutable.value.moduleAccess["PLANNER"]?.view == true) repository.plannerSuggestions(date) else emptyList()
+        mutable.value = mutable.value.copy(plannerDate = date, plannerMode = "DAY", planner = rows, accountability = accountability, routines = routines, routinesLoaded = canViewRoutines, plannerOwners = owners, plannerOwnersLoaded = canCreatePlanner, plannerSuggestions = suggestions)
+    }
+    private suspend fun loadCalendarWindow(date: String) {
+        val selected = runCatching { LocalDate.parse(date) }.getOrElse { accountToday(mutable.value.timezone) }
+        val range = plannerDateRange(selected, "MONTH")
+        val rows = repository.plannerRange(range.from.toString(), range.to.toString())
+        val accountability = if (mutable.value.moduleAccess["PLANNER"]?.view == true) repository.accountability(range.from.toString(), range.to.toString()) else emptyList()
+        val canViewRoutines = mutable.value.moduleAccess["HABITS_ROUTINES"]?.view == true
+        val routines = when { !canViewRoutines -> emptyList(); mutable.value.routinesLoaded -> mutable.value.routines; else -> repository.routines() }
+        val canCreatePlanner = mutable.value.moduleAccess["PLANNER"]?.create == true
+        val owners = if (canCreatePlanner && !mutable.value.plannerOwnersLoaded) repository.plannerOwners() else mutable.value.plannerOwners
+        mutable.value = mutable.value.copy(calendarDate = selected.toString(), calendarPlanner = rows, calendarAccountability = accountability,
+            routines = routines, routinesLoaded = canViewRoutines, plannerOwners = owners, plannerOwnersLoaded = canCreatePlanner)
+    }
+    private suspend fun refreshPlannerViews(preferredPlannerDate: String? = null) {
+        val current = mutable.value
+        val refreshPlanner = "Planner" in current.loadedScreens || current.navigationModule == "Planner"
+        val refreshCalendar = "Calendar" in current.loadedScreens || current.navigationModule == "Calendar"
+        if (refreshPlanner) loadPlannerWindow(preferredPlannerDate ?: current.plannerDate, "DAY")
+        if (refreshCalendar) loadCalendarWindow(current.calendarDate)
+    }
+    private fun work(block: suspend () -> Unit) = viewModelScope.launch {
+        mutable.value = mutable.value.copy(loading = true, error = null)
+        try { block() } catch (cancelled: CancellationException) { throw cancelled } catch (e: Exception) {
+            if (e is InvalidSessionException) mutable.value = AppState(error = "Your session expired. Please sign in again.", deviceAppearance = tokens.readDeviceAppearance() ?: mutable.value.deviceAppearance)
+            else mutable.value = mutable.value.copy(error = requestErrorMessage(e))
+        } finally { mutable.value = mutable.value.copy(loading = false) }
+    }
+
+    private fun invalidateAccountSettings() {
+        accountGeneration++
+        settingsRevision++
+        pendingScreenLoads.clear()
+        mutable.value = mutable.value.copy(loadedScreens = emptySet())
+        // Device appearance is intentionally retained across account sessions.
+    }
+
+    private companion object { const val AUTH_LOG_TAG = "TandemAuth" }
+}
+
+class AppViewModelFactory(private val repository: WorkspaceRepository, private val tokens: SessionTokenStore) : androidx.lifecycle.ViewModelProvider.Factory {
+    @Suppress("UNCHECKED_CAST") override fun <T : ViewModel> create(modelClass: Class<T>): T = AppViewModel(repository, tokens) as T
+}

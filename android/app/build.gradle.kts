@@ -1,0 +1,122 @@
+import java.net.URI
+
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+    id("org.jetbrains.kotlin.plugin.compose")
+    id("com.google.devtools.ksp")
+}
+
+val configuredApiBaseUrl = providers.gradleProperty("TANDEM_API_BASE_URL")
+    .orElse(providers.environmentVariable("TANDEM_API_BASE_URL")).orElse("")
+val firebaseAppId = providers.gradleProperty("TANDEM_FIREBASE_APP_ID")
+    .orElse(providers.environmentVariable("TANDEM_FIREBASE_APP_ID")).orElse("")
+val firebaseApiKey = providers.gradleProperty("TANDEM_FIREBASE_API_KEY")
+    .orElse(providers.environmentVariable("TANDEM_FIREBASE_API_KEY")).orElse("")
+val firebaseProjectId = providers.gradleProperty("TANDEM_FIREBASE_PROJECT_ID")
+    .orElse(providers.environmentVariable("TANDEM_FIREBASE_PROJECT_ID")).orElse("")
+val firebaseSenderId = providers.gradleProperty("TANDEM_FIREBASE_SENDER_ID")
+    .orElse(providers.environmentVariable("TANDEM_FIREBASE_SENDER_ID")).orElse("")
+val androidKeystorePath = providers.gradleProperty("TANDEM_ANDROID_KEYSTORE_PATH")
+    .orElse(providers.environmentVariable("TANDEM_ANDROID_KEYSTORE_PATH")).orElse("")
+val androidKeystorePassword = providers.gradleProperty("TANDEM_ANDROID_KEYSTORE_PASSWORD")
+    .orElse(providers.environmentVariable("TANDEM_ANDROID_KEYSTORE_PASSWORD")).orElse("")
+val androidKeyAlias = providers.gradleProperty("TANDEM_ANDROID_KEY_ALIAS")
+    .orElse(providers.environmentVariable("TANDEM_ANDROID_KEY_ALIAS")).orElse("")
+val androidKeyPassword = providers.gradleProperty("TANDEM_ANDROID_KEY_PASSWORD")
+    .orElse(providers.environmentVariable("TANDEM_ANDROID_KEY_PASSWORD")).orElse("")
+val productionApiDefault = "https://tandem-8o56.onrender.com/"
+val releaseApiBaseUrl = providers.provider { configuredApiBaseUrl.get().trim().ifBlank { productionApiDefault } }
+// Debug APKs are commonly installed on physical phones, where 10.0.2.2 is not the host laptop.
+// Keep local development available through TANDEM_API_BASE_URL, but make an unconfigured APK usable.
+val debugApiBaseUrl = providers.provider { configuredApiBaseUrl.get().trim().ifBlank { productionApiDefault } }
+val escapedDebugApiBaseUrl = debugApiBaseUrl.get().replace("\\", "\\\\").replace("\"", "\\\"")
+val escapedReleaseApiBaseUrl = releaseApiBaseUrl.get().replace("\\", "\\\\").replace("\"", "\\\"")
+
+android {
+    namespace = "com.tandem.mobile"
+    compileSdk = 35
+    defaultConfig {
+        applicationId = "com.tandem.mobile"
+        minSdk = 26
+        targetSdk = 35
+        versionCode = 1
+        versionName = "1.0.0"
+        buildConfigField("String", "API_BASE_URL", "\"$escapedReleaseApiBaseUrl\"")
+        buildConfigField("String", "FIREBASE_APP_ID", "\"${firebaseAppId.get()}\"")
+        buildConfigField("String", "FIREBASE_API_KEY", "\"${firebaseApiKey.get()}\"")
+        buildConfigField("String", "FIREBASE_PROJECT_ID", "\"${firebaseProjectId.get()}\"")
+        buildConfigField("String", "FIREBASE_SENDER_ID", "\"${firebaseSenderId.get()}\"")
+    }
+    signingConfigs {
+        create("release") {
+            if (androidKeystorePath.get().isNotBlank()) storeFile = file(androidKeystorePath.get())
+            storePassword = androidKeystorePassword.get().takeIf(String::isNotBlank)
+            keyAlias = androidKeyAlias.get().takeIf(String::isNotBlank)
+            keyPassword = androidKeyPassword.get().takeIf(String::isNotBlank)
+        }
+    }
+    buildTypes {
+        debug { buildConfigField("String", "API_BASE_URL", "\"$escapedDebugApiBaseUrl\"") }
+        release { isMinifyEnabled = true; signingConfig = signingConfigs.getByName("release"); buildConfigField("String", "API_BASE_URL", "\"$escapedReleaseApiBaseUrl\"") }
+    }
+    buildFeatures { compose = true; buildConfig = true }
+    compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
+    kotlinOptions { jvmTarget = "17" }
+    packaging { resources.excludes += "/META-INF/{AL2.0,LGPL2.1}" }
+}
+
+tasks.configureEach {
+    if (name == "assembleRelease" || name == "bundleRelease") {
+        doFirst {
+            val endpoint = releaseApiBaseUrl.get().trim()
+            val uri: URI? = runCatching { URI(endpoint) }.getOrNull()
+            require(uri != null && uri.scheme.equals("https", ignoreCase = true) && !uri.host.isNullOrBlank()) {
+                "Release builds require a deployed HTTPS backend URL (default: tandem-8o56.onrender.com); override with TANDEM_API_BASE_URL when needed."
+            }
+            require(!uri!!.host.equals("localhost", ignoreCase = true)
+                    && !uri.host.equals("configuration-required.invalid", ignoreCase = true)
+                    && !uri.host.matches(Regex("(?:127\\.|10\\.|192\\.168\\.|172\\.(?:1[6-9]|2[0-9]|3[01])\\.).*"))) {
+                "Release builds cannot target localhost, a placeholder, or a private LAN address."
+            }
+            require(firebaseAppId.get().isNotBlank() && firebaseApiKey.get().isNotBlank()
+                    && firebaseProjectId.get().isNotBlank() && firebaseSenderId.get().isNotBlank()) {
+                "Release builds require TANDEM_FIREBASE_APP_ID, TANDEM_FIREBASE_API_KEY, TANDEM_FIREBASE_PROJECT_ID, and TANDEM_FIREBASE_SENDER_ID."
+            }
+            require(androidKeystorePath.get().isNotBlank() && androidKeystorePassword.get().isNotBlank()
+                    && androidKeyAlias.get().isNotBlank() && androidKeyPassword.get().isNotBlank()) {
+                "Release APKs must be signed with TANDEM_ANDROID_KEYSTORE_PATH, TANDEM_ANDROID_KEYSTORE_PASSWORD, TANDEM_ANDROID_KEY_ALIAS, and TANDEM_ANDROID_KEY_PASSWORD."
+            }
+        }
+    }
+}
+
+dependencies {
+    val composeBom = platform("androidx.compose:compose-bom:2025.02.00")
+    implementation(composeBom)
+    androidTestImplementation(composeBom)
+    implementation("androidx.core:core-ktx:1.15.0")
+    implementation("androidx.activity:activity-compose:1.10.1")
+    implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
+    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
+    implementation("androidx.navigation:navigation-compose:2.8.8")
+    implementation("androidx.compose.ui:ui")
+    implementation("androidx.compose.ui:ui-tooling-preview")
+    implementation("androidx.compose.material3:material3")
+    implementation("androidx.compose.material:material-icons-extended")
+    debugImplementation("androidx.compose.ui:ui-tooling")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+    implementation("com.squareup.retrofit2:retrofit:2.11.0")
+    implementation("com.squareup.retrofit2:converter-gson:2.11.0")
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    implementation("com.squareup.okhttp3:logging-interceptor:4.12.0")
+    implementation("com.google.code.gson:gson:2.11.0")
+    implementation("androidx.room:room-runtime:2.6.1")
+    implementation("androidx.room:room-ktx:2.6.1")
+    ksp("androidx.room:room-compiler:2.6.1")
+    implementation("androidx.datastore:datastore-preferences:1.1.3")
+    implementation("androidx.work:work-runtime-ktx:2.10.0")
+    implementation("com.google.firebase:firebase-messaging:24.1.1")
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.9.0")
+}

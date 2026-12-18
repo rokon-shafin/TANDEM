@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head><link rel="icon" type="image/svg+xml" href="/icons/tandem.svg"><link rel="manifest" href="/manifest.webmanifest"><meta name="theme-color" content="#152238">
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <title>Create account · TANDEM</title>
+  <th:block th:replace="~{fragments :: themeMeta}"></th:block><script src="/js/theme-init.js"></script><link rel="stylesheet" href="/css/app.css">
+</head>
+<body class="auth">
+<form class="auth-card" th:action="@{/register}" th:object="${registration}" method="post">
+  <div class="brand centered">TANDEM<span>shared productivity</span></div>
+  <h1>Join your workspace</h1><p>Ask the workspace admin for an invitation code.</p>
+  <div class="notice" th:if="${error}" th:text="${error}"></div>
+  <label>Your name<input th:field="*{displayName}" minlength="2" maxlength="100" required></label><div class="field-error" th:errors="*{displayName}"></div>
+  <label>Email<input th:field="*{email}" type="email" required></label><div class="field-error" th:errors="*{email}"></div>
+  <label>Password<input th:field="*{password}" type="password" minlength="12" autocomplete="new-password" required><small>Use at least 12 characters.</small></label><div class="field-error" th:errors="*{password}"></div>
+  <label>Invitation code<input th:field="*{invitationCode}" required></label><div class="field-error" th:errors="*{invitationCode}"></div>
+  <button class="primary wide">Create account</button><a class="auth-link" href="/login">Already have an account? Sign in</a>
+</form><script src="/js/customize.js" defer></script>
+</body></html>

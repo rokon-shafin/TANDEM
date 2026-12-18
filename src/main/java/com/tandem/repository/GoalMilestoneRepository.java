@@ -1,0 +1,1 @@
+package com.tandem.repository;import com.tandem.model.GoalMilestone;import org.springframework.data.jpa.repository.JpaRepository;import java.util.List;public interface GoalMilestoneRepository extends JpaRepository<GoalMilestone,Long>{List<GoalMilestone> findAllByGoalIdOrderByTargetDateAsc(Long goalId);}

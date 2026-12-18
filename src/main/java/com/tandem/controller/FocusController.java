@@ -1,0 +1,13 @@
+package com.tandem.controller;
+import com.tandem.model.*;import com.tandem.repository.UserAccountRepository;import com.tandem.service.FocusSessionService;import jakarta.validation.constraints.*;import org.springframework.stereotype.Controller;import org.springframework.ui.Model;import org.springframework.security.core.Authentication;import org.springframework.web.bind.annotation.*;import java.time.*;
+@Controller public class FocusController{
+ private final FocusSessionService service;private final UserAccountRepository users;private final com.tandem.repository.TaskRepository tasks;public FocusController(FocusSessionService s,UserAccountRepository u,com.tandem.repository.TaskRepository tasks){service=s;users=u;this.tasks=tasks;}
+ @GetMapping("/focus") String page(Authentication auth,Model m){UserAccount user=actor(auth);m.addAttribute("current",service.current(user.getId()).orElse(null));m.addAttribute("recent",service.recent(user));m.addAttribute("focusedMinutes",service.totalFocusedSeconds(user.getId())/60);m.addAttribute("types",FocusSession.Type.values());m.addAttribute("tasks",tasks.findVisibleTo(user.getId(),user.getRole()==UserAccount.Role.MASTER_ADMIN));m.addAttribute("distractions",service.distractions(user.getId()));return "focus";}
+ @PostMapping("/focus/start") String start(Authentication auth,@RequestParam FocusSession.Type type,@RequestParam @Min(0) @Max(14400) int seconds,@RequestParam(required=false) Long taskId,@RequestParam(required=false) String notes){service.start(actor(auth),type,seconds,taskId,notes);return "redirect:/focus";}
+ @PostMapping("/focus/interrupt/{id}") String interrupt(@PathVariable Long id,Authentication auth,@RequestParam String category,@RequestParam(defaultValue="0") int minutes,@RequestParam(required=false) String notes){service.recordInterruption(id,actor(auth),category,minutes,notes);return "redirect:/focus";}
+ @PostMapping("/focus/pause/{id}") String pause(@PathVariable Long id,Authentication auth){service.pause(id,actor(auth));return "redirect:/focus";}
+ @PostMapping("/focus/resume/{id}") String resume(@PathVariable Long id,Authentication auth){service.resume(id,actor(auth));return "redirect:/focus";}
+ @PostMapping("/focus/reset/{id}") String reset(@PathVariable Long id,Authentication auth){service.reset(id,actor(auth));return "redirect:/focus";}
+ @PostMapping("/focus/finish/{id}") String finish(@PathVariable Long id,Authentication auth){service.finish(id,actor(auth));return "redirect:/focus?completed";}
+ private UserAccount actor(Authentication auth){return users.findByEmailIgnoreCase(auth.getName()).orElseThrow();}
+}

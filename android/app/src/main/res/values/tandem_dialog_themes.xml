@@ -1,0 +1,10 @@
+<resources>
+    <style name="TandemDialogLightOcean" parent="@android:style/Theme.Material.Light.NoActionBar"><item name="android:colorAccent">#1769E8</item></style>
+    <style name="TandemDialogDarkOcean" parent="@android:style/Theme.Material.NoActionBar"><item name="android:colorAccent">#478BFA</item><item name="android:windowLightStatusBar">false</item></style>
+    <style name="TandemDialogLightSage" parent="@android:style/Theme.Material.Light.NoActionBar"><item name="android:colorAccent">#557D5B</item></style>
+    <style name="TandemDialogDarkSage" parent="@android:style/Theme.Material.NoActionBar"><item name="android:colorAccent">#86B88D</item><item name="android:windowLightStatusBar">false</item></style>
+    <style name="TandemDialogLightViolet" parent="@android:style/Theme.Material.Light.NoActionBar"><item name="android:colorAccent">#7658D6</item></style>
+    <style name="TandemDialogDarkViolet" parent="@android:style/Theme.Material.NoActionBar"><item name="android:colorAccent">#A58CEB</item><item name="android:windowLightStatusBar">false</item></style>
+    <style name="TandemDialogLightGraphite" parent="@android:style/Theme.Material.Light.NoActionBar"><item name="android:colorAccent">#4D5963</item></style>
+    <style name="TandemDialogDarkGraphite" parent="@android:style/Theme.Material.NoActionBar"><item name="android:colorAccent">#BBC8D1</item><item name="android:windowLightStatusBar">false</item></style>
+</resources>
