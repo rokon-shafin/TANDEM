@@ -73,3 +73,82 @@ Each cell is added/changed/removed. Index counts include indexes created by cons
 | V23__task_time_remainder.sql | 0/0/0 | 1/0/0 | 0/0/0 | 1/0/0 |
 | V24__goal_progress_mode.sql | 0/0/0 | 1/0/0 | 0/0/0 | 1/0/0 |
 | V25__open_focus_sessions_index.sql | 0/0/0 | 0/0/0 | 1/0/0 | 0/0/0 |
+
+## Offline history comparison
+
+The local comparator does not connect to any database. An authorized operator can
+export the following query as UTF-8 CSV with a header, preserving the values and
+including every row in installation order.
+
+```sql
+SELECT installed_rank, version, description, checksum, success, type
+FROM flyway_schema_history
+ORDER BY installed_rank;
+```
+
+Use a read-only session for the export and keep connection details out of the
+export and repository. Obtain a separate schema-only export through the same
+authorized process. Record the database identity, schema and export time
+separately. Neither export has been obtained from Neon in this session.
+
+Run the comparison from the repository root with the sanitized history file.
+
+```bash
+python3 tools/recovery/compare_migration_history.py /path/to/history.csv
+```
+
+The tool compares versioned SQL descriptions and signed Flyway CRC32 checksums
+with the local files. Exit 0 means all exported rows matched and any local-only
+versions were above the highest applied version. Exit 1 indicates a mismatch,
+failed migration, missing local version, or other row needing review. Exit 2
+indicates an unreadable or unsupported input. Unversioned entries, duplicate
+versions and empty history require manual review. A pending version is not an
+approval to run it.
+
+Compare the schema-only export with the disposable catalog inventory described
+above, including columns, defaults, constraints, indexes and foreign keys.
+Review data transformations, actual installation order and any out-of-order
+history separately. File matches cannot establish data compatibility or rule
+out schema drift. Have the database owner review the evidence before any
+migration decision. Do not run repair or migration against the existing database.
+
+The comparator's checksum calculation was checked against all 18 Flyway records
+in the disposable PostgreSQL inventory database. Its unit tests can be run with
+
+```bash
+PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tools/recovery -p test_compare_migration_history.py -v
+```
+
+## Separate Render configuration verification
+
+The repository Dockerfile builds with Maven and Java 25 and starts the packaged
+jar with Java 25. The application binds to `PORT` with an 8080 local default.
+Render's [Docker documentation](https://render.com/docs/docker) describes using
+the Dockerfile command, and its [health check documentation](https://render.com/docs/health-checks)
+describes the default TCP probe. The proposed new service can use those settings
+without redirecting the existing service. The Docker executable is unavailable
+in this workspace, so image construction and Render execution remain unverified.
+No service or database was changed.
+
+The public Docker Hub metadata returned HTTP 200 for both
+`maven:3.9-eclipse-temurin-25` and `eclipse-temurin:25-jre`. A local
+`mvn -q -DskipTests package` produced an executable Spring Boot jar with
+`com.tandem.TandemApplication` as its start class. This checks the local
+Maven build and image tag availability, not a Docker build or a running service.
+
+## Non-security startup observations
+
+The previous disposable startup log records successful Hikari connection,
+Flyway validation and JPA initialization. The current disposable migration
+probe also passed Hibernate validation on clean, V12-upgraded and V20-upgraded
+databases. No independent database initialization failure was observed in those
+runs. The application did not finish starting, so later initialization and
+scheduled execution remain unverified.
+
+`TandemApplication.applicationClock` provides the default UTC clock.
+`ReminderScheduler.recover` and
+`FocusSessionRecoveryService.recoverStaleSessions` run on schedules after
+context initialization. Their business behavior is covered by the selected
+recovery and accounting tests. `DemoDataSeeder` is conditional on the demo
+profile and should only be selected for a disposable demo database. This
+review does not establish that a full application context can start.
