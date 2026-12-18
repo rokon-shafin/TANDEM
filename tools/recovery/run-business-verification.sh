@@ -6,6 +6,7 @@ cd "$(dirname "$0")/../.."
 mvn -q -Dtest=ReminderRecoveryServiceTest,ReminderRangeRecoveryTest,ReminderWindowTest,ReminderCalendarTest,NotificationPaginationTest,AnalyticsRangeTest,CalendarSelectionTest,ScheduleTimingTest,ScheduleSlotsTest,TaskPrioritySortTest,PlannerStudyPresentationTest,PlannerFormErrorTest,GoalProgressStatusTest,GoalMilestoneProgressTest,GoalFormRedirectTest,StudyPageTest,StudyPayloadTest,StudyPresentationTest,FocusSessionAccountingTest,TimeTrackingAccountingTest,TimeEntryTest test
 bash tools/recovery/run-study-kotlin-probe.sh
 bash tools/recovery/run-planner-kotlin-probe.sh
+bash tools/recovery/run-mobile-business-kotlin-probe.sh
 node --test tools/recovery/planner-layout.test.cjs
 
 if [[ -n "${PG_BIN:-}" ]]; then
