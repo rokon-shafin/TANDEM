@@ -19,6 +19,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.tandem.mobile.data.StudyNotebookDto
 import java.time.LocalDate
@@ -99,7 +101,8 @@ internal fun StudyNotebookScreen(
         Text("${page.date} · ${page.zone.id}")
         Text("${page.completed} / ${page.total} topics completed")
         Text("${page.remaining} topics remaining")
-        LinearProgressIndicator(progress = { page.progress }, modifier = Modifier.fillMaxWidth())
+        LinearProgressIndicator(progress = { page.progress }, modifier = Modifier.fillMaxWidth()
+            .semantics { contentDescription = "Study progress" })
         when (page.sync) {
             StudySyncState.PENDING -> Text("Changes are waiting to sync.")
             StudySyncState.CONFLICT -> Text("This page has changed. Resolve the conflict before editing.")
@@ -165,9 +168,16 @@ internal fun StudyPageStateContent(
     onRetry: () -> Unit
 ) {
     when (state) {
-        StudyPageLoadState.Loading -> Text("Loading study page…")
-        StudyPageLoadState.Empty -> Text("No study page selected.")
+        StudyPageLoadState.Loading -> Column {
+            OutlinedButton(onClick = onBack) { Text("Back") }
+            Text("Loading study page…")
+        }
+        StudyPageLoadState.Empty -> Column {
+            OutlinedButton(onClick = onBack) { Text("Back") }
+            Text("No study page selected.")
+        }
         is StudyPageLoadState.Failure -> Column {
+            OutlinedButton(onClick = onBack) { Text("Back") }
             Text(state.message)
             Button(onClick = onRetry) { Text("Retry") }
         }
@@ -187,7 +197,8 @@ internal fun StudyPlannerCards(cards: List<StudyPlannerCardPresentation>) {
             Text(item.card.notebookTitle, style = MaterialTheme.typography.titleSmall)
             Text("${item.card.summary.completed} / ${item.card.summary.total} topics completed")
             Text("${item.remaining} topics remaining")
-            LinearProgressIndicator(progress = { item.progress }, modifier = Modifier.fillMaxWidth())
+            LinearProgressIndicator(progress = { item.progress }, modifier = Modifier.fillMaxWidth()
+                .semantics { contentDescription = "Study progress for ${item.card.notebookTitle}" })
             item.card.topics.forEach { topic ->
                 Text("${topic.title} · ${if (topic.completed) "Completed" else "Remaining"}")
             }

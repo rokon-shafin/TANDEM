@@ -33,10 +33,21 @@ internal fun studyPagePresentation(
 ): StudyPagePresentation {
     require(revision.version >= 0) { "Invalid study page revision." }
     val page = revision.page
+    require(page.topics.map { it.id }.distinct().size == page.topics.size) { "Duplicate study topics." }
+    val topics = page.topics.map { topic ->
+        var completed = false
+        val operations = mutableSetOf<String>()
+        topic.history.forEach { event ->
+            require(operations.add(event.operationId)) { "Duplicate completion event." }
+            val expected = if (completed) "REOPEN" else "COMPLETE"
+            require(event.action == expected) { "Invalid completion history." }
+            completed = !completed
+        }
+        StudyTopicPresentation(topic, completed)
+    }
     return StudyPagePresentation(
         page.id, LocalDate.parse(page.date), ZoneId.of(page.zone), revision.version,
-        page.topics.map { StudyTopicPresentation(it, it.history.lastOrNull()?.action == "COMPLETE") },
-        sync, revision.archivedAt != null
+        topics, sync, revision.archivedAt != null
     )
 }
 

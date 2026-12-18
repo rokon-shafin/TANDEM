@@ -43,6 +43,17 @@ class StudyNotebookSupportTest {
         assertTrue(studyPageLoadState(invalid, false, null, StudySyncState.SYNCED) is StudyPageLoadState.Failure)
     }
 
+    @Test fun invalidHistoryAndDuplicateTopicsBecomeAnError() {
+        val event = StudyCompletionDto("op", "REOPEN", "2026-12-18T12:00:00Z")
+        val topic = StudyTopicDto("t", "Read", null, false, listOf(event))
+        val page = StudyPageDto("p", "n", "2026-12-18", "Asia/Dhaka", listOf(topic))
+        assertTrue(studyPageLoadState(StudyPageRevisionDto(page, 1), false, null,
+            StudySyncState.SYNCED) is StudyPageLoadState.Failure)
+        val duplicate = page.copy(topics = listOf(topic.copy(history = emptyList()), topic.copy(history = emptyList())))
+        assertTrue(studyPageLoadState(StudyPageRevisionDto(duplicate, 1), false, null,
+            StudySyncState.SYNCED) is StudyPageLoadState.Failure)
+    }
+
     @Test fun progressUsesLatestEventAndExcludesArchivedTopics() {
         val complete = StudyCompletionDto("op1", "COMPLETE", "2026-12-18T12:00:00Z")
         val reopen = StudyCompletionDto("op2", "REOPEN", "2026-12-18T12:01:00Z")
