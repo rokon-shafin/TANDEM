@@ -6,4 +6,5 @@ import java.util.UUID;
 
 public interface TopicRepository extends JpaRepository<TopicRow, UUID> {
     List<TopicRow> findByPageIdOrderByPositionAscIdAsc(UUID pageId);
+    List<TopicRow> findByPageIdInOrderByPageIdAscPositionAscIdAsc(List<UUID> pageIds);
 }

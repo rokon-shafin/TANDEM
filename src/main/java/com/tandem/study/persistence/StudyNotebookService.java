@@ -13,7 +13,11 @@ import java.util.function.UnaryOperator;
 @Service
 public class StudyNotebookService {
     public record NotebookView(StudyNotebook notebook, long ownerId, Instant archivedAt) {}
-    public record PageView(StudyPageRevision revision, Instant archivedAt) {}
+    public record PageView(StudyPageRevision revision, Instant archivedAt) {
+        public StudyPageSummary summary() {
+            return revision.page().summary();
+        }
+    }
     public record RecordedCompletion(StudyTopic.CompletionEvent event, long actorId) {}
 
     private final NotebookRepository notebooks;
@@ -92,11 +96,22 @@ public class StudyNotebookService {
     }
 
     @Transactional(readOnly = true)
+    public Map<UUID, List<PageView>> pagesForNotebooks(List<UUID> notebookIds) {
+        if (notebookIds.isEmpty()) return Map.of();
+        var rows = pages.findByNotebookIdInOrderByDateDesc(notebookIds);
+        var grouped = new LinkedHashMap<UUID, List<PageView>>();
+        for (var view : loadAll(rows)) {
+            grouped.computeIfAbsent(view.revision().page().notebookId(), ignored -> new ArrayList<>()).add(view);
+        }
+        return grouped;
+    }
+
+    @Transactional(readOnly = true)
     public List<StudyPageSummary> plannerSummaries(List<UUID> notebookIds, LocalDate date) {
         if (notebookIds.isEmpty()) return List.of();
-        var dated = pages.findByNotebookIdInAndDateAndArchivedAtIsNull(notebookIds, date).stream()
-                .filter(p -> notebook(p.notebookId).archivedAt == null)
-                .map(p -> load(p).revision().page()).toList();
+        var rows = pages.findByNotebookIdInAndDateAndArchivedAtIsNull(notebookIds, date).stream()
+                .filter(p -> notebook(p.notebookId).archivedAt == null).toList();
+        var dated = loadAll(rows).stream().map(view -> view.revision().page()).toList();
         return StudyPageSummary.forDate(dated, date);
     }
 
@@ -107,8 +122,8 @@ public class StudyNotebookService {
         if (active.isEmpty()) return List.of();
         var titles = new HashMap<UUID, String>();
         for (var notebook : active) titles.put(notebook.id, notebook.title);
-        return pages.findByNotebookIdInAndDateAndArchivedAtIsNull(List.copyOf(titles.keySet()), date).stream()
-                .map(this::load).map(view -> StudyPlannerCard.from(
+        var rows = pages.findByNotebookIdInAndDateAndArchivedAtIsNull(List.copyOf(titles.keySet()), date);
+        return loadAll(rows).stream().map(view -> StudyPlannerCard.from(
                         titles.get(view.revision().page().notebookId()), view.revision().page()))
                 .sorted(Comparator.comparing(StudyPlannerCard::notebookTitle)
                         .thenComparing(card -> card.summary().pageId()))
@@ -223,7 +238,14 @@ public class StudyNotebookService {
     }
 
     private PageView load(PageRow row) {
-        var topicRows = topics.findByPageIdOrderByPositionAscIdAsc(row.id);
+        return loadAll(List.of(row)).get(0);
+    }
+
+    private List<PageView> loadAll(List<PageRow> rows) {
+        if (rows.isEmpty()) return List.of();
+        var topicRows = topics.findByPageIdInOrderByPageIdAscPositionAscIdAsc(rows.stream().map(p -> p.id).toList());
+        var byPage = new HashMap<UUID, List<TopicRow>>();
+        for (var topic : topicRows) byPage.computeIfAbsent(topic.pageId, ignored -> new ArrayList<>()).add(topic);
         var histories = new HashMap<UUID, List<StudyTopic.CompletionEvent>>();
         if (!topicRows.isEmpty()) {
             for (var event : completions.findByTopicIdInOrderByTopicIdAscSequenceAsc(
@@ -231,10 +253,13 @@ public class StudyNotebookService {
                 histories.computeIfAbsent(event.topicId, ignored -> new ArrayList<>()).add(event(event));
             }
         }
-        var items = topicRows.stream().map(t -> new StudyTopic(t.id, t.title, t.notes, t.archived,
-                histories.getOrDefault(t.id, List.of()))).toList();
-        var page = new StudyPage(row.id, row.notebookId, row.date, ZoneId.of(row.zone), items);
-        return new PageView(new StudyPageRevision(page, row.revision), row.archivedAt);
+        return rows.stream().map(row -> {
+            var items = byPage.getOrDefault(row.id, List.of()).stream()
+                    .map(t -> new StudyTopic(t.id, t.title, t.notes, t.archived,
+                            histories.getOrDefault(t.id, List.of()))).toList();
+            var page = new StudyPage(row.id, row.notebookId, row.date, ZoneId.of(row.zone), items);
+            return new PageView(new StudyPageRevision(page, row.revision), row.archivedAt);
+        }).toList();
     }
 
     private StudyTopic.CompletionEvent event(CompletionRow row) {

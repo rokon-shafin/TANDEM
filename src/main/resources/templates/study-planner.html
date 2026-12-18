@@ -2,7 +2,7 @@
   <h2>Study pages</h2>
   <p th:if="${#lists.isEmpty(studySummaries)}">No study pages for this date.</p>
   <article class="study-topic" th:each="card : ${studySummaries}">
-    <h3 th:text="${card.notebookTitle}">Notebook</h3>
+    <h3><a th:href="|/study#study-page-${card.summary.pageId}|" th:text="${card.notebookTitle}">Notebook</a></h3>
     <p th:text="|${card.summary.completed} / ${card.summary.total} topics completed|">Progress</p>
     <p th:text="|${card.summary.remaining()} topics remaining|">Topics remaining</p>
     <progress max="100" th:value="${card.summary.percent()}"

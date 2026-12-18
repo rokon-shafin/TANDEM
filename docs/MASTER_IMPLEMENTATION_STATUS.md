@@ -94,3 +94,9 @@ Notebook and page restoration now preserve history in the disposable PostgreSQL 
 - `GET /study` lists notebook titles and `POST /study` creates notebooks through the existing user-resolution convention. The index does not yet open individual notebooks.
 - Android Planner presentation accepts dated cards and renders them when supplied. DTOs and standalone serialization tests are in place. No backend transport or ViewModel data loader supplies these cards yet.
 - Notebook detail, page and topic mutation routes, including Planner completion updates, remain deferred. Connecting identifier-based private data operations requires access-control work outside this session’s permitted scope. No authorization behavior was tested.
+
+## Read-only notebook detail checkpoint
+
+The notebook index expands dated pages, topics and completion history. Planner cards link to the corresponding page anchor. Notebook and Planner use the same domain summary for progress. Bulk page, topic and event loading reduces repeated reads during presentation.
+
+The disposable PostgreSQL probe verifies completion and reopening timestamps, revision conflicts, history, restoration, date selection and progress. Identifier-based mutation handlers and Android network loading remain unconnected.

@@ -11,6 +11,7 @@ import java.util.UUID;
 
 public interface PageRepository extends JpaRepository<PageRow, UUID> {
     List<PageRow> findByNotebookIdOrderByDateDesc(UUID notebookId);
+    List<PageRow> findByNotebookIdInOrderByDateDesc(List<UUID> notebookIds);
     java.util.Optional<PageRow> findByNotebookIdAndDate(UUID notebookId, LocalDate date);
     List<PageRow> findByNotebookIdInAndDateAndArchivedAtIsNull(List<UUID> notebookIds, LocalDate date);
 

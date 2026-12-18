@@ -51,7 +51,8 @@ class StudyPersistenceProbe {
                 var repos = new JpaRepositoryFactory(em);
                 var service = new StudyNotebookService(repos.getRepository(NotebookRepository.class),
                         repos.getRepository(PageRepository.class), repos.getRepository(TopicRepository.class),
-                        repos.getRepository(CompletionRepository.class), em, Clock.systemUTC());
+                        repos.getRepository(CompletionRepository.class), em,
+                        Clock.fixed(Instant.parse("2026-12-18T12:34:56Z"), ZoneOffset.UTC));
                 var notebook = transaction(() -> service.createNotebook(owner, "Biology")).notebook();
                 transaction(() -> service.renameNotebook(notebook.id(), "Biology notes"));
                 check(transaction(() -> service.notebooks(owner)).get(0).notebook().title().equals("Biology notes"),
@@ -69,6 +70,12 @@ class StudyPersistenceProbe {
                 var finished = transaction(() -> service.transition(page.id(), 1, topic, operation,
                         StudyTopic.Action.COMPLETE, owner));
                 check(finished.revision().version() == 2, "completion revision");
+                var completedCard = transaction(() -> service.plannerCards(owner, date)).get(0);
+                check(completedCard.summary().percent() == 100 && completedCard.topics().get(0).completed(),
+                        "completed planner progress");
+                var firstEvent = transaction(() -> service.history(topic)).get(0);
+                check(firstEvent.event().at().equals(Instant.parse("2026-12-18T12:34:56Z")),
+                        "completion timestamp");
                 var retry = transaction(() -> service.transition(page.id(), 1, topic, operation,
                         StudyTopic.Action.COMPLETE, owner));
                 check(retry.revision().version() == 2, "retry must not duplicate");
@@ -78,11 +85,17 @@ class StudyPersistenceProbe {
                 } catch (StudyPageRevision.RevisionConflict expected) { }
                 transaction(() -> service.transition(page.id(), 2, topic, UUID.randomUUID(),
                         StudyTopic.Action.REOPEN, owner));
-                check(transaction(() -> service.history(topic)).size() == 2, "history retained");
+                var history = transaction(() -> service.history(topic));
+                check(history.size() == 2 && history.get(0).event().action() == StudyTopic.Action.COMPLETE
+                        && history.get(1).event().action() == StudyTopic.Action.REOPEN, "history retained");
+                check(history.get(1).event().at().equals(Instant.parse("2026-12-18T12:34:56Z")),
+                        "reopen timestamp");
                 check(transaction(() -> service.plannerSummaries(java.util.List.of(notebook.id()), date))
                         .get(0).completed() == 0, "planner progress");
                 var card = transaction(() -> service.plannerCards(owner, date)).get(0);
                 check(card.topics().size() == 1 && !card.topics().get(0).completed(), "planner topic state");
+                var details = transaction(() -> service.pagesForNotebooks(java.util.List.of(notebook.id())));
+                check(details.get(notebook.id()).get(0).summary().remaining() == 1, "detail progress");
                 check(transaction(() -> service.plannerCards(owner, date.plusDays(1))).isEmpty(), "planner date");
                 transaction(() -> service.archiveTopic(page.id(), 3, topic));
                 check(transaction(() -> service.page(page.id())).revision().page().activeCount() == 0,

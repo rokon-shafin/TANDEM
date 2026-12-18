@@ -81,3 +81,8 @@ Final selected business suite passed 50 tests across 19 classes, with no failure
 - `mvn -q -Dtest=StudyNotebookPresentationFlowTest,PlannerStudyPresentationTest,StudyPageTest,StudyPresentationTest,StudyPayloadTest test` passed.
 - Disposable PostgreSQL migration and lifecycle probe passed, including Planner date selection.
 - `bash tools/recovery/run-study-kotlin-probe.sh` passed 3 standalone Kotlin tests, including Gson payload mapping. Compose compilation remains unverified.
+
+### Read-only detail and progress verification
+
+- `mvn -q -Dtest=StudyNotebookPresentationFlowTest,PlannerStudyPresentationTest,StudyPageTest,StudyPresentationTest,StudyPayloadTest test` passed 11 tests, 0 failures/errors.
+- `PG_BIN="$PWD/target/recovery-db/install/bin" bash tools/recovery/run-migration-probe.sh` passed, including timestamps, history, revisions, progress and batched details.

@@ -13,8 +13,7 @@ public record StudyPlannerCard(String notebookTitle, StudyPageSummary summary, L
     public static StudyPlannerCard from(String notebookTitle, StudyPage page) {
         var topics = page.topics().stream().filter(topic -> !topic.archived())
                 .map(topic -> new Topic(topic.id(), topic.title(), topic.completed())).toList();
-        var summary = new StudyPageSummary(page.id(), page.notebookId(), page.date(),
-                page.completedCount(), page.activeCount());
+        var summary = page.summary();
         return new StudyPlannerCard(notebookTitle, summary, topics);
     }
 }

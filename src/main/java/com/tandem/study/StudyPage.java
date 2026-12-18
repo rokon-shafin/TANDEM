@@ -58,6 +58,10 @@ public record StudyPage(UUID id, UUID notebookId, LocalDate date, ZoneId zone, L
         return topics.stream().filter(t -> !t.archived() && t.completed()).count();
     }
 
+    public StudyPageSummary summary() {
+        return new StudyPageSummary(id, notebookId, date, completedCount(), activeCount());
+    }
+
     private int indexOf(UUID topicId) {
         for (int i = 0; i < topics.size(); i++) {
             if (topics.get(i).id().equals(topicId)) return i;

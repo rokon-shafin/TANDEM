@@ -146,3 +146,8 @@
 
 - Connect the existing Planner host to dated notebook cards and add notebook index/create presentation.
 - Prepare Android planner rendering and payload mapping. Android data loading and identifier-based web operations remain pending.
+
+## 2026-12-18 — Read-only notebook details
+
+- Show dated pages, topics and completion history in the notebook index. Link Planner cards to page anchors.
+- Share progress calculations and batch presentation reads. Verify lifecycle timestamps and date selection on disposable PostgreSQL.

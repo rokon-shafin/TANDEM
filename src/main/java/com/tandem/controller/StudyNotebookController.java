@@ -45,7 +45,9 @@ public class StudyNotebookController {
 
     private void populate(Authentication current, Model model) {
         var notebooks = study.notebooks(currentUserId(current));
+        var pages = study.pagesForNotebooks(notebooks.stream().map(entry -> entry.notebook().id()).toList());
         model.addAttribute("notebooks", notebooks);
+        model.addAttribute("notebookPages", pages);
         model.addAttribute("notebookLinks", Map.of());
         model.addAttribute("actions", Map.of("createNotebook", "/study"));
     }

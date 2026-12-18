@@ -16,11 +16,32 @@
       <button class="primary">Create notebook</button>
     </form>
     <ul class="study-list">
-      <li th:each="entry : ${notebooks}">
+      <li th:each="entry : ${notebooks}" th:id="|notebook-${entry.notebook.id}|">
         <a th:if="${notebookLinks[entry.notebook.id] != null}" th:href="${notebookLinks[entry.notebook.id]}"
            th:text="${entry.notebook.title}">Notebook</a>
         <span th:if="${notebookLinks[entry.notebook.id] == null}" th:text="${entry.notebook.title}">Notebook</span>
         <span th:if="${entry.archivedAt != null}" class="badge">Archived</span>
+        <details th:if="${notebookPages != null}">
+          <summary>Dates and study history</summary>
+          <p th:if="${#lists.isEmpty(notebookPages[entry.notebook.id])}">No dated pages yet.</p>
+          <article class="study-topic" th:each="dated : ${notebookPages[entry.notebook.id]}"
+                   th:id="|study-page-${dated.revision.page.id}|">
+            <h3 th:text="${dated.revision.page.date}">Date</h3>
+            <span th:if="${dated.archivedAt != null}" class="badge">Archived page</span>
+            <p th:text="|${dated.summary().completed()} / ${dated.summary().total()} topics completed|">Progress</p>
+            <progress max="100" th:value="${dated.summary().percent()}">Progress</progress>
+            <div class="study-topic" th:each="topic : ${dated.revision.page.topics}">
+              <b th:text="${topic.title}">Topic</b>
+              <span class="badge" th:text="${topic.archived ? 'Archived' : topic.completed() ? 'Completed' : 'Remaining'}">Status</span>
+              <p th:if="${topic.notes != null}" th:text="${topic.notes}"></p>
+              <details>
+                <summary>Completion history</summary>
+                <p th:if="${#lists.isEmpty(topic.history)}">No completion events yet.</p>
+                <ol><li th:each="event : ${topic.history}" th:text="|${event.action} · ${event.at}|">Event</li></ol>
+              </details>
+            </div>
+          </article>
+        </details>
       </li>
     </ul>
     <p th:if="${#lists.isEmpty(notebooks)}">No notebooks yet.</p>
