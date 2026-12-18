@@ -19,6 +19,11 @@ class VisibilityWriteBoundaryTest {
         TaskRecord task = mock(TaskRecord.class);
         when(task.getDeletedAt()).thenReturn(null);
         when(task.getOwner()).thenReturn(owner);
+        when(owner.getId()).thenReturn(1L);
+        when(member.getId()).thenReturn(2L);
+        // Capture the id first: stubbing on member.getId() inside another stubbing call
+        // leaves the outer stub unfinished, which Mockito rejects.
+        Long memberId = member.getId();
 
         TaskRepository focusTasks = mock(TaskRepository.class);
         when(focusTasks.findWithOwnerById(3L)).thenReturn(Optional.of(task));
@@ -26,7 +31,8 @@ class VisibilityWriteBoundaryTest {
         TimeEntryRepository focusEntries = mock(TimeEntryRepository.class);
         when(focusSessions.findFirstByOwnerIdAndCompletedAtIsNullOrderByStartedAtDesc(member.getId()))
                 .thenReturn(Optional.empty());
-        when(focusEntries.findFirstByOwnerIdAndStoppedAtIsNull(member.getId())).thenReturn(Optional.empty());
+        when(focusEntries.lockTimerOwner(memberId)).thenReturn(Optional.of(memberId));
+        when(focusEntries.findFirstByOwnerIdAndStoppedAtIsNull(memberId)).thenReturn(Optional.empty());
         MemberDataVisibilityService focusVisibility = mock(MemberDataVisibilityService.class);
         when(focusVisibility.mayView(owner, member, "TASKS", true)).thenReturn(false);
         UserAccountRepository focusUsers = mock(UserAccountRepository.class);
@@ -42,7 +48,8 @@ class VisibilityWriteBoundaryTest {
         TaskRepository timeTasks = mock(TaskRepository.class);
         when(timeTasks.findWithOwnerById(3L)).thenReturn(Optional.of(task));
         TimeEntryRepository entries = mock(TimeEntryRepository.class);
-        when(entries.findFirstByOwnerIdAndStoppedAtIsNull(member.getId())).thenReturn(Optional.empty());
+        when(entries.lockTimerOwner(memberId)).thenReturn(Optional.of(memberId));
+        when(entries.findFirstByOwnerIdAndStoppedAtIsNull(memberId)).thenReturn(Optional.empty());
         FocusSessionRepository noActiveFocus = mock(FocusSessionRepository.class);
         when(noActiveFocus.findFirstByOwnerIdAndCompletedAtIsNullOrderByStartedAtDesc(member.getId()))
                 .thenReturn(Optional.empty());

@@ -9,6 +9,8 @@ public interface GoalMilestoneRepository extends JpaRepository<GoalMilestone, Lo
     long countByGoalId(Long goalId);
     long countByGoalIdAndCompletedTrue(Long goalId);
 
+    List<GoalMilestone> findAllByGoalIdOrderByTargetDateAsc(Long goalId);
+
     @org.springframework.data.jpa.repository.Query("select m.goal.id from GoalMilestone m where m.id = :id")
     java.util.Optional<Long> findGoalId(@org.springframework.data.repository.query.Param("id") Long id);
 
