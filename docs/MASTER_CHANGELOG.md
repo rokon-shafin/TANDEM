@@ -151,3 +151,8 @@
 
 - Show dated pages, topics and completion history in the notebook index. Link Planner cards to page anchors.
 - Share progress calculations and batch presentation reads. Verify lifecycle timestamps and date selection on disposable PostgreSQL.
+
+## 2026-12-18 — Reminder reliability
+
+- Add bounded reminder catch-up and atomic PostgreSQL deduplication.
+- Improve Android study history validation, progress labels and error navigation. Record the remaining Notebook integration handoff.

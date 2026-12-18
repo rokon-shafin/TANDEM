@@ -86,3 +86,9 @@ Final selected business suite passed 50 tests across 19 classes, with no failure
 
 - `mvn -q -Dtest=StudyNotebookPresentationFlowTest,PlannerStudyPresentationTest,StudyPageTest,StudyPresentationTest,StudyPayloadTest test` passed 11 tests, 0 failures/errors.
 - `PG_BIN="$PWD/target/recovery-db/install/bin" bash tools/recovery/run-migration-probe.sh` passed, including timestamps, history, revisions, progress and batched details.
+
+### Reminder reliability and Android presentation
+
+- `mvn -q -Dtest=ReminderWindowTest,ReminderCalendarTest,NotificationPaginationTest test` passed 12 tests, 0 failures/errors/skips.
+- `PG_BIN="$PWD/target/recovery-db/install/bin" bash tools/recovery/run-migration-probe.sh` passed, including two concurrent reminder inserts producing one row.
+- `bash tools/recovery/run-study-kotlin-probe.sh` passed 4 standalone tests. Compose and Android Gradle builds remain unverified.

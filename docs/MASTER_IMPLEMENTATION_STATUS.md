@@ -100,3 +100,10 @@ Notebook and page restoration now preserve history in the disposable PostgreSQL 
 The notebook index expands dated pages, topics and completion history. Planner cards link to the corresponding page anchor. Notebook and Planner use the same domain summary for progress. Bulk page, topic and event loading reduces repeated reads during presentation.
 
 The disposable PostgreSQL probe verifies completion and reopening timestamps, revision conflicts, history, restoration, date selection and progress. Identifier-based mutation handlers and Android network loading remain unconnected.
+
+## Independent reliability and presentation checkpoint
+
+- Reminder jobs accept delayed ticks within a five-minute, minute-resolution window. Scheduled activities and habits account for midnight boundaries. Notifications use the existing PostgreSQL unique index for atomic deduplication.
+- A disposable PostgreSQL concurrent-insert probe passed. Durable watermarks and catch-up after longer outages remain open.
+- Android study presentation rejects inconsistent completion histories and duplicate topics. Progress indicators have labels and loading/error states offer back navigation. Standalone Kotlin tests pass; Compose compilation remains unverified.
+- Notebook mutation and live transport work is frozen and documented in `NOTEBOOK_SECURITY_INTEGRATION_HANDOFF.md`.
