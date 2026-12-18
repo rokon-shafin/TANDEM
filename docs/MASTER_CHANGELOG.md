@@ -36,3 +36,12 @@
 - Uploaded files are deleted on database rollback; files from committed soft deletes are removed after commit. Cleanup failures are logged for operational follow-up.
 - Verification: focused CSP/attachment suite 11/11; full `mvn test` 84/84 pass. No browser CSP run or real upload-service/database integration was available.
 - Follow-up: removed the invitation code from revocation audit values; `InvitationAuditMaskingTest` passes 1/1. Full `mvn test` passes 85/85.
+
+## 2026-12-18 — Focus session integrity
+
+- Made focus finish time accounting idempotent and serialized completion with a pessimistic row lock; linked task time is added only for FOCUS/STOPWATCH sessions.
+- Rejected new task links on SHORT_BREAK/LONG_BREAK and prevented legacy break links from adding task time.
+- Capped FOCUS/break elapsed seconds to planned time and STOPWATCH elapsed time to 12 hours.
+- Serialized per-user focus starts through a user-row lock to prevent overlapping start requests.
+- Added `FocusSessionRecoveryService`, which checks at most 100 stale sessions per minute, locks them, completes at the clock time and applies capped task accounting once.
+- Verification: focused suite 10/10 and full `mvn test` 91/91 pass. PostgreSQL lock/query behavior has not been integration-tested; database service is unavailable.

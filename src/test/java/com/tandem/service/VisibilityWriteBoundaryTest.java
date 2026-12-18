@@ -29,9 +29,11 @@ class VisibilityWriteBoundaryTest {
         when(focusEntries.findFirstByOwnerIdAndStoppedAtIsNull(member.getId())).thenReturn(Optional.empty());
         MemberDataVisibilityService focusVisibility = mock(MemberDataVisibilityService.class);
         when(focusVisibility.mayView(owner, member, "TASKS", true)).thenReturn(false);
+        UserAccountRepository focusUsers = mock(UserAccountRepository.class);
+        when(focusUsers.lockByIdForUpdate(member.getId())).thenReturn(Optional.of(member));
         FocusSessionRepository savedSessions = mock(FocusSessionRepository.class);
         FocusSessionService focusService = new FocusSessionService(savedSessions, focusTasks,
-                mock(DistractionEntryRepository.class), focusEntries, focusVisibility);
+                mock(DistractionEntryRepository.class), focusEntries, focusVisibility, focusUsers);
 
         assertThrows(AccessDeniedException.class,
                 () -> focusService.start(member, com.tandem.model.FocusSession.Type.FOCUS, 600, 3L, ""));

@@ -37,4 +37,24 @@ class FocusSessionTest {
         assertEquals(0, session.getPausedSeconds());
         assertEquals(0, session.elapsedAt(start.plusSeconds(100)));
     }
+
+    @Test
+    void plannedSessionsNeverExceedTheirPlannedDuration() {
+        FocusSession session = new FocusSession(null, FocusSession.Type.FOCUS, 120);
+        Instant start = session.getStartedAt();
+
+        assertEquals(120, session.elapsedAt(start.plusSeconds(10_000)));
+        session.finish(start.plusSeconds(10_000));
+        assertEquals(120, session.getElapsedSeconds());
+    }
+
+    @Test
+    void stopwatchHasTwelveHourElapsedCap() {
+        FocusSession session = new FocusSession(null, FocusSession.Type.STOPWATCH, 0);
+        Instant start = session.getStartedAt();
+
+        assertEquals(FocusSession.MAX_STOPWATCH_SECONDS, session.elapsedAt(start.plusSeconds(50_000)));
+        session.finish(start.plusSeconds(50_000));
+        assertEquals(FocusSession.MAX_STOPWATCH_SECONDS, session.getElapsedSeconds());
+    }
 }

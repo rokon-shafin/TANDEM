@@ -9,19 +9,21 @@
 - **Phase 0 — source recovery/compilation:** backend compilation and test compilation now succeed after restoring `AuditAttribution` as a nullable `@Embeddable` mapped to V20's `created_by`/`updated_by` columns. A focused test preserves null historical actors. Full Maven suite passes 59/59. Android Gradle environment is still blocked because no SDK path is configured.
 - **Dashboard reliability:** repaired missing feature-gated shortcuts, added an admin-only system shortcut, supplied the missing visibility-service mock in the rendering slice, and aligned stale dashboard assertions. Targeted suite passes 4/4.
 - **Phase 1 — migration recovery:** blocked from applying/schema compatibility claims because no authoritative database Flyway history/checksums were supplied. No migration has been changed or run.
+- **Phase 3 — data integrity/business logic:** IN PROGRESS. Focus sessions now cap elapsed time to planned duration, cap stopwatch time at 12 hours, reject new break/task links, account task time only on first finish, serialize per-user focus starts, and recover stale sessions in locked batches. Remaining Phase 3 items include task ordering/pagination, database-filtered visibility limits, timezone consistency, goal progress-mode behavior, notification job reliability and friendly errors.
 - **Phase 2 — security/data-leak fixes:** IN PROGRESS. Added module-aware notification visibility; generic invitation/duplicate-registration failures and secret-masked invitation audit; bounded login/registration throttles; 12–72 UTF-8-byte passwords; password session/remember-me invalidation; explicit module visibility and owner/admin goal write boundaries; CSP/browser headers; content and structure validation for PDF/PNG/JPEG/DOCX uploads with transaction-aware filesystem cleanup. Remaining: trusted-proxy deployment verification, multi-instance throttle storage, browser CSP review, and full authorization audit of all modules.
 - **API/auth, business integrity, Android integration, Study Notebook, UI system, CI/deployment:** not started. API semantics/auth design need contract decisions and source implementation; production/physical-device checks remain unavailable.
 
 ## Verification snapshot
 
-- `mvn test`: **PASS**, 85 tests, 0 failures, 0 errors, 0 skipped (2026-12-18). Latest complete run includes invitation audit masking.
+- `mvn test`: **PASS**, 91 tests, 0 failures, 0 errors, 0 skipped (2026-12-18). Latest complete run includes focus integrity and recovery changes.
 - Focused Phase 2 security suite: **PASS**, 15 tests, 0 failures/errors (2026-12-18).
 - Focused visibility boundary suite: **PASS**, 7 tests, 0 failures/errors (2026-12-18).
 - Focused CSP and attachment suite: **PASS**, 11 tests, 0 failures/errors (2026-12-18).
+- Focused focus integrity suite: **PASS**, 10 tests, 0 failures/errors (2026-12-18).
 - `mvn -Dtest=PrimaryNavigationTest,DashboardRenderingTest test`: **PASS**, 4 tests, 0 failures/errors.
 - `./gradlew testDebugUnitTest`: **BLOCKED**, Android SDK location missing. No Kotlin compilation/tests executed.
 - Database migrations, API requests, deployment, browser automation, and physical-device alarm tests: not run.
 
 ## Next task
 
-Continue the remaining module authorization audit and browser review. Keep every persistence change behind the Phase 1 migration gate.
+Continue Phase 3 with deterministic ordering/pagination and data visibility limits. Verify all lock queries on isolated PostgreSQL once test infrastructure is available.
