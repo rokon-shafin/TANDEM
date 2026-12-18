@@ -135,3 +135,5 @@ Planner timing now marks past unfinished activities overdue and limits occurrenc
 Planner suggestions now use bounded slot selection, with tests for late-night activities, overlapping intervals and all-day blocks.
 
 Combined business verification passed through V24. The executable JAR builds locally. Docker execution remains unverified because no Docker or Podman command is available.
+
+Web Planner timeline positioning and overview initialization are fixed with standalone JavaScript regression tests.

@@ -1,1 +1,66 @@
-(()=>{const canvas=document.getElementById('timelineCanvas');const nowLine=document.getElementById('nowLine');const date=document.getElementById('plannerDate')?.value;const today=document.querySelector('main')?.dataset.today || ''; function tick(){const now=new Date();document.getElementById('plannerClock').textContent=new Intl.DateTimeFormat('en',{hour:'numeric',minute:'2-digit',timeZone:document.querySelector('main')?.dataset.timezone || 'Asia/Dhaka'}).format(now);if(date!==today)return;const local=new Intl.DateTimeFormat('en-GB',{hour:'2-digit',minute:'2-digit',hour12:false,timeZone:document.querySelector('main')?.dataset.timezone || 'Asia/Dhaka'}).format(now).split(':').map(Number);nowLine.hidden=false;nowLine.style.top=`${(local[0]*60+local[1])*1.2}px`;canvas?.querySelectorAll('.timeline-event').forEach(event=>{const [sh,sm]=event.dataset.start.split(':').map(Number),[eh,em]=event.dataset.end.split(':').map(Number);const top=(sh*60+sm)*1.2,height=Math.max(54,((eh*60+em)-(sh*60+sm))*1.2);event.style.top=`${top}px`;event.style.height=`${height}px`;if(event.dataset.overdue==='true')event.classList.add('overdue-event');if(event.dataset.status==='IN_PROGRESS')event.classList.add('current-event')})}tick();function arrangeOverlaps(){const events=[...canvas.querySelectorAll('.timeline-event')].map(el=>({el,start:parseInt(el.style.top,10),end:parseInt(el.style.top,10)+parseInt(el.style.height,10)})).sort((a,b)=>a.start-b.start||a.end-b.end);let group=[],groupEnd=-1;const place=items=>{const laneEnds=[];for(const item of items){let lane=laneEnds.findIndex(end=>end<=item.start);if(lane<0){lane=laneEnds.length;laneEnds.push(item.end)}else laneEnds[lane]=item.end;item.lane=lane}const count=Math.max(laneEnds.length,1);for(const item of items){item.el.style.left=`calc(${item.lane*100/count}% + 4px)`;item.el.style.width=`calc(${100/count}% - 10px)`;item.el.style.zIndex='1'}};for(const item of events){if(group.length&&item.start>=groupEnd){place(group);group=[];groupEnd=-1}group.push(item);groupEnd=Math.max(groupEnd,item.end)}if(group.length)place(group)}arrangeOverlaps();setInterval(tick,30000);document.querySelectorAll('.slot-add').forEach(button=>button.addEventListener('click',()=>{const hour=Number(button.dataset.hour),start=document.getElementById('startTime'),end=document.getElementById('endTime'),activityDate=document.getElementById('activityDate');if(start&&end){start.value=`${String(hour).padStart(2,'0')}:00`;end.value=`${String((hour+1)%24).padStart(2,'0')}:00`;start.dispatchEvent(new Event('change',{bubbles:true}));end.dispatchEvent(new Event('change',{bubbles:true}));if(activityDate)activityDate.value=date;document.getElementById('newActivity').scrollIntoView({behavior:'smooth'});document.querySelector('[name="title"]')?.focus()}}));const allDay=document.getElementById('allDay');allDay?.addEventListener('change',()=>document.querySelector('.timed-fields').hidden=allDay.checked);const recurrence=document.getElementById('recurrence');const days=document.querySelector('.weekday-picker');function showDays(){if(days)days.hidden=recurrence?.value!=='CUSTOM'}recurrence?.addEventListener('change',showDays);showDays()})();
+(function () {
+    "use strict";
+    const canvas = document.getElementById("timelineCanvas");
+    const nowLine = document.getElementById("nowLine");
+    const date = document.getElementById("plannerDate")?.value;
+    const main = document.querySelector("main");
+    const zone = main?.dataset.timezone || "Asia/Dhaka";
+    const clock = document.getElementById("plannerClock");
+
+    function arrange() {
+        if (!canvas || !globalThis.TandemPlannerLayout) return;
+        const events = [...canvas.querySelectorAll(".timeline-event")];
+        const entries = events.map((element, key) => ({ key, start: element.dataset.start, end: element.dataset.end }));
+        for (const item of TandemPlannerLayout.layout(entries)) {
+            const element = events[item.key];
+            element.style.top = item.top + "px";
+            element.style.height = item.height + "px";
+            element.style.left = "calc(" + item.lane * 100 / item.laneCount + "% + 4px)";
+            element.style.width = "calc(" + 100 / item.laneCount + "% - 10px)";
+            element.style.zIndex = "1";
+            element.classList.toggle("overdue-event", element.dataset.overdue === "true");
+            element.classList.toggle("current-event", element.dataset.status === "IN_PROGRESS");
+        }
+    }
+    function tick() {
+        const now = new Date();
+        if (clock) clock.textContent = new Intl.DateTimeFormat("en", {
+            hour: "numeric", minute: "2-digit", timeZone: zone
+        }).format(now);
+        if (!nowLine) return;
+        const parts = Object.fromEntries(new Intl.DateTimeFormat("en-GB", {
+            year: "numeric", month: "2-digit", day: "2-digit",
+            hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: zone
+        }).formatToParts(now).map(part => [part.type, part.value]));
+        const today = parts.year + "-" + parts.month + "-" + parts.day;
+        nowLine.hidden = date !== today;
+        if (!nowLine.hidden) nowLine.style.top = (Number(parts.hour) * 60 + Number(parts.minute)) * 1.2 + "px";
+    }
+    arrange();
+    tick();
+    if (clock || nowLine) setInterval(tick, 30000);
+
+    document.querySelectorAll(".slot-add").forEach(button => button.addEventListener("click", () => {
+        const hour = Number(button.dataset.hour);
+        const start = document.getElementById("startTime"), end = document.getElementById("endTime");
+        const activityDate = document.getElementById("activityDate");
+        if (!start || !end || !Number.isInteger(hour) || hour < 0 || hour > 23) return;
+        start.value = String(hour).padStart(2, "0") + ":00";
+        end.value = hour === 23 ? "23:59" : String(hour + 1).padStart(2, "0") + ":00";
+        start.dispatchEvent(new Event("change", { bubbles: true }));
+        end.dispatchEvent(new Event("change", { bubbles: true }));
+        if (activityDate && date) activityDate.value = date;
+        document.getElementById("newActivity")?.scrollIntoView({ behavior: "smooth" });
+        document.querySelector('[name="title"]')?.focus();
+    }));
+    const allDay = document.getElementById("allDay");
+    allDay?.addEventListener("change", () => {
+        const fields = document.querySelector(".timed-fields");
+        if (fields) fields.hidden = allDay.checked;
+    });
+    const recurrence = document.getElementById("recurrence");
+    const days = document.querySelector(".weekday-picker");
+    function showDays() { if (days) days.hidden = recurrence?.value !== "CUSTOM"; }
+    recurrence?.addEventListener("change", showDays);
+    showDays();
+})();

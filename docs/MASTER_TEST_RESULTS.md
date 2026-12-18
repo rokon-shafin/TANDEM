@@ -148,3 +148,7 @@ Android verification found no ADB devices. The initial Gradle run timed out afte
 `PG_BIN="$PWD/target/recovery-db/install/bin" bash tools/recovery/run-business-verification.sh` passed 60 selected Java tests, 8 standalone Kotlin tests and all then-current PostgreSQL probes. A subsequent `SCHEDULE_PROJECTION_PASS` verified the new occurrence query and completed-item projection separately.
 
 `mvn -q -DskipTests package` passed. The packaged JAR contains V23 and V24. Full-suite verification remains outstanding because it includes restricted tests.
+
+## Web Planner timeline
+
+`node --test tools/recovery/planner-layout.test.cjs` passed 6 tests covering layout, overview initialization, non-today dates and last-hour quick add. Browser visual review remains pending.

@@ -196,3 +196,7 @@ Suggestion slots now use bounded time windows without midnight wraparound and pr
 ## Build context and verification
 
 Added a narrow Docker build context and a PostgreSQL Planner projection probe.
+
+## Web Planner timeline
+
+Timeline layout now runs for every selected date. Overview initialization tolerates the absent timeline, and last-hour quick add uses a valid end time.
