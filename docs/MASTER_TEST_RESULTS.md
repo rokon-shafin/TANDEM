@@ -69,3 +69,5 @@ Prior historical Maven/Gradle counts are listed in `TEST_BASELINE_REPORT.md`; th
 | 2026-12-18 | `mvn -q -Dtest=StudyPayloadTest,StudyPageTest,StudyPresentationTest test` | PASS | 9 tests, 0 failures/errors. Checks payload shape, validation and presentation. |
 
 The standalone Kotlin state probe passed again with archived-page handling.
+
+Final selected business suite passed 50 tests across 19 classes, with no failures, errors or skips. The command was `mvn -q -Dtest=AchievementTimezoneTest,AnalyticsRangeTest,CalendarRenderingTest,ClassRoutineTimeBindingTest,DashboardRenderingTest,FocusSessionAccountingTest,FocusSessionTest,GoalFormRedirectTest,GoalProgressStatusTest,HabitTest,ReminderCalendarTest,ReportSummaryTest,ScheduledActivityTest,StudyPageTest,StudyPresentationTest,StudyPayloadTest,TaskPrioritySortTest,TaskRecordTest,TimeEntryTest test`. This is a partial suite.
