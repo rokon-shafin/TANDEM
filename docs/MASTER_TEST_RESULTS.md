@@ -190,3 +190,13 @@ The CI workflow YAML parsed locally with PyYAML. Hosted execution remains unveri
 ## Web Focus clock follow-up
 
 `node --test tools/recovery/*.test.cjs` passed 9 tests after the Focus clock change. All web scripts passed `node --check` and `mvn -q -DskipTests package` passed again. The preceding combined database and business run remains the 77 Java, 34 Kotlin and 6 JavaScript result recorded above.
+
+## Android debug delivery
+
+The workspace-local Android SDK was installed after acceptance of the SDK terms. Platform 35, build tools 35.0.0 and platform tools were used with the existing Gradle wrapper. The command-line tools archive matched the SHA-256 published on the [Android Studio downloads page](https://developer.android.com/studio).
+
+`ANDROID_HOME="$PWD/target/android-toolchain/sdk" bash tools/recovery/verify-android-debug.sh` passed debug assembly and 47 selected Android unit tests across 9 classes. Security-focused tests were excluded under the session restriction. The debug APK is at `android/app/build/outputs/apk/debug/app-debug.apk`, SHA-256 `aa13c8c573026a0b39406b5bc33feca64eaeeca33746a296210ee76aa2c4582f`.
+
+A disposable API 35 x86_64 emulator installed the APK and launched the main activity successfully with networking disabled. Portrait and landscape launch presentation were inspected. The first landscape view clipped the footer, so the layout was made scrollable and width-limited. The rebuilt APK showed the footer in landscape. One emulator screenshot contained a transient System UI not-responding dialog, which cleared after waiting. The application process remained running. The emulator and its separate ADB server were stopped afterward.
+
+No authenticated workflows, live backend requests, alarms on physical hardware or process-death recovery were verified. No release APK was signed or built.

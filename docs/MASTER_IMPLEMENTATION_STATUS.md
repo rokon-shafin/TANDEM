@@ -157,3 +157,17 @@ The final combined business verification passed 65 selected Java tests, 8 standa
 The release checkpoint expanded standalone Android business verification to Planner, Focus, Habit and Insights and added web JavaScript syntax checks. The combined runner passed 77 selected Java tests, 34 standalone Kotlin tests, 6 JavaScript tests and all disposable PostgreSQL probes. Packaging passed. A disposable local application launch failed during bean initialization with a missing default constructor for `PersistentLoginCleanup`. Browser access was unavailable, so visual verification remains open.
 
 Web Focus clocks now display hours for long sessions, matching the Android presentation. The 9 standalone JavaScript tests and backend packaging passed after this change. Visual review remains outstanding.
+
+## Android debug delivery
+
+The workspace-local API 35 SDK enabled a successful debug build and 47 selected Android unit tests. The APK installed and launched on a disposable API 35 emulator. Landscape review led to a scrollable, width-limited sign-in layout. Android Goal presentation now supports selecting manual or milestone progress and displays the mode when supplied. Notebook reorder controls skip archived topics while retaining full-list positions.
+
+The debug APK is at `android/app/build/outputs/apk/debug/app-debug.apk`. Live backend integration, authenticated workflows, physical-device alarms and release signing remain unverified or deferred. The Android Goal payload changes have serialization tests and do not establish a working backend contract.
+
+### Installation and configuration
+
+With Android platform tools available, run `adb install -r android/app/build/outputs/apk/debug/app-debug.apk`. A previously installed copy must have the same signing certificate for an update to succeed. The workspace-local debug key is generated under `target/android-toolchain/android-user`.
+
+To build against a different backend, set `TANDEM_API_BASE_URL` to the intended HTTPS base URL with a trailing slash before running `./gradlew :app:assembleDebug` from the `android` directory. Without an override, the existing configured default is used. Backend endpoint availability remains a separate requirement.
+
+Release assembly requires the configured signing and Firebase values. No release credentials were supplied.
