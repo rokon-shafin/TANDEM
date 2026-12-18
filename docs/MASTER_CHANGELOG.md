@@ -74,5 +74,6 @@
 - Added stable 50-row notification history pages and page navigation.
 - Replaced the “mark all read” loop over the first 100 records with one user-scoped bulk update.
 - Injected a system `Clock` into scheduled notification processing and replaced direct wall-clock calls so reminder logic can be tested deterministically.
+- Scoped deadline-reminder task and goal queries to each user to avoid repeatedly loading all users' due records.
 - Added tests for page size/order delegation, bulk-update delegation, and deadline reminder date calculation for a New York account across the 2026 daylight-saving transition.
 - Verification: latest full `mvn test` passes 104/104 (2026-12-18); no schema or migration changes. The JPQL bulk update still requires PostgreSQL integration verification.

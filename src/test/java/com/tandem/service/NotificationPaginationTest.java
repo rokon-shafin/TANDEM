@@ -57,7 +57,7 @@ class NotificationPaginationTest {
         when(task.getId()).thenReturn(21L);
         when(task.getTitle()).thenReturn("Submit the paper");
         TaskRepository tasks = mock(TaskRepository.class);
-        when(tasks.findAllByDeletedAtIsNullAndDeadline(java.time.LocalDate.of(2026, 3, 9)))
+        when(tasks.findAllByOwnerIdAndDeletedAtIsNullAndDeadline(4L, java.time.LocalDate.of(2026, 3, 9)))
                 .thenReturn(List.of(task));
         when(notificationRepository.existsByUserIdAndDedupeKey(4L, "task-deadline:21:2026-03-09"))
                 .thenReturn(false);
@@ -69,7 +69,7 @@ class NotificationPaginationTest {
 
         service.remindForTomorrow();
 
-        verify(tasks).findAllByDeletedAtIsNullAndDeadline(java.time.LocalDate.of(2026, 3, 9));
+        verify(tasks).findAllByOwnerIdAndDeletedAtIsNullAndDeadline(4L, java.time.LocalDate.of(2026, 3, 9));
         verify(notificationRepository).save(argThat(n -> "TASK_DEADLINE".equals(n.getType())));
     }
 
