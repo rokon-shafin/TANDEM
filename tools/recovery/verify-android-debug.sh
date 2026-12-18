@@ -14,5 +14,6 @@ cd "$ROOT/android"
 ./gradlew --no-daemon --max-workers=2 --console=plain :app:assembleDebug :app:testDebugUnitTest \
     --tests '*PlannerSupportTest' --tests '*PlannerTimelineTest' --tests '*StudyNotebookSupportTest' \
     --tests '*FocusTimerSupportTest' --tests '*HabitRoutineSupportTest' --tests '*InsightsSupportTest' \
-    --tests '*GoalPayloadTest' --tests '*AppearanceSettingsTest' --tests '*NavigationLoadPolicyTest'
+    --tests '*GoalPayloadTest' --tests '*AppearanceSettingsTest' --tests '*NavigationLoadPolicyTest' \
+    --tests '*WindowRequestsTest'
 printf 'Debug APK: %s\n' "$ROOT/android/app/build/outputs/apk/debug/app-debug.apk"

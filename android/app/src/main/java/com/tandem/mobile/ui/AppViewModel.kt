@@ -78,6 +78,7 @@ data class AppState(
     val overview: OverviewDto? = null, val tasks: List<TaskDto> = emptyList(), val goals: List<GoalDto> = emptyList(), val planner: List<PlannerDto> = emptyList(),
     val taskQuery: String = "", val taskStatus: String? = null, val taskPage: Int = 0, val taskTotalPages: Int = 0,
     val plannerDate: String = LocalDate.now().toString(), val calendarDate: String = LocalDate.now().toString(),
+    val plannerLoadedDate: String? = null, val calendarLoadedMonth: String? = null,
     val calendarPlanner: List<PlannerDto> = emptyList(), val calendarAccountability: List<AccountabilityDto> = emptyList(),
     val habits: List<HabitDto> = emptyList(), val focus: FocusSummary? = null,
     val focusTasks: List<TaskDto> = emptyList(),
@@ -142,6 +143,8 @@ internal fun applyPostLoginBootstrap(state: AppState, outcome: BootstrapOutcome)
 
 class AppViewModel(private val repository: WorkspaceRepository, private val tokens: SessionTokenStore) : ViewModel() {
     private val mutable = MutableStateFlow(AppState())
+    private val plannerRequests = WindowRequests()
+    private val calendarRequests = WindowRequests()
     private val settingsMutex = Mutex()
     private var settingsRevision = 0
     private var accountGeneration = 0
@@ -255,11 +258,13 @@ class AppViewModel(private val repository: WorkspaceRepository, private val toke
     fun calendarMonth(date: String) {
         val target = runCatching { LocalDate.parse(date) }.getOrElse { accountToday(state.value.timezone) }
         val current = state.value
-        if ("Calendar" in current.loadedScreens && runCatching { LocalDate.parse(current.calendarDate) }.getOrNull()?.let { java.time.YearMonth.from(it) == java.time.YearMonth.from(target) } == true) {
+        val month = java.time.YearMonth.from(target).toString()
+        if (current.calendarLoadedMonth == month) {
             mutable.value = current.copy(module = "Planner", navigationModule = "Calendar", calendarDate = target.toString(), error = null)
             return
         }
-        mutable.value = state.value.copy(module = "Planner", navigationModule = "Calendar", calendarDate = target.toString())
+        mutable.value = current.copy(module = "Planner", navigationModule = "Calendar", calendarDate = target.toString(),
+            calendarLoadedMonth = null, calendarPlanner = emptyList(), calendarAccountability = emptyList())
         work { loadCalendarWindow(target.toString()); mutable.value = mutable.value.copy(loadedScreens = mutable.value.loadedScreens + "Calendar") }
     }
     fun plannerWindow(date: String, mode: String) {
@@ -267,8 +272,12 @@ class AppViewModel(private val repository: WorkspaceRepository, private val toke
         val nav = plannerNavigationAfterDateSelection(current.navigationModule)
         val target = runCatching { LocalDate.parse(date) }.getOrElse { accountToday(current.timezone) }
         if (nav == "Calendar") { calendarMonth(target.toString()); return }
-        mutable.value = current.copy(module = "Planner", navigationModule = nav)
-        if (current.plannerDate == target.toString() && current.plannerMode == "DAY" && "Planner" in current.loadedScreens) return
+        mutable.value = current.copy(module = "Planner", navigationModule = nav, plannerDate = target.toString(),
+            plannerLoadedDate = if (current.plannerLoadedDate == target.toString()) current.plannerLoadedDate else null,
+            planner = if (current.plannerLoadedDate == target.toString()) current.planner else emptyList(),
+            accountability = if (current.plannerLoadedDate == target.toString()) current.accountability else emptyList(),
+            plannerSuggestions = if (current.plannerLoadedDate == target.toString()) current.plannerSuggestions else emptyList())
+        if (current.plannerLoadedDate == target.toString()) return
         work { loadPlannerWindow(target.toString(), "DAY"); mutable.value = mutable.value.copy(loadedScreens = mutable.value.loadedScreens + "Planner") }
     }
     fun loadPlannerOwners() = work {
@@ -494,27 +503,58 @@ class AppViewModel(private val repository: WorkspaceRepository, private val toke
             notificationTotalPages = result.totalPages, notificationUnread = result.unread)
     }
     private suspend fun loadPlannerWindow(date: String, mode: String) {
-        val range = plannerDateRange(LocalDate.parse(date), "DAY")
-        val rows = repository.plannerRange(range.from.toString(), range.to.toString())
-        val accountability = if (mutable.value.moduleAccess["PLANNER"]?.view == true) repository.accountability(range.from.toString(), range.to.toString()) else emptyList()
-        val canViewRoutines = mutable.value.moduleAccess["HABITS_ROUTINES"]?.view == true
-        val routines = when { !canViewRoutines -> emptyList(); mutable.value.routinesLoaded -> mutable.value.routines; else -> repository.routines() }
-        val canCreatePlanner = mutable.value.moduleAccess["PLANNER"]?.create == true
-        val owners = if (canCreatePlanner && !mutable.value.plannerOwnersLoaded) repository.plannerOwners() else mutable.value.plannerOwners
-        val suggestions = if (mutable.value.moduleAccess["PLANNER"]?.view == true) repository.plannerSuggestions(date) else emptyList()
-        mutable.value = mutable.value.copy(plannerDate = date, plannerMode = "DAY", planner = rows, accountability = accountability, routines = routines, routinesLoaded = canViewRoutines, plannerOwners = owners, plannerOwnersLoaded = canCreatePlanner, plannerSuggestions = suggestions)
+        val request = plannerRequests.begin()
+        val current = mutable.value
+        if (current.plannerDate != date) {
+            mutable.value = current.copy(plannerDate = date, plannerLoadedDate = null,
+                planner = emptyList(), accountability = emptyList(), plannerSuggestions = emptyList())
+        }
+        try {
+            val range = plannerDateRange(LocalDate.parse(date), "DAY")
+            val rows = repository.plannerRange(range.from.toString(), range.to.toString())
+            val accountability = if (mutable.value.moduleAccess["PLANNER"]?.view == true) repository.accountability(range.from.toString(), range.to.toString()) else emptyList()
+            val canViewRoutines = mutable.value.moduleAccess["HABITS_ROUTINES"]?.view == true
+            val routines = when { !canViewRoutines -> emptyList(); mutable.value.routinesLoaded -> mutable.value.routines; else -> repository.routines() }
+            val canCreatePlanner = mutable.value.moduleAccess["PLANNER"]?.create == true
+            val owners = if (canCreatePlanner && !mutable.value.plannerOwnersLoaded) repository.plannerOwners() else mutable.value.plannerOwners
+            val suggestions = if (mutable.value.moduleAccess["PLANNER"]?.view == true) repository.plannerSuggestions(date) else emptyList()
+            if (!plannerRequests.isCurrent(request)) return
+            mutable.value = mutable.value.copy(plannerDate = date, plannerLoadedDate = date, plannerMode = "DAY", planner = rows, accountability = accountability, routines = routines, routinesLoaded = canViewRoutines, plannerOwners = owners, plannerOwnersLoaded = canCreatePlanner, plannerSuggestions = suggestions)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            if (plannerRequests.isCurrent(request)) throw failure
+        }
     }
     private suspend fun loadCalendarWindow(date: String) {
+        val request = calendarRequests.begin()
         val selected = runCatching { LocalDate.parse(date) }.getOrElse { accountToday(mutable.value.timezone) }
-        val range = plannerDateRange(selected, "MONTH")
-        val rows = repository.plannerRange(range.from.toString(), range.to.toString())
-        val accountability = if (mutable.value.moduleAccess["PLANNER"]?.view == true) repository.accountability(range.from.toString(), range.to.toString()) else emptyList()
-        val canViewRoutines = mutable.value.moduleAccess["HABITS_ROUTINES"]?.view == true
-        val routines = when { !canViewRoutines -> emptyList(); mutable.value.routinesLoaded -> mutable.value.routines; else -> repository.routines() }
-        val canCreatePlanner = mutable.value.moduleAccess["PLANNER"]?.create == true
-        val owners = if (canCreatePlanner && !mutable.value.plannerOwnersLoaded) repository.plannerOwners() else mutable.value.plannerOwners
-        mutable.value = mutable.value.copy(calendarDate = selected.toString(), calendarPlanner = rows, calendarAccountability = accountability,
-            routines = routines, routinesLoaded = canViewRoutines, plannerOwners = owners, plannerOwnersLoaded = canCreatePlanner)
+        val month = java.time.YearMonth.from(selected).toString()
+        val current = mutable.value
+        if (current.calendarLoadedMonth != month) {
+            mutable.value = current.copy(calendarDate = selected.toString(), calendarLoadedMonth = null,
+                calendarPlanner = emptyList(), calendarAccountability = emptyList())
+        } else {
+            mutable.value = current.copy(calendarDate = selected.toString())
+        }
+        try {
+            val range = plannerDateRange(selected, "MONTH")
+            val rows = repository.plannerRange(range.from.toString(), range.to.toString())
+            val accountability = if (mutable.value.moduleAccess["PLANNER"]?.view == true) repository.accountability(range.from.toString(), range.to.toString()) else emptyList()
+            val canViewRoutines = mutable.value.moduleAccess["HABITS_ROUTINES"]?.view == true
+            val routines = when { !canViewRoutines -> emptyList(); mutable.value.routinesLoaded -> mutable.value.routines; else -> repository.routines() }
+            val canCreatePlanner = mutable.value.moduleAccess["PLANNER"]?.create == true
+            val owners = if (canCreatePlanner && !mutable.value.plannerOwnersLoaded) repository.plannerOwners() else mutable.value.plannerOwners
+            if (!calendarRequests.isCurrent(request)) return
+            val selectedNow = runCatching { LocalDate.parse(mutable.value.calendarDate) }.getOrDefault(selected)
+            val displayDate = calendarSelectionAfterLoad(selected, selectedNow)
+            mutable.value = mutable.value.copy(calendarDate = displayDate.toString(), calendarLoadedMonth = month, calendarPlanner = rows, calendarAccountability = accountability,
+                routines = routines, routinesLoaded = canViewRoutines, plannerOwners = owners, plannerOwnersLoaded = canCreatePlanner)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            if (calendarRequests.isCurrent(request)) throw failure
+        }
     }
     private suspend fun refreshPlannerViews(preferredPlannerDate: String? = null) {
         val current = mutable.value
