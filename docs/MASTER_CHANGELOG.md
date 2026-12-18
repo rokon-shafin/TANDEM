@@ -212,3 +212,7 @@ Elapsed focus and break sessions now finish even when the browser is closed. Rec
 ## Task priority paging
 
 Priority sorting now uses a function-wrapped rank expression that Spring Data can append to the query. A PostgreSQL probe covers both directions and stable paging.
+
+## Planner form errors
+
+Activity creation now returns the submitted form with a visible business validation message when scheduling rejects a conflict.

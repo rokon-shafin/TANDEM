@@ -22,7 +22,26 @@ public class PlannerController {
     private final ClassRoutineRepository classRoutines; private final com.tandem.service.MemberDataVisibilityService visibility;
     public PlannerController(ScheduleService service,UserAccountRepository users,TaskRepository tasks,GoalRepository goals,ClassRoutineRepository classRoutines,com.tandem.service.MemberDataVisibilityService visibility,StudyNotebookService study){this.study=study;this.service=service;this.users=users;this.tasks=tasks;this.goals=goals;this.classRoutines=classRoutines;this.visibility=visibility;}
     @GetMapping String page(@RequestParam(required=false) @DateTimeFormat(iso=DateTimeFormat.ISO.DATE) LocalDate date,@RequestParam(defaultValue="timeline") String view,Authentication auth,Model model){UserAccount user=actor(auth);ZoneId zone=ZoneId.of(user.getTimezone());LocalDate selected=date==null?LocalDate.now(zone):date;populate(model,user,selected,new ActivityForm(selected),view);return "planner";}
-    @PostMapping String create(@Valid @ModelAttribute("form") ActivityForm form,BindingResult errors,Authentication auth,Model model){UserAccount user=actor(auth);if(errors.hasErrors()){populate(model,user,form.getActivityDate()==null?LocalDate.now(ZoneId.of(user.getTimezone())):form.getActivityDate(),form,"timeline");return "planner";}service.create(user,form.getTitle(),form.getDescription(),form.getActivityDate(),form.getStartTime(),form.getEndTime(),form.isAllDay(),form.getCategory(),form.getPriority(),form.getNotes(),form.getTaskId(),form.getGoalId(),form.getRecurrence(),form.dayNames(),form.getRecurrenceUntil(),form.getReminderMinutes());return "redirect:/planner?date="+form.getActivityDate()+"&created";}
+    @PostMapping
+    String create(@Valid @ModelAttribute("form") ActivityForm form, BindingResult errors, Authentication auth, Model model) {
+        UserAccount user = actor(auth);
+        if (!errors.hasErrors()) {
+            try {
+                service.create(user, form.getTitle(), form.getDescription(), form.getActivityDate(),
+                        form.getStartTime(), form.getEndTime(), form.isAllDay(), form.getCategory(), form.getPriority(),
+                        form.getNotes(), form.getTaskId(), form.getGoalId(), form.getRecurrence(),
+                        form.dayNames(), form.getRecurrenceUntil(), form.getReminderMinutes());
+                return "redirect:/planner?date=" + form.getActivityDate() + "&created";
+            } catch (IllegalArgumentException invalid) {
+                errors.reject("planner.invalid", invalid.getMessage());
+            }
+        }
+        LocalDate selected = form.getActivityDate() == null
+                ? LocalDate.now(ZoneId.of(user.getTimezone())) : form.getActivityDate();
+        populate(model, user, selected, form, "timeline");
+        return "planner";
+    }
+
     @PostMapping("/{id}/edit") String edit(@PathVariable Long id,@ModelAttribute ActivityForm form,Authentication auth){service.update(id,actor(auth),form.getTitle(),form.getDescription(),form.getActivityDate(),form.getStartTime(),form.getEndTime(),form.isAllDay(),form.getCategory(),form.getPriority(),form.getNotes(),form.getTaskId(),form.getGoalId(),form.getRecurrence(),form.dayNames(),form.getRecurrenceUntil(),form.getReminderMinutes());return "redirect:/planner?date="+form.getActivityDate()+"&saved";}
     @PostMapping("/{id}/duplicate") String duplicate(@PathVariable Long id,@RequestParam @DateTimeFormat(iso=DateTimeFormat.ISO.DATE) LocalDate date,Authentication auth){service.duplicate(id,actor(auth),date);return "redirect:/planner?date="+date+"&duplicated";}
     @PostMapping("/{id}/status") String status(@PathVariable Long id,@RequestParam @DateTimeFormat(iso=DateTimeFormat.ISO.DATE) LocalDate date,@RequestParam ScheduledActivity.Status status,Authentication auth){service.status(id,actor(auth),date,status);return "redirect:/planner?date="+date;}

@@ -147,3 +147,5 @@ V25 and focus recovery passed the combined business verification. Hosted CI, And
 Task priority sorting now passes real PostgreSQL paging in both directions. The initial query failed due to an incorrectly prefixed CASE expression.
 
 A synthetic task-page benchmark is available through the disposable PostgreSQL probe. Representative production performance remains unverified.
+
+Planner creation now preserves the form and displays scheduling validation errors. Inline edit error handling remains pending.
