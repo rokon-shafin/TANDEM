@@ -13,7 +13,7 @@ public class MobileDeviceToken {
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "user_id", nullable = false) private UserAccount user;
 
-    @Column(nullable = false, length = 400) private String token;
+    @Column(name = "token", nullable = false, length = 400) private String token;
 
     @Column(nullable = false, length = 20) private String platform = "Android";
 

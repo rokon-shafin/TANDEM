@@ -42,8 +42,10 @@ class ScheduleProjectionProbe {
         try (var factory = config.buildSessionFactory(); var em = factory.createEntityManager()) {
             var repos = new JpaRepositoryFactory(em);
             var ownerAccount = repos.getRepository(UserAccountRepository.class).findById(owner).orElseThrow();
+            // The API v1 planner contract added an AccountabilityService collaborator to
+            // ScheduleService. Only create() uses it, and this probe exercises day().
             var service = new ScheduleService(repos.getRepository(ScheduledActivityRepository.class),
-                    repos.getRepository(ScheduledActivityOccurrenceRepository.class), null, null, null);
+                    repos.getRepository(ScheduledActivityOccurrenceRepository.class), null, null, null, null);
             var rows = service.day(ownerAccount, day);
             var row = rows.stream().filter(r -> r.activity().getTitle().equals("Completed projection")).findFirst().orElseThrow();
             if (row.status() != ScheduledActivity.Status.COMPLETED || row.overdue())

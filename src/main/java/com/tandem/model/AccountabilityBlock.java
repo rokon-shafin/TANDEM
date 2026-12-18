@@ -29,14 +29,14 @@ public class AccountabilityBlock {
 
     @Column(name = "end_time") private LocalTime endTime;
 
-    @Column(nullable = false, length = 160) private String title;
+    @Column(name = "title", nullable = false, length = 160) private String title;
 
-    @Column(nullable = false, length = 60) private String category = "Personal";
+    @Column(name = "category", nullable = false, length = 60) private String category = "Personal";
 
-    @Enumerated(EnumType.STRING) @Column(nullable = false, length = 24)
+    @Enumerated(EnumType.STRING) @Column(name = "state", nullable = false, length = 24)
     private State state = State.SCHEDULED;
 
-    @Enumerated(EnumType.STRING) @Column(length = 24) private Outcome outcome;
+    @Enumerated(EnumType.STRING) @Column(name = "outcome", length = 24) private Outcome outcome;
 
     @Column(name = "response_deadline") private Instant responseDeadline;
 

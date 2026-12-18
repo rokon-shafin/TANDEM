@@ -25,7 +25,7 @@ public class MobileSession {
     /** SHA-256 hash of the refresh token; the plaintext is never stored. */
     @Column(name = "refresh_token_hash", nullable = false, length = 64) private String refreshTokenHash;
 
-    @Column(nullable = false, length = 64) private String tokenSecret;
+    @Column(name = "token_secret", nullable = false, length = 64) private String tokenSecret;
 
     @Column(name = "created_at", nullable = false) private Instant createdAt = Instant.now();
 

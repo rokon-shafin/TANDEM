@@ -13,15 +13,15 @@ public class AccountabilityEvent {
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "block_id", nullable = false) private AccountabilityBlock block;
 
-    @Column(nullable = false, length = 40) private String type;
+    @Column(name = "type", nullable = false, length = 40) private String type;
 
     @Column(name = "occurred_at", nullable = false) private Instant occurredAt = Instant.now();
 
-    @Column(length = 100) private String actor;
+    @Column(name = "actor", length = 100) private String actor;
 
-    @Column(length = 200) private String before;
+    @Column(name = "before", length = 200) private String before;
 
-    @Column(length = 200) private String after;
+    @Column(name = "after", length = 200) private String after;
 
     protected AccountabilityEvent() { }
 
