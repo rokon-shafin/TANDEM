@@ -68,6 +68,18 @@ class AuthenticationWebFlowTest {
     }
 
     @Test
+    void responsesIncludeContentSecurityAndBrowserHardeningHeaders() throws Exception {
+        mvc.perform(get("/login"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Content-Security-Policy",
+                        org.hamcrest.Matchers.containsString("script-src 'self'")))
+                .andExpect(header().string("X-Content-Type-Options", "nosniff"))
+                .andExpect(header().string("Referrer-Policy", "strict-origin-when-cross-origin"))
+                .andExpect(header().string("Permissions-Policy",
+                        org.hamcrest.Matchers.containsString("camera=()")));
+    }
+
+    @Test
     void anonymousUnknownUrlRendersNotFoundPage() throws Exception {
         mvc.perform(get("/missing-anonymous-test"))
                 .andExpect(status().isNotFound()).andExpect(content().string(org.hamcrest.Matchers.containsString("Record not found")));

@@ -27,3 +27,11 @@
 - Moved weekly-plan task authorization before creating a plan row, so denied task links do not create a plan as a side effect.
 - Added regression tests for shared-goal writes, explicit CHALLENGES denial, and TASKS denials through focus, time and knowledge paths.
 - Verification: focused visibility suite 7/7 and full `mvn test` 76/76 pass.
+
+## 2026-12-18 — CSP and attachment integrity
+
+- Added a same-origin CSP, strict referrer policy and restrictive Permissions Policy; removed the templates' inline script and three inline event handlers. `style-src-attr 'unsafe-inline'` remains for server-rendered dynamic progress/chart values.
+- Attachment validation now checks PDF header/EOF markers, the full PNG signature, JPEG start/end markers and bounded DOCX ZIP content with safe XML parsing, package content type and root relationship checks.
+- Attachment MIME types are selected by server-side validation rather than trusted from `MultipartFile.getContentType()`.
+- Uploaded files are deleted on database rollback; files from committed soft deletes are removed after commit. Cleanup failures are logged for operational follow-up.
+- Verification: focused CSP/attachment suite 11/11; full `mvn test` 84/84 pass. No browser CSP run or real upload-service/database integration was available.
