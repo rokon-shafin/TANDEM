@@ -4,6 +4,9 @@ import com.tandem.mobile.data.StudyPageRevisionDto
 import com.tandem.mobile.data.StudyTopicDto
 import java.time.LocalDate
 import java.time.ZoneId
+import java.time.Instant
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 internal enum class StudySyncState { SYNCED, PENDING, CONFLICT }
 
@@ -13,6 +16,17 @@ internal data class StudyTopicPresentation(
 )
 
 internal data class StudyTopicMoveTargets(val up: Int?, val down: Int?)
+
+internal fun studyHistoryLabel(action: String, at: String, zone: ZoneId, locale: Locale): String {
+    val verb = when (action) {
+        "COMPLETE" -> "Completed"
+        "REOPEN" -> "Reopened"
+        else -> "Updated"
+    }
+    val instant = runCatching { Instant.parse(at) }.getOrNull() ?: return verb
+    val date = DateTimeFormatter.ofPattern("MMM d, yyyy h:mm a", locale).withZone(zone).format(instant)
+    return "$verb · $date"
+}
 
 /** Positions refer to the full topic list, including archived topics. */
 internal fun studyTopicMoveTargets(topics: List<StudyTopicPresentation>): Map<String, StudyTopicMoveTargets> {

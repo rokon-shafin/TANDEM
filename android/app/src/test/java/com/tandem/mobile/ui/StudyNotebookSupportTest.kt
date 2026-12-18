@@ -5,6 +5,9 @@ import com.google.gson.JsonParser
 import com.tandem.mobile.data.StudyPlannerCardDto
 import com.tandem.mobile.data.StudyTransitionRequest
 import java.time.LocalDate
+import java.time.ZoneId
+import java.util.Locale
+import com.tandem.mobile.data.StudyNotebookDto
 import com.tandem.mobile.data.StudyCompletionDto
 import com.tandem.mobile.data.StudyPageDto
 import com.tandem.mobile.data.StudyPageRevisionDto
@@ -15,6 +18,22 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class StudyNotebookSupportTest {
+    @Test fun historyUsesPageTimeZoneAndHandlesInvalidTimestamps() {
+        val zone = ZoneId.of("Asia/Dhaka")
+        assertEquals("Completed · Dec 18, 2026 6:00 PM",
+            studyHistoryLabel("COMPLETE", "2026-12-18T12:00:00Z", zone, Locale.US))
+        assertEquals("Reopened", studyHistoryLabel("REOPEN", "invalid", zone, Locale.US))
+        assertEquals("Updated", studyHistoryLabel("UNKNOWN", "invalid", zone, Locale.US))
+    }
+
+    @Test fun notebookPayloadRetainsArchiveDate() {
+        val gson = Gson()
+        val notebook = gson.fromJson("""{"id":"n","title":"Biology","archivedAt":"2026-12-18T12:00:00Z"}""",
+            StudyNotebookDto::class.java)
+        assertEquals("2026-12-18T12:00:00Z", notebook.archivedAt)
+        assertEquals(null, gson.fromJson("""{"id":"n","title":"Biology"}""", StudyNotebookDto::class.java).archivedAt)
+    }
+
     @Test fun moveTargetsSkipArchivedTopicsButKeepFullListPositions() {
         val topics = listOf(
             StudyTopicDto("a", "First", null, false, emptyList()),

@@ -24,6 +24,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.tandem.mobile.data.StudyNotebookDto
 import java.time.LocalDate
+import java.util.Locale
 
 /** Presentation only. The host supplies data and handles mutations and navigation. */
 @Composable
@@ -38,7 +39,9 @@ internal fun StudyNotebookList(
         Text("Study notebooks", style = MaterialTheme.typography.headlineMedium)
         if (notebooks.isEmpty()) Text("No notebooks yet.")
         notebooks.forEach { notebook ->
-            OutlinedButton(onClick = { onOpen(notebook.id) }) { Text(notebook.title) }
+            OutlinedButton(onClick = { onOpen(notebook.id) }) {
+                Text(notebook.title + if (notebook.archivedAt != null) " · Archived" else "")
+            }
         }
         OutlinedTextField(value = title, onValueChange = { title = it.take(160) },
             label = { Text("Notebook title") }, singleLine = true)
@@ -146,7 +149,19 @@ internal fun StudyNotebookScreen(
                 OutlinedButton(enabled = canChange, onClick = { onArchive(item.topic.id, page.revision) }) {
                     Text("Archive topic")
                 }
-                item.topic.history.forEach { Text("${it.action} · ${it.at}") }
+                item.topic.history.forEach {
+                    Text(studyHistoryLabel(it.action, it.at, page.zone, Locale.getDefault()))
+                }
+            }
+        }
+        val archivedTopics = page.topics.filter { it.topic.archived }
+        if (archivedTopics.isNotEmpty()) {
+            Text("Archived topics", style = MaterialTheme.typography.titleMedium)
+            archivedTopics.forEach { item ->
+                Text(item.topic.title)
+                item.topic.history.forEach {
+                    Text(studyHistoryLabel(it.action, it.at, page.zone, Locale.getDefault()))
+                }
             }
         }
         if (canChange) {
