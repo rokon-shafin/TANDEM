@@ -33,6 +33,80 @@ class ReminderCalendarTest {
     }
 
     @Test
+    void delayedSchedulerSendsScheduledReminderWithUpdatedTiming() {
+        UserAccount user = user();
+        LocalDate date = LocalDate.of(2026, 12, 18);
+        ScheduledActivity activity = new ScheduledActivity(user, "Class", null, date,
+                LocalTime.of(9, 0), LocalTime.of(10, 0), false, "Study", TaskRecord.Priority.MEDIUM,
+                null, null, null, ScheduledActivity.Recurrence.NONE, null, null, 15);
+        ReflectionTestUtils.setField(activity, "id", 10L);
+        ScheduledActivityRepository scheduled = mock(ScheduledActivityRepository.class);
+        when(scheduled.findPotentialOccurrences(1L, false, date, ScheduledActivity.Recurrence.NONE))
+                .thenReturn(List.of(activity));
+        NotificationRepository notifications = mock(NotificationRepository.class);
+        service(user, notifications, scheduled, mock(HabitRepository.class), mock(HabitEntryRepository.class),
+                "2026-12-18T08:48:00Z").remindForScheduledActivities();
+        verify(notifications).save(argThat(n -> n.getBody().contains("starts in 12 minutes")));
+    }
+
+    @Test
+    void delayedSchedulerSendsHabitReminder() {
+        UserAccount user = user();
+        LocalDate date = LocalDate.of(2026, 12, 18);
+        Habit habit = new Habit(user, "Read", null, "Study", Habit.Frequency.DAILY, null, 7, date,
+                LocalTime.of(8, 0));
+        ReflectionTestUtils.setField(habit, "id", 11L);
+        HabitRepository habits = mock(HabitRepository.class);
+        when(habits.findAllByOwnerIdAndPausedFalseAndArchivedFalse(1L)).thenReturn(List.of(habit));
+        NotificationRepository notifications = mock(NotificationRepository.class);
+        service(user, notifications, mock(ScheduledActivityRepository.class), habits,
+                mock(HabitEntryRepository.class), "2026-12-18T08:03:00Z").remindForHabits();
+        verify(notifications).save(argThat(n -> "HABIT_REMINDER".equals(n.getType())));
+    }
+
+    @Test
+    void delayedHabitReminderCanCrossMidnight() {
+        UserAccount user = user();
+        LocalDate yesterday = LocalDate.of(2026, 12, 18);
+        Habit habit = new Habit(user, "Read", null, "Study", Habit.Frequency.DAILY, null, 7, yesterday,
+                LocalTime.of(23, 59));
+        ReflectionTestUtils.setField(habit, "id", 11L);
+        HabitRepository habits = mock(HabitRepository.class);
+        when(habits.findAllByOwnerIdAndPausedFalseAndArchivedFalse(1L)).thenReturn(List.of(habit));
+        NotificationRepository notifications = mock(NotificationRepository.class);
+        service(user, notifications, mock(ScheduledActivityRepository.class), habits,
+                mock(HabitEntryRepository.class), "2026-12-19T00:02:00Z").remindForHabits();
+        verify(notifications).existsByUserIdAndDedupeKey(1L, "habit-reminder:11:" + yesterday);
+        verify(notifications).save(any());
+    }
+
+    @Test
+    void deadlineAndTaskRemindersRecoverDelayedTicks() {
+        UserAccount user = user();
+        when(user.getTaskReminderMinutes()).thenReturn(30);
+        UserAccountRepository users = mock(UserAccountRepository.class);
+        when(users.findAll()).thenReturn(List.of(user));
+        TaskRepository tasks = mock(TaskRepository.class);
+        GoalRepository goals = mock(GoalRepository.class);
+        TaskRecord task = mock(TaskRecord.class);
+        when(task.getId()).thenReturn(12L);
+        when(task.getTitle()).thenReturn("Read");
+        LocalDate tomorrow = LocalDate.of(2026, 12, 19);
+        when(tasks.findAllByOwnerIdAndDeletedAtIsNullAndDeadline(1L, tomorrow)).thenReturn(List.of(task));
+        when(tasks.findAllByOwnerIdAndDeletedAtIsNullAndStatusInOrderByDeadlineAsc(1L,
+                List.of(TaskRecord.Status.PENDING, TaskRecord.Status.IN_PROGRESS))).thenReturn(List.of(task));
+        NotificationRepository notifications = mock(NotificationRepository.class);
+        NotificationService service = new NotificationService(notifications, users, tasks, goals,
+                mock(ScheduledActivityRepository.class), mock(ScheduledActivityOccurrenceRepository.class),
+                mock(HabitRepository.class), mock(HabitEntryRepository.class),
+                mock(MemberDataVisibilityService.class), Clock.fixed(Instant.parse("2026-12-18T08:03:00Z"), ZoneOffset.UTC));
+        service.remindForTomorrow();
+        service.remindAboutIncompleteTasks();
+        verify(notifications).save(argThat(n -> "TASK_DEADLINE".equals(n.getType())));
+        verify(notifications).save(argThat(n -> "TASK_REMINDER".equals(n.getType())));
+    }
+
+    @Test
     void weeklyHabitStopsRemindingAfterItsTargetIsMet() {
         UserAccount user = user();
         LocalDate monday = LocalDate.of(2026, 12, 14), friday = monday.plusDays(4);
