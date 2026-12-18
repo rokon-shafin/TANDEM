@@ -32,9 +32,14 @@ public class ReportController {
     String page(Model model, Authentication auth) {
         UserAccount viewer = actor(auth);
         boolean admin = isAdmin(viewer);
-        model.addAttribute("tasks", tasks.countVisibleByStatus(viewer.getId(), admin, TaskRecord.Status.PENDING)
+        long activeAndCompleted = tasks.countVisibleByStatus(viewer.getId(), admin, TaskRecord.Status.PENDING)
                 + tasks.countVisibleByStatus(viewer.getId(), admin, TaskRecord.Status.IN_PROGRESS)
-                + tasks.countVisibleByStatus(viewer.getId(), admin, TaskRecord.Status.COMPLETED));
+                + tasks.countVisibleByStatus(viewer.getId(), admin, TaskRecord.Status.COMPLETED);
+        long cancelled = tasks.countVisibleByStatus(viewer.getId(), admin, TaskRecord.Status.CANCELLED);
+        model.addAttribute("tasks", activeAndCompleted);
+        model.addAttribute("cancelledTasks", cancelled);
+        model.addAttribute("exportedTasks", activeAndCompleted + cancelled);
+        model.addAttribute("reportTimezone", viewer.getTimezone());
         model.addAttribute("goals", goals.findVisibleTo(viewer.getId(), admin).size());
         return "reports";
     }

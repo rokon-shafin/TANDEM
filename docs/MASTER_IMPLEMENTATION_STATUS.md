@@ -46,3 +46,5 @@ Independent interface work improved phone overview text and progress layout. Cal
 The next interface task is to review responsive layouts for remaining workspace pages. The task editing checkpoint remains pending. Database and Android environment limitations still apply.
 
 Goal progress now preserves the paused status when progress changes and validates the range in the service. Two focused tests pass. The separate manual and milestone progress modes remain pending schema reconciliation.
+
+Report summaries now distinguish cancelled tasks and the total included in an unfiltered CSV. The report page displays the account timezone used for date filters. The focused report summary test passes.

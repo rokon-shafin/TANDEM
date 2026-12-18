@@ -88,3 +88,8 @@
 
 - Preserve the paused status when recording progress, including at 100%. Validate the progress range in the service and award completion only when the goal becomes completed.
 - `GoalProgressStatusTest` passes 2/2. Manual and milestone progress modes remain pending schema reconciliation.
+
+## 2026-12-18 — Report task totals
+
+- Show cancelled tasks and the total task count included in an unfiltered CSV alongside the non-cancelled count.
+- Display the account timezone used for report date filters. `ReportSummaryTest` passes 1/1.
