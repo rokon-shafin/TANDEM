@@ -8,5 +8,5 @@ import jakarta.persistence.*;import java.time.Instant;
  @Column(name="new_progress",nullable=false) private int newProgress;
  @Column(name="created_at",nullable=false) private Instant createdAt=Instant.now();
  protected GoalProgressHistory(){}public GoalProgressHistory(Goal goal,UserAccount actor,int before,int after){this.goal=goal;this.actor=actor;this.previousProgress=before;this.newProgress=after;}
- public Long getId(){return id;}public UserAccount getActor(){return actor;}public int getPreviousProgress(){return previousProgress;}public int getNewProgress(){return newProgress;}public Instant getCreatedAt(){return createdAt;}
+ public Long getId(){return id;}public Goal getGoal(){return goal;}public UserAccount getActor(){return actor;}public int getPreviousProgress(){return previousProgress;}public int getNewProgress(){return newProgress;}public Instant getCreatedAt(){return createdAt;}
 }

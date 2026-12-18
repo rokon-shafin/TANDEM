@@ -164,3 +164,7 @@ Added V22 reminder watermarks, transactional bounded catch-up and a scheduler th
 ## Analytics date input
 
 Malformed custom dates now show a fallback message and retain valid input instead of failing request binding. Preset ranges ignore unused date fields.
+
+## Goal presentation batching
+
+Goal milestones and recent progress history now load in batches. History retains a maximum of 50 entries per goal with an ID tie-breaker.

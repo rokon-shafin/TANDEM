@@ -5,7 +5,32 @@ import com.tandem.model.*;import com.tandem.repository.*;import com.tandem.servi
  GoalController(GoalRepository goals,UserAccountRepository users,GoalService service,GoalMilestoneRepository milestones,GoalProgressHistoryRepository history){this.goals=goals;this.users=users;this.service=service;this.milestones=milestones;this.history=history;}
  record GoalForm(@NotBlank @Size(max=160) String title,@Size(max=2000) String description,Goal.GoalType goalType,LocalDate targetDate,@NotBlank @Size(max=60) String category,boolean shared,boolean hiddenFromMembers){}
  @GetMapping String list(Model m,Authentication auth){UserAccount viewer=actor(auth);populate(m,viewer);m.addAttribute("currentUser",viewer);if(!m.containsAttribute("form"))m.addAttribute("form",new GoalForm("","",Goal.GoalType.CUSTOM,null,"Personal",false,false));return "goals";}
- private void populate(Model m,UserAccount viewer){List<Goal> all=goals.findVisibleTo(viewer.getId(),viewer.getRole()==UserAccount.Role.MASTER_ADMIN);Map<Long,List<GoalMilestone>> milestoneMap=new HashMap<>();Map<Long,List<GoalProgressHistory>> historyMap=new HashMap<>();for(Goal g:all){milestoneMap.put(g.getId(),milestones.findAllByGoalIdOrderByTargetDateAsc(g.getId()));historyMap.put(g.getId(),history.findTop50ByGoalIdOrderByCreatedAtDesc(g.getId()));}m.addAttribute("goals",all);m.addAttribute("goalTypes",Goal.GoalType.values());m.addAttribute("milestonesByGoal",milestoneMap);m.addAttribute("historyByGoal",historyMap);}
+ private void populate(Model m, UserAccount viewer) {
+  List<Goal> all = goals.findVisibleTo(viewer.getId(), viewer.getRole() == UserAccount.Role.MASTER_ADMIN);
+  Map<Long, List<GoalMilestone>> milestoneMap = new HashMap<>();
+  Map<Long, List<GoalProgressHistory>> historyMap = new HashMap<>();
+  List<Long> ids = all.stream().map(Goal::getId).toList();
+  for (Long id : ids) {
+   milestoneMap.put(id, new ArrayList<>());
+   historyMap.put(id, new ArrayList<>());
+  }
+  if (!ids.isEmpty()) {
+   for (GoalMilestone milestone : milestones.findAllByGoalIdInOrderByTargetDateAscIdAsc(ids)) {
+    milestoneMap.get(milestone.getGoal().getId()).add(milestone);
+   }
+   List<Long> historyIds = history.latestIdsByGoal(ids);
+   if (!historyIds.isEmpty()) {
+    history.findAllByIdIn(historyIds).stream()
+      .sorted(Comparator.comparing(GoalProgressHistory::getCreatedAt).reversed()
+        .thenComparing(GoalProgressHistory::getId, Comparator.reverseOrder()))
+      .forEach(entry -> historyMap.get(entry.getGoal().getId()).add(entry));
+   }
+  }
+  m.addAttribute("goals", all);
+  m.addAttribute("goalTypes", Goal.GoalType.values());
+  m.addAttribute("milestonesByGoal", milestoneMap);
+  m.addAttribute("historyByGoal", historyMap);
+ }
  @PostMapping String create(@Valid @ModelAttribute("form") GoalForm f,BindingResult errors,Authentication auth,RedirectAttributes redirect){if(errors.hasErrors()){redirect.addFlashAttribute("form",f);redirect.addFlashAttribute(BindingResult.MODEL_KEY_PREFIX+"form",errors);return "redirect:/goals#new-goal";}service.create(f.title(),f.description(),f.goalType(),f.targetDate(),f.category(),f.shared(),actor(auth),f.hiddenFromMembers());return "redirect:/goals";}
  @PostMapping("/{id}/visibility") String visibility(@PathVariable Long id,@RequestParam boolean hidden,Authentication auth){service.setHidden(id,hidden,actor(auth));return "redirect:/goals";}
  @PostMapping("/{id}/delete") String delete(@PathVariable Long id,@RequestParam(defaultValue="Admin cleanup") String reason,Authentication auth){service.softDelete(id,reason,actor(auth));return "redirect:/goals";}

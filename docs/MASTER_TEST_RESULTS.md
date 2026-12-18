@@ -102,3 +102,7 @@ Final selected business suite passed 50 tests across 19 classes, with no failure
 ## Analytics date input
 
 `mvn -q -Dtest=AnalyticsRangeTest test` passed 4 tests, including malformed dates and preset ranges.
+
+## Goal presentation batching
+
+`mvn -q -Dtest=GoalFormRedirectTest,AnalyticsRangeTest test` passed 5 tests. The disposable PostgreSQL migration probe passed `GOAL_PRESENTATION_BATCH_PASS` with two goals having 55 history entries each and one empty goal. An initial probe failed on a missing fixture goal type, then passed after correction.

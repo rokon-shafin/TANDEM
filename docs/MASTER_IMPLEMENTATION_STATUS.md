@@ -115,3 +115,5 @@ V22 stores one cursor per reminder job. Each daily-sized batch commits its notif
 Disposable PostgreSQL clean and synthetic upgrades, Hibernate validation, rollback and concurrent recovery probes passed. Deployed migration history remains unverified.
 
 Analytics custom date parsing now handles malformed dates with the existing seven-day fallback and preserves valid input. Four focused tests pass. Browser rendering remains unverified.
+
+Goal page presentation now batches milestone and history retrieval. PostgreSQL verified per-goal history limits and grouping. Representative latency measurements remain outstanding.
