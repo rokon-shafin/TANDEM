@@ -12,7 +12,7 @@
   <div class="notice" th:if="${error}" th:text="${error}"></div>
   <label>Your name<input th:field="*{displayName}" minlength="2" maxlength="100" required></label><div class="field-error" th:errors="*{displayName}"></div>
   <label>Email<input th:field="*{email}" type="email" required></label><div class="field-error" th:errors="*{email}"></div>
-  <label>Password<input th:field="*{password}" type="password" minlength="12" autocomplete="new-password" required><small>Use at least 12 characters.</small></label><div class="field-error" th:errors="*{password}"></div>
+  <label>Password<input th:field="*{password}" type="password" minlength="1" maxlength="72" autocomplete="new-password" required><small>Use 12–72 UTF-8 bytes.</small></label><div class="field-error" th:errors="*{password}"></div><div class="field-error" th:errors="*{passwordWithinBcryptLimits}"></div>
   <label>Invitation code<input th:field="*{invitationCode}" required></label><div class="field-error" th:errors="*{invitationCode}"></div>
   <button class="primary wide">Create account</button><a class="auth-link" href="/login">Already have an account? Sign in</a>
 </form><script src="/js/customize.js" defer></script>

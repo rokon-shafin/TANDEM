@@ -19,8 +19,8 @@ public class TandemApplication {
             String email = environment.getProperty("app.admin.email", "");
             String password = environment.getProperty("app.admin.password", "");
             if (email.isBlank() && password.isBlank()) return;
-            if (email.isBlank() || password.length() < 12)
-                throw new IllegalStateException("Set TANDEM_ADMIN_EMAIL and a TANDEM_ADMIN_PASSWORD of at least 12 characters together.");
+            if (email.isBlank() || !com.tandem.security.PasswordPolicy.isValid(password))
+                throw new IllegalStateException("Set TANDEM_ADMIN_EMAIL and a TANDEM_ADMIN_PASSWORD of 12 to 72 UTF-8 bytes together.");
             if (!users.existsByEmailIgnoreCase(email)) {
                 UserAccount admin = new UserAccount();
                 admin.setEmail(email.trim().toLowerCase());

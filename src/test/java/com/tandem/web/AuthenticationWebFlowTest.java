@@ -34,6 +34,7 @@ class AuthenticationWebFlowTest {
     @Autowired PasswordEncoder encoder;
     @MockBean UserAccountRepository users;
     @MockBean RegistrationService registration;
+    @MockBean com.tandem.security.RegistrationRateLimiter registrationRateLimiter;
     @MockBean PersistentTokenRepository persistentTokens;
     @MockBean RememberMeServices rememberMeServices;
     @MockBean com.tandem.security.LoginRateLimiter loginRateLimiter;

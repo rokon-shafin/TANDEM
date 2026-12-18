@@ -54,8 +54,8 @@ public class DemoDataSeeder implements ApplicationRunner {
     @Transactional
     public void run(ApplicationArguments args) {
         String password = environment.getProperty("TANDEM_DEMO_PASSWORD", "");
-        if (password.length() < 12) {
-            throw new IllegalStateException("Set TANDEM_DEMO_PASSWORD to at least 12 characters to seed demo accounts.");
+        if (!com.tandem.security.PasswordPolicy.isValid(password)) {
+            throw new IllegalStateException("Set TANDEM_DEMO_PASSWORD to 12 to 72 UTF-8 bytes to seed demo accounts.");
         }
         if (environment.acceptsProfiles(org.springframework.core.env.Profiles.of("prod"))) {
             throw new IllegalStateException("The demo profile must not run with the prod profile.");
