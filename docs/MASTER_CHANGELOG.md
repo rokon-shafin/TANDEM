@@ -77,3 +77,9 @@
 - Scoped deadline-reminder task and goal queries to each user to avoid repeatedly loading all users' due records.
 - Added tests for page size/order delegation, bulk-update delegation, and deadline reminder date calculation for a New York account across the 2026 daylight-saving transition.
 - Verification: latest full `mvn test` passes 104/104 (2026-12-18); no schema or migration changes. The JPQL bulk update still requires PostgreSQL integration verification.
+
+## 2026-12-18 — Responsive overview and calendar
+
+- Increased phone overview text sizes and placed the progress summary in the page layout.
+- Added compact calendar item counts, accessible date labels, and a selected view indicator.
+- Updated `app.css`, `calendar.html`, and `CalendarRenderingTest`. The focused calendar rendering suite passes 2/2. Browser and assistive technology checks remain open.

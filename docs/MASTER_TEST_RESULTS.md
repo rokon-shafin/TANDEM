@@ -30,6 +30,7 @@ Updated 2026-12-18. Historical data is separated from current runs.
 | 2026-12-18 | Focused notification operations run | PASS | 5 tests, 0 failures/errors across pagination, bulk read-all, local deadline date calculation, and workspace visibility. |
 | 2026-12-18 | `mvn test` after injectable notification Clock and DST date test | PASS | 104 tests, 0 failures/errors/skips. DB execution of the bulk JPQL update and concurrent reminder behavior remain unverified. |
 | 2026-12-18 | Fresh `mvn test` after owner-scoped deadline queries | PASS | 104 tests, 0 failures/errors/skips. Confirms the implementation batch still passes after reducing per-user deadline scans; repository SQL remains unverified against PostgreSQL. |
+| 2026-12-18 | `mvn -Dtest=CalendarRenderingTest test` | PASS | 2 tests, 0 failures/errors. Month rendering includes the accessible date and item count and selected view indicator. CSS layout and screen-reader behavior remain unverified in a browser. |
 | 2026-12-18 | `./gradlew testDebugUnitTest` | BLOCKED | SDK location missing (`ANDROID_HOME`/`android/local.properties`); no Android source compilation/tests ran. |
 
 Prior historical Maven/Gradle counts are listed in `TEST_BASELINE_REPORT.md`; they are not current verification. No DB integration suite, Flyway, production endpoint, browser automation or physical-device test was executed.

@@ -36,3 +36,11 @@
 ## Next task
 
 Continue Phase 3 with timezone correctness, goal progress modes, reminder/job reliability, and user-facing error handling. Verify repository visibility queries, priority sorting, and row locks on isolated PostgreSQL when test infrastructure becomes available.
+
+## Resume checkpoint
+
+The workspace is on `master` at `9f930bb`. Task editing changes and `MemberTaskEditTest` were already uncommitted when this session resumed. They remain in the working tree. The saved full-suite result above predates those edits.
+
+Independent interface work improved phone overview text and progress layout. Calendar month cells now show item counts on phones, expose date and count labels to assistive technology, and identify the selected view. `CalendarRenderingTest` passed with two tests. Device, browser layout, and screen-reader checks remain outstanding.
+
+The next interface task is to review responsive layouts for remaining workspace pages. The task editing checkpoint remains pending. Database and Android environment limitations still apply.

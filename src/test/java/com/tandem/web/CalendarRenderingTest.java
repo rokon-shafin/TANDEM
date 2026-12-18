@@ -50,6 +50,32 @@ class CalendarRenderingTest {
     @MockBean JdbcTemplate jdbc;
 
     @Test
+    void monthViewIncludesAccessibleDateAndItemCountForCompactCalendar() throws Exception {
+        UserAccount member = new UserAccount();
+        member.setEmail("member@example.test");
+        member.setDisplayName("Member");
+        ReflectionTestUtils.setField(member, "id", 1L);
+        LocalDate date = LocalDate.of(2026, 11, 24);
+        ScheduledActivity activity = new ScheduledActivity(member, "Study algorithms", "Review trees", date,
+                LocalTime.of(9, 0), LocalTime.of(10, 0), false, "Study", TaskRecord.Priority.HIGH,
+                null, null, null, ScheduledActivity.Recurrence.NONE, null, null, -1);
+        when(users.findByEmailIgnoreCase("member@example.test")).thenReturn(Optional.of(member));
+        when(tasks.findCalendarVisibleTo(any(), any(), anyLong(), anyBoolean())).thenReturn(List.of());
+        when(goals.findCalendarVisibleTo(any(), any(), anyLong(), anyBoolean())).thenReturn(List.of());
+        when(scheduledActivities.findPotentialOccurrencesBetween(anyLong(), anyBoolean(), any(), any(), any()))
+                .thenReturn(List.of(activity));
+        when(classRoutines.findVisibleToWorkspace()).thenReturn(List.of());
+
+        mvc.perform(get("/calendar").param("month", "2026-11")
+                        .with(user("member@example.test").roles("USER")))
+                .andExpect(status().isOk())
+                .andExpect(content().string(org.hamcrest.Matchers.containsString(
+                        "aria-label=\"Tuesday, November 24, 2026, 1 item\"")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("aria-current=\"page\"")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("class=\"calendar-mobile-count\"")));
+    }
+
+    @Test
     void dayViewRendersScheduleBlocksAndRecurringClassRecords() throws Exception {
         UserAccount member = new UserAccount();
         member.setEmail("member@example.test");
