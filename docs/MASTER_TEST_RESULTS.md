@@ -71,3 +71,7 @@ Prior historical Maven/Gradle counts are listed in `TEST_BASELINE_REPORT.md`; th
 The standalone Kotlin state probe passed again with archived-page handling.
 
 Final selected business suite passed 50 tests across 19 classes, with no failures, errors or skips. The command was `mvn -q -Dtest=AchievementTimezoneTest,AnalyticsRangeTest,CalendarRenderingTest,ClassRoutineTimeBindingTest,DashboardRenderingTest,FocusSessionAccountingTest,FocusSessionTest,GoalFormRedirectTest,GoalProgressStatusTest,HabitTest,ReminderCalendarTest,ReportSummaryTest,ScheduledActivityTest,StudyPageTest,StudyPresentationTest,StudyPayloadTest,TaskPrioritySortTest,TaskRecordTest,TimeEntryTest test`. This is a partial suite.
+
+| 2026-12-18 | `PG_BIN="$PWD/target/recovery-db/install/bin" bash tools/recovery/run-migration-probe.sh` | PASS | Clean and synthetic upgrades, Hibernate validation, restoration and retained history. |
+| 2026-12-18 | `mvn -q -Dtest=StudyPageTest,StudyPresentationTest,StudyPayloadTest test` | PASS | 9 tests, 0 failures/errors. |
+| 2026-12-18 | `bash tools/recovery/run-study-kotlin-probe.sh` | PASS | 2 standalone Kotlin state tests. Compose compilation remains unverified. |

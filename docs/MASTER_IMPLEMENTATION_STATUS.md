@@ -85,3 +85,5 @@ Schema-independent records now represent notebooks, dated pages, ordered topics,
 - No new external API or access-control integration was implemented. The internal service must remain unexposed until authorized integration is available.
 
 Explicit Study Notebook transport records and command validation are now available. They are not HTTP handlers. Android state recognizes archived pages. Payload and standalone state tests pass.
+
+Notebook and page restoration now preserve history in the disposable PostgreSQL probe. Web and Android presentations show remaining topics. Android state handling covers loading, empty, failure and retained content. No authenticated routes or Android transport were added.

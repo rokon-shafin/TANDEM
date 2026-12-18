@@ -98,6 +98,7 @@ internal fun StudyNotebookScreen(
         if (page.archived) Text("Archived page")
         Text("${page.date} · ${page.zone.id}")
         Text("${page.completed} / ${page.total} topics completed")
+        Text("${page.remaining} topics remaining")
         LinearProgressIndicator(progress = { page.progress }, modifier = Modifier.fillMaxWidth())
         when (page.sync) {
             StudySyncState.PENDING -> Text("Changes are waiting to sync.")
@@ -149,5 +150,30 @@ internal fun StudyNotebookScreen(
             title = ""
             notes = ""
         }) { Text("Add topic") }
+    }
+}
+
+@Composable
+internal fun StudyPageStateContent(
+    state: StudyPageLoadState,
+    onAdd: (String, String?) -> Unit,
+    onEdit: (String, String, String?, Long) -> Unit,
+    onTransition: (String, Boolean, Long) -> Unit,
+    onArchive: (String, Long) -> Unit,
+    onMove: (String, Int, Long) -> Unit,
+    onBack: () -> Unit,
+    onRetry: () -> Unit
+) {
+    when (state) {
+        StudyPageLoadState.Loading -> Text("Loading study page…")
+        StudyPageLoadState.Empty -> Text("No study page selected.")
+        is StudyPageLoadState.Failure -> Column {
+            Text(state.message)
+            Button(onClick = onRetry) { Text("Retry") }
+        }
+        is StudyPageLoadState.Ready -> Column {
+            state.notice?.let { Text(it) }
+            StudyNotebookScreen(state.page, onAdd, onEdit, onTransition, onArchive, onMove, onBack)
+        }
     }
 }

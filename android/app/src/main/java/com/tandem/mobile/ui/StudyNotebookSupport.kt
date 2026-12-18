@@ -23,6 +23,7 @@ internal data class StudyPagePresentation(
 ) {
     val total: Int get() = topics.count { !it.topic.archived }
     val completed: Int get() = topics.count { !it.topic.archived && it.completed }
+    val remaining: Int get() = total - completed
     val progress: Float get() = if (total == 0) 0f else completed.toFloat() / total
 }
 
@@ -37,4 +38,29 @@ internal fun studyPagePresentation(
         page.topics.map { StudyTopicPresentation(it, it.history.lastOrNull()?.action == "COMPLETE") },
         sync, revision.archivedAt != null
     )
+}
+
+internal sealed interface StudyPageLoadState {
+    data object Loading : StudyPageLoadState
+    data object Empty : StudyPageLoadState
+    data class Failure(val message: String) : StudyPageLoadState
+    data class Ready(val page: StudyPagePresentation, val notice: String?) : StudyPageLoadState
+}
+
+internal fun studyPageLoadState(
+    revision: StudyPageRevisionDto?,
+    loading: Boolean,
+    error: String?,
+    sync: StudySyncState
+): StudyPageLoadState {
+    if (revision != null) {
+        val page = runCatching { studyPagePresentation(revision, sync) }.getOrNull()
+            ?: return StudyPageLoadState.Failure("The study page could not be read.")
+        return StudyPageLoadState.Ready(page, error?.takeIf { it.isNotBlank() })
+    }
+    return when {
+        loading -> StudyPageLoadState.Loading
+        !error.isNullOrBlank() -> StudyPageLoadState.Failure(error)
+        else -> StudyPageLoadState.Empty
+    }
 }

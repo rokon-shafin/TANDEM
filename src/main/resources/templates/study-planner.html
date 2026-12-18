@@ -4,6 +4,7 @@
   <article class="study-topic" th:each="summary : ${studySummaries}">
     <a th:if="${studyPageLinks[summary.pageId] != null}" th:href="${studyPageLinks[summary.pageId]}">Open study page</a>
     <p th:text="|${summary.completed} / ${summary.total} topics completed|">Progress</p>
+    <p th:text="|${summary.remaining()} topics remaining|">Topics remaining</p>
     <progress max="100" th:value="${summary.percent()}">0%</progress>
   </article>
 </section>

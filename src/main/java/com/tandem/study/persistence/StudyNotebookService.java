@@ -62,6 +62,13 @@ public class StudyNotebookService {
     }
 
     @Transactional
+    public NotebookView restoreNotebook(UUID id) {
+        var row = notebook(id);
+        row.archivedAt = null;
+        return view(row);
+    }
+
+    @Transactional
     public PageView createPage(UUID notebookId, LocalDate date, ZoneId zone) {
         requireActive(notebook(notebookId));
         Objects.requireNonNull(date, "date");
@@ -130,6 +137,18 @@ public class StudyNotebookService {
             row.archivedAt = clock.instant();
             row.revision = Math.incrementExact(row.revision);
         }
+    }
+
+    @Transactional
+    public PageView restorePage(UUID pageId, long expected) {
+        var row = pages.lockPage(pageId).orElseThrow();
+        requireActive(notebook(row.notebookId));
+        if (row.revision != expected) throw new StudyPageRevision.RevisionConflict(row.revision);
+        if (row.archivedAt != null) {
+            row.archivedAt = null;
+            row.revision = Math.incrementExact(row.revision);
+        }
+        return load(row);
     }
 
     @Transactional(readOnly = true)

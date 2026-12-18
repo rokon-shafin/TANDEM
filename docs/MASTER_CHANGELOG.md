@@ -136,3 +136,8 @@
 ## 2026-12-18 — Study payload contract
 
 - Add validated command shapes and explicit response mapping for notebook, page, history and planner data. Android presentation now recognizes archived pages. No HTTP routes were registered.
+
+## 2026-12-18 — Study lifecycle and presentation states
+
+- Add notebook and page restoration, preserving completion history and revision checks. Show remaining topics in web and Android presentations.
+- Add Android loading, empty, failure and retained-content states. Routes and transport remain unconnected.

@@ -96,6 +96,12 @@ class StudyPersistenceProbe {
                 transaction(() -> { service.archiveNotebook(notebook.id()); return null; });
                 check(transaction(() -> service.plannerSummaries(java.util.List.of(notebook.id()), date))
                         .isEmpty(), "archived notebook excluded from planner");
+                transaction(() -> service.restoreNotebook(notebook.id()));
+                var restored = transaction(() -> service.restorePage(page.id(), 8));
+                check(restored.archivedAt() == null && restored.revision().version() == 9, "page restored");
+                check(transaction(() -> service.history(topic)).size() == 2, "history preserved after restore");
+                check(transaction(() -> service.plannerSummaries(java.util.List.of(notebook.id()), date))
+                        .get(0).remaining() == 1, "restored planner progress");
                 System.out.println("STUDY_PERSISTENCE_PASS");
             } finally {
                 em.close();

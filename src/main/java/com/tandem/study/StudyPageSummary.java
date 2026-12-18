@@ -12,6 +12,10 @@ public record StudyPageSummary(UUID pageId, UUID notebookId, LocalDate date, lon
                 .toList();
     }
 
+    public long remaining() {
+        return total - completed;
+    }
+
     public int percent() {
         return total == 0 ? 0 : (int) Math.round(100.0 * completed / total);
     }

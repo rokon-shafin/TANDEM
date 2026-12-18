@@ -38,6 +38,9 @@
     <form th:if="${actions['archiveNotebook'] != null}" th:action="${actions['archiveNotebook']}" method="post">
       <button class="secondary">Archive notebook</button>
     </form>
+    <form th:if="${actions['restoreNotebook'] != null}" th:action="${actions['restoreNotebook']}" method="post">
+      <button class="secondary">Restore notebook</button>
+    </form>
     <ul class="study-list">
       <li th:each="page : ${pages}">
         <a th:if="${pageLinks[page.revision.page.id] != null}" th:href="${pageLinks[page.revision.page.id]}"
@@ -51,6 +54,7 @@
   <section class="panel" th:if="${selectedPage != null}" th:fragment="pagePanel">
     <h2 th:text="|Study page · ${selectedPage.revision.page.date}|">Study page</h2>
     <p th:text="|${selectedPage.revision.page.completedCount()} / ${selectedPage.revision.page.activeCount()} topics completed|">Progress</p>
+    <p th:text="|${selectedPage.revision.page.activeCount() - selectedPage.revision.page.completedCount()} topics remaining|">Topics remaining</p>
     <form th:if="${actions['addTopic'] != null}" th:action="${actions['addTopic']}" method="post" class="study-form">
       <input type="hidden" name="revision" th:value="${selectedPage.revision.version}">
       <label>Topic <input name="title" maxlength="160" required></label>
@@ -60,6 +64,10 @@
     <form th:if="${actions['archivePage'] != null}" th:action="${actions['archivePage']}" method="post">
       <input type="hidden" name="revision" th:value="${selectedPage.revision.version}">
       <button class="secondary">Archive page</button>
+    </form>
+    <form th:if="${actions['restorePage'] != null}" th:action="${actions['restorePage']}" method="post">
+      <input type="hidden" name="revision" th:value="${selectedPage.revision.version}">
+      <button class="secondary">Restore page</button>
     </form>
     <article class="study-topic" th:each="topic : ${selectedPage.revision.page.topics}">
       <h3 th:text="${topic.title}">Topic</h3>
@@ -94,6 +102,7 @@
       </form>
       <details>
         <summary>Completion history</summary>
+        <p th:if="${#lists.isEmpty(topic.history)}">No completion events yet.</p>
         <ol><li th:each="event : ${topic.history}" th:text="|${event.action} · ${event.at}|">Event</li></ol>
       </details>
     </article>

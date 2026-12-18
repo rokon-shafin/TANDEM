@@ -46,6 +46,7 @@ class StudyPresentationTest {
         String html = engine().process("study-notebook", context);
         assertTrue(html.contains("Biology"));
         assertTrue(html.contains("Cells"));
+        assertTrue(html.contains("0 topics remaining"));
         assertTrue(html.contains("REOPEN"));
         assertTrue(html.contains("COMPLETE"));
         assertTrue(html.contains("/study/edit"));
@@ -56,6 +57,7 @@ class StudyPresentationTest {
         planner.setVariable("studyPageLinks", Map.of(page.id(), "/study/page"));
         String card = engine().process("study-planner", planner);
         assertTrue(card.contains("1 / 1 topics completed"));
+        assertTrue(card.contains("0 topics remaining"));
         assertTrue(card.contains("value=\"100\""));
     }
 }
