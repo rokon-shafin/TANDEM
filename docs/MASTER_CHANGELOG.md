@@ -126,3 +126,9 @@
 
 - Add immutable notebook, dated page and topic records with completion history, ordering, archive, planner summaries and local revision checks.
 - Persistence and user-facing integration remain unimplemented. Revision checks must also be enforced atomically in storage.
+
+## 2026-12-18 — Study Notebook persistence and presentation
+
+- Add V21 tables and repositories, with internal operations for dated pages, topics, history, ordering, archival and revision checks.
+- Add web templates and a conditional planner fragment slot. Add Android presentation models and Compose screens with host callbacks.
+- Verify PostgreSQL lifecycle and migration paths, web template rendering and the standalone Kotlin state mapper. Web/API routing and Android host integration remain pending.

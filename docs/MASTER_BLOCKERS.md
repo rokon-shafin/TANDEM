@@ -4,7 +4,7 @@ Updated 2026-12-18. Do not treat a blocker as permission to infer missing facts.
 
 | ID | Blocker | Evidence | Affected work | Safe continuation |
 |---|---|---|---|---|
-| B-01 | Existing database lineage/checksums unknown; migration resources are V1–V12 and V20, with V13–V19 absent and historical V16 collision documented. | `DATABASE_FORENSIC_REPORT.md`, `PHASE_1_MIGRATION_RECONCILIATION.md` | Persistence schema changes, Study Notebook migration, claiming existing DB compatibility | Continue schema-independent work. Flyway passed on disposable clean and synthetic upgrade databases; deployed history remains unknown. |
+| B-01 | Existing database lineage/checksums unknown; migration resources are V1–V12 and V20, with V13–V19 absent and historical V16 collision documented. | `DATABASE_FORENSIC_REPORT.md`, `PHASE_1_MIGRATION_RECONCILIATION.md` | Deployed migration decisions and claims of existing DB compatibility | Continue schema-independent work. Flyway passed on disposable clean and synthetic upgrade databases; deployed history remains unknown. |
 | B-02 | Android SDK path not available to Gradle. | Fresh `./gradlew --offline testDebugUnitTest assembleDebug` fails at SDK discovery | Kotlin compile, debug build, JVM Android tests | Source-level alarm review only; device behavior remains unverified. Do not add guessed `local.properties` or alter global settings. |
 | B-03 | No API implementation exists in this backend source for 74 Android endpoint declarations; Android/web auth differ. | `API_CONTRACT_MATRIX.md` | End-to-end Android/API integration and token lifecycle | Implement only explicit contracts; endpoint semantics without specification remain unsupported/blocked. |
 | B-04 | No physical device/test farm available in evidence. | Android audit | Alarm, reboot, OEM power, notification permission claims | Add emulator automation when SDK becomes available; physical checks remain unverified. |
@@ -17,4 +17,4 @@ Updated 2026-12-18. Do not treat a blocker as permission to infer missing facts.
 No external credentials or production evidence were requested or used. The user may resolve B-01/B-03 by providing approved non-secret schema history and intended API contract; implementation work not dependent on them continues.
 
 
-Study Notebook domain behavior is implemented independently. Persisting or exposing it still requires authoritative migration lineage, an approved schema and authorized access-control integration. Local revision checks alone do not provide cross-device synchronization.
+Study Notebook V21 and internal persistence are verified on disposable databases. Production compatibility remains unverified. Web/API access-control integration and Android transport remain pending. Local revision checks alone do not provide cross-device synchronization.

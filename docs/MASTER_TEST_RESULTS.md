@@ -55,3 +55,13 @@ Prior historical Maven/Gradle counts are listed in `TEST_BASELINE_REPORT.md`; th
 | 2026-12-18 | `./gradlew --offline testDebugUnitTest assembleDebug` from `android/` | BLOCKED | SDK location not found. Neither task ran. No device tests. |
 | 2026-12-18 | Full backend suite | NOT RUN | Includes security tests restricted in this session. Previous full-suite results are historical. |
 | 2026-12-18 | `mvn -q -Dtest=ReminderCalendarTest,AnalyticsRangeTest,ReportSummaryTest,GoalProgressStatusTest,StudyPageTest test` | PASS | 13 tests, 0 failures/errors/skips. Domain and focused business tests only. |
+
+### Study Notebook implementation verification
+
+| Date | Command | Result | Details |
+|---|---|---|---|
+| 2026-12-18 | `PG_BIN="$PWD/target/recovery-db/install/bin" bash tools/recovery/run-migration-probe.sh` | PASS | PostgreSQL 16.4. 14 clean migrations, synthetic V12→V21 and V20→V21, Flyway and Hibernate validation, matching 360 column entries, notebook lifecycle probe. No deployed database used. |
+| 2026-12-18 | `bash tools/recovery/run-study-kotlin-probe.sh` | PASS | 1 test using standalone Kotlin 2.2.21. State mapper only. Compose and Android Gradle build excluded. |
+| 2026-12-18 | `./gradlew --offline testDebugUnitTest assembleDebug` from `android/` | BLOCKED | SDK location not found. Compose screen compilation and device behavior remain unverified. |
+| 2026-12-18 | `mvn -q -Dtest=ReminderCalendarTest,AnalyticsRangeTest,ReportSummaryTest,GoalProgressStatusTest,StudyPageTest,StudyPresentationTest test` | PASS | 14 tests, 0 failures/errors/skips. |
+| 2026-12-18 | `mvn -q -Dtest=AchievementTimezoneTest,AnalyticsRangeTest,CalendarRenderingTest,ClassRoutineTimeBindingTest,DashboardRenderingTest,FocusSessionAccountingTest,FocusSessionTest,GoalFormRedirectTest,GoalProgressStatusTest,HabitTest,ReminderCalendarTest,ReportSummaryTest,ScheduledActivityTest,StudyPageTest,StudyPresentationTest,TaskPrioritySortTest,TaskRecordTest,TimeEntryTest test` | PASS | 48 tests across 18 selected business and presentation classes, 0 failures/errors/skips. This is a partial suite. |

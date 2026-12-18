@@ -75,3 +75,11 @@ The task-editing files listed in the resume checkpoint remain uncommitted and we
 ## Study Notebook domain checkpoint
 
 Schema-independent records now represent notebooks, dated pages, ordered topics, completion/reopen history, archive state, planner-date summaries and revision checks. Focused tests pass. These records are not connected to persistence, web pages, Android, or a sync service. Database-backed revision checks, actor attribution, access control and integration remain outstanding.
+
+## Study Notebook persistence and presentation checkpoint
+
+- V21 adds notebook, dated page, topic and completion-event storage. Repositories and an internal transactional service support creation, rename, archival, ordering, progress, history, retries and revision checks.
+- Disposable PostgreSQL 16.4 passed clean installation, synthetic V12→V21 and V20→V21 upgrades, Hibernate validation and the notebook lifecycle probe. Deployed history and checksums remain unverified.
+- Web notebook and planner presentation templates render in a standalone test. The planner template has a conditional fragment slot. The host controller and routes are not connected.
+- Android has notebook presentation models, a state mapper and Compose screens with callbacks. A standalone Kotlin 2.2.21 probe passes the state test. The Compose screen and Android build remain unverified because Gradle cannot locate the SDK.
+- No new external API or access-control integration was implemented. The internal service must remain unexposed until authorized integration is available.
