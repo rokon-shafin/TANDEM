@@ -2,7 +2,7 @@
 
 **Planning baseline:** Render `main` commit `2ee3ec7`, Flyway V1–V12, PostgreSQL schema version 12.  
 **Status:** Plan only. This document does not authorize implementation, production/Neon access, or migrations.  
-**Product authority:** [PHASE_1_SPECIFICATION.md](PHASE_1_SPECIFICATION.md). The Phase 0 audit and prior technical plan are historical source assessments; approved decisions in the specification supersede their open product questions.
+**Product authority:** [PHASE_1_SPECIFICATION.md](archive/PHASE_1_SPECIFICATION.md). The Phase 0 audit and prior technical plan are historical source assessments; approved decisions in the specification supersede their open product questions.
 
 ## 1. Delivery strategy
 

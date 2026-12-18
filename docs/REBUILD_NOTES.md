@@ -38,7 +38,7 @@ The baseline is recorded. Existing unit/web tests pass, but the requested DB-bac
 
 ## Phase 0 implementation update
 
-Added `DemoDataSeeder` under the `demo` profile and `application-demo.properties`. It requires an explicit password, refuses to run with `prod`, and skips rather than overwriting when a reserved demo account already exists. Unit tests verify both roles, all requested sample modules, idempotent skip, and password requirement. The final Phase 0 test/package gate is recorded in `TEST_REPORT.md`.
+Added `DemoDataSeeder` under the `demo` profile and `application-demo.properties`. It requires an explicit password, refuses to run with `prod`, and skips rather than overwriting when a reserved demo account already exists. Unit tests verify both roles, all requested sample modules, idempotent skip, and password requirement. The final Phase 0 test/package gate is recorded in `docs/archive/TEST_REPORT.md`.
 
 ## UI continuation (2026-11-23)
 

@@ -25,6 +25,16 @@
       <a class="system-link-card" href="/notifications"><span class="system-link-icon"><svg aria-hidden="true"><use href="/icons/tandem-ui.svg#notifications"></use></svg></span><span><b>Notifications</b><small>Review and manage workspace updates</small></span><span aria-hidden="true">→</span></a>
       <a class="system-link-card" href="/admin" sec:authorize="hasRole('MASTER_ADMIN')"><span class="system-link-icon"><svg aria-hidden="true"><use href="/icons/tandem-ui.svg#admin"></use></svg></span><span><b>Administration</b><small>Users, invitations, audit history, and recovery</small></span><span aria-hidden="true">→</span></a>
     </section>
+    <section class="panel secondary-tools"><div class="panel-head"><div><h2>Workspace tools</h2><p>Secondary modules that are not part of the main navigation stay available here.</p></div></div>
+      <div class="system-link-grid">
+        <a class="system-link-card" th:if="${currentUser.hasFeature('QUICK_CAPTURE')}" href="/capture"><span class="system-link-icon"><svg aria-hidden="true"><use href="/icons/tandem-ui.svg#capture"></use></svg></span><span><b>Quick capture</b><small>Park an idea or task</small></span><span aria-hidden="true">→</span></a>
+        <a class="system-link-card" th:if="${currentUser.hasFeature('WEEKLY_PLAN')}" href="/weekly"><span class="system-link-icon"><svg aria-hidden="true"><use href="/icons/tandem-ui.svg#week"></use></svg></span><span><b>Weekly plan</b><small>Plan the week ahead</small></span><span aria-hidden="true">→</span></a>
+        <a class="system-link-card" th:if="${currentUser.hasFeature('CHALLENGES')}" href="/challenges"><span class="system-link-icon"><svg aria-hidden="true"><use href="/icons/tandem-ui.svg#challenge"></use></svg></span><span><b>Challenges</b><small>Compete on shared goals</small></span><span aria-hidden="true">→</span></a>
+        <a class="system-link-card" th:if="${currentUser.hasFeature('LEARNING')}" href="/learn"><span class="system-link-icon"><svg aria-hidden="true"><use href="/icons/tandem-ui.svg#learning"></use></svg></span><span><b>Learning paths</b><small>Track practice topics</small></span><span aria-hidden="true">→</span></a>
+        <a class="system-link-card" th:if="${currentUser.hasFeature('KNOWLEDGE')}" href="/knowledge"><span class="system-link-icon"><svg aria-hidden="true"><use href="/icons/tandem-ui.svg#knowledge"></use></svg></span><span><b>Knowledge library</b><small>Notes and references</small></span><span aria-hidden="true">→</span></a>
+        <a class="system-link-card" th:if="${currentUser.hasFeature('DAILY_REVIEW')}" href="/shutdown"><span class="system-link-icon"><svg aria-hidden="true"><use href="/icons/tandem-ui.svg#review"></use></svg></span><span><b>Daily review</b><small>Close the day</small></span><span aria-hidden="true">→</span></a>
+      </div>
+    </section>
     <section class="panel secondary-tools"><div class="panel-head"><div><h2>Install on this device</h2><p>On Android, open this site in Chrome and choose <b>Install app</b> or <b>Add to Home screen</b> from the browser menu. On iPhone, open it in Safari, tap Share, then <b>Add to Home Screen</b>. Open the new TANDEM icon for a phone-sized app view. Browser extensions are desktop-only.</p></div><button class="secondary" id="installAppButton" type="button" hidden>Install TANDEM</button></div>
     </section>
   </main>

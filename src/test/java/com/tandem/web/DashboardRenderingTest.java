@@ -43,6 +43,7 @@ class DashboardRenderingTest {
     @MockBean FocusSessionRepository focus;
     @MockBean com.tandem.repository.ClassRoutineRepository classRoutines;
     @MockBean NotificationService notifications;
+    @MockBean com.tandem.service.MemberDataVisibilityService visibility;
     @MockBean PersistentTokenRepository persistentTokens;
     @MockBean RememberMeServices rememberMeServices;
     @MockBean com.tandem.security.LoginRateLimiter loginRateLimiter;
@@ -67,13 +68,16 @@ class DashboardRenderingTest {
 
         mvc.perform(get("/").with(user("member@example.test").roles("USER")))
                 .andExpect(status().isOk())
-                .andExpect(content().string(org.hamcrest.Matchers.containsString("Good to see you,")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("Good <span id=\"greeting-period\">day</span>")))
                 .andExpect(content().string(org.hamcrest.Matchers.containsString("<span>Member</span>")))
-                .andExpect(content().string(org.hamcrest.Matchers.containsString("Weekly task activity")))
-                .andExpect(content().string(org.hamcrest.Matchers.containsString("Focus time by day")))
-                .andExpect(content().string(org.hamcrest.Matchers.containsString("Productivity insights")))
-                .andExpect(content().string(org.hamcrest.Matchers.containsString("Quick Access")))
-                .andExpect(content().string(org.hamcrest.Matchers.containsString("Productivity Tools")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("YOUR DAY AT A GLANCE")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("Today’s priorities")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("Today’s schedule")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("Tasks completed")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("Focus hours")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("Goal progress")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("Next deadlines")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("YOUR TOOLKIT")))
                 .andExpect(content().string(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("Today’s habits"))));
     }
 }

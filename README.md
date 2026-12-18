@@ -1,6 +1,6 @@
 # TANDEM
 
-TANDEM is a shared productivity and accountability app built with Java, Spring Boot, Thymeleaf and PostgreSQL. It includes invitation-based accounts, a shared dashboard, tasks and goals with histories, calendar, analytics, focus sessions, journal, challenges, notifications, achievements, attachments, CSV exports and administration. See [IMPLEMENTATION_CHECKLIST.md](IMPLEMENTATION_CHECKLIST.md) for implemented areas and known gaps.
+TANDEM is a shared productivity and accountability app built with Java, Spring Boot, Thymeleaf and PostgreSQL. It includes invitation-based accounts, a shared dashboard, tasks and goals with histories, calendar, analytics, focus sessions, journal, challenges, notifications, achievements, attachments, CSV exports and administration. See [docs/archive/IMPLEMENTATION_CHECKLIST.md](docs/archive/IMPLEMENTATION_CHECKLIST.md) for implemented areas and known gaps.
 
 ## Requirements
 
@@ -41,7 +41,7 @@ Master Admin invitation creation includes a per-module access checklist. New mem
 
 Class Routine uses separate weekly load charts for each member. Times throughout the interface use 12-hour AM/PM display and selection, while form submissions keep the existing `HH:mm` format.
 
-The current unit/web test suite contains 52 tests. Run `mvn test` and `mvn package` before deployment.
+The current unit/web test suite contains 68 tests. Run `mvn test` and `mvn package` before deployment.
 
 ## Limitations
 
@@ -51,6 +51,6 @@ Some requested areas remain partial: password reset delivery, WebSocket delivery
 See [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md) for the current tokens, theme behavior, component reuse, and visual verification gaps.
 
 
-The sidebar exposes 11 primary sections. Secondary workspace tools remain available from **System Management** at `/system`; removing a module from the main navigation does not remove its stored data. See [RESTRUCTURING_REPORT.md](RESTRUCTURING_REPORT.md) for the current implementation and verification status.
+The sidebar exposes 11 primary sections. Secondary workspace tools remain available from **System Management** at `/system`; removing a module from the main navigation does not remove its stored data. See [docs/archive/RESTRUCTURING_REPORT.md](docs/archive/RESTRUCTURING_REPORT.md) for the current implementation and verification status.
 
 On a phone, open TANDEM in Chrome on Android or Safari on iPhone and use the browser menu/share sheet to **Install app** or **Add to Home Screen**. The installed PWA opens without browser chrome and uses the responsive phone layout; a browser extension itself is desktop-only. Installation requires serving TANDEM from HTTPS (localhost is also trusted for local development).

@@ -25,7 +25,8 @@ public class TaskRecord {
     @Column(name="estimated_minutes") private Integer estimatedMinutes;
     @Column(name="actual_minutes",nullable=false) private int actualMinutes=0;
     @PreUpdate void touch(){updatedAt=Instant.now();}
-    public boolean isOverdue(){return isOverdue(ZoneId.of("Asia/Dhaka"));}
+    /** Overdue relative to the owning account's own timezone. */
+    public boolean isOverdue(){return isOverdue(owner==null?ZoneId.of("Asia/Dhaka"):ZoneId.of(owner.getTimezone()));}
     public boolean isOverdue(ZoneId zone){return deadline!=null && deadline.isBefore(LocalDate.now(zone)) && status!=Status.COMPLETED && status!=Status.CANCELLED;}
     public Long getId(){return id;} public String getTitle(){return title;} public void setTitle(String v){title=v;}
     public String getDescription(){return description;} public void setDescription(String v){description=v;}
