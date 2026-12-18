@@ -42,3 +42,5 @@ Prior historical Maven/Gradle counts are listed in `TEST_BASELINE_REPORT.md`; th
 | 2026-12-18 | `mvn -Dtest=ReminderCalendarTest test` | PASS | 2 tests, 0 failures/errors. Covers midnight crossing and weekly target completion. |
 
 | 2026-12-18 | Report print presentation checks | PASS | ReportSummaryTest 1/1, JavaScript syntax and print-control presence checks. Browser print preview not verified. |
+
+| 2026-12-18 | `mvn -Dtest=AnalyticsRangeTest test` | PASS | 2 tests, 0 failures/errors. Covers invalid range fallback and daily buckets for a 31-day range. |

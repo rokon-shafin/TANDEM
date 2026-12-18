@@ -108,3 +108,8 @@
 
 - Add print and save-as-PDF controls to analytics and reports. Format printed pages and include created/completed counts for trend buckets.
 - Report summary tests pass 1/1 and JavaScript syntax checks pass. Print preview requires browser verification.
+
+## 2026-12-18 — Analytics date ranges
+
+- Show a helpful fallback for invalid custom ranges and retain entered dates. Match chart labels to the bucket size.
+- `AnalyticsRangeTest` passes 2/2.

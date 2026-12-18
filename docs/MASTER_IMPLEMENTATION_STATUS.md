@@ -54,3 +54,5 @@ Goal creation now redirects invalid submissions to the form with entered values 
 Scheduled activity reminders now account for occurrences across midnight. Weekly habit reminders stop once the weekly target is met. ReminderCalendarTest passes 2/2. Durable catch-up, watermarks and multi-instance locking remain open.
 
 Reports and analytics now offer browser printing and saving as PDF. Print styles remove controls and include numeric trend values. Browser print preview remains unverified.
+
+Analytics now preserves invalid custom dates with an explanatory fallback to the last seven days. Trend labels use the actual bucket size. AnalyticsRangeTest passes 2/2. Malformed date binding and browser behavior remain unverified.
