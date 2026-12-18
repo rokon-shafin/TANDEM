@@ -7,6 +7,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.util.List;
+import java.time.Clock;
 
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
@@ -20,7 +21,7 @@ class NotificationVisibilityTest {
         NotificationService service = new NotificationService(
                 notifications, users, mock(TaskRepository.class), mock(GoalRepository.class),
                 mock(ScheduledActivityRepository.class), mock(ScheduledActivityOccurrenceRepository.class),
-                mock(HabitRepository.class), mock(HabitEntryRepository.class), visibility);
+                mock(HabitRepository.class), mock(HabitEntryRepository.class), visibility, Clock.systemUTC());
 
         UserAccount owner = account(1L, "Owner");
         UserAccount allowed = account(2L, "Allowed");
@@ -48,7 +49,7 @@ class NotificationVisibilityTest {
         NotificationService service = new NotificationService(
                 notifications, users, mock(TaskRepository.class), mock(GoalRepository.class),
                 mock(ScheduledActivityRepository.class), mock(ScheduledActivityOccurrenceRepository.class),
-                mock(HabitRepository.class), mock(HabitEntryRepository.class), visibility);
+                mock(HabitRepository.class), mock(HabitEntryRepository.class), visibility, Clock.systemUTC());
 
         UserAccount owner = account(1L, "Owner");
         UserAccount viewer = account(2L, "Viewer");

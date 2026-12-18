@@ -7,10 +7,15 @@ import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.transaction.annotation.Transactional;
+import java.time.Clock;
 
 @SpringBootApplication @org.springframework.scheduling.annotation.EnableScheduling
 public class TandemApplication {
     public static void main(String[] args) { SpringApplication.run(TandemApplication.class, args); }
+
+    @org.springframework.context.annotation.Bean
+    @org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean
+    Clock applicationClock() { return Clock.systemUTC(); }
 
     @org.springframework.context.annotation.Bean
     CommandLineRunner initializeMasterAdmin(UserAccountRepository users, PasswordEncoder encoder,

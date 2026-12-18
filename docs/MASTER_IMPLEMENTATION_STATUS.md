@@ -13,13 +13,13 @@
 - **Phase 3 visibility/export follow-up:** Focus and time-tracking recent lists now use owner/admin/explicit-grant predicates in the repository before a deterministic 50-row page. Habit and learning-path listing similarly filters in the repository. Activity CSV exports now walk stable 500-row pages instead of stopping at 2,000 records. Four service-level tests verify repository query selection and paging; JPQL execution and SQL pagination still need isolated PostgreSQL integration verification.
 - Activity CSV visibility now denies null or unrecognized record types for non-admins by default; regression tests cover unknown, unlinked and known visible records.
 - Timezone follow-up: achievement streaks and challenge open/progress date checks use each account's `ZoneId`; profile settings now allow validated IANA zone selection. The existing `app.time-zone` config supplies the default for newly registered, bootstrap-admin, and demo accounts. The `TaskRecord` no longer has a hardcoded-zone overdue helper; production callers pass the viewer's zone. One deterministic DST boundary test covers streak grouping.
-- Notification follow-up: notifications page by 50 in stable created-time/ID order, and “mark all read” uses one user-scoped update instead of acting on only the first 100 rows. Reminder generation remains in progress; multi-instance lock and watermark behavior are still open.
+- Notification follow-up: notifications page by 50 in stable created-time/ID order, and “mark all read” uses one user-scoped update instead of acting on only the first 100 rows. Reminder jobs now use the injectable application `Clock`; a deterministic DST test verifies the user's local tomorrow date. Reminder catch-up, multi-instance locking, and durable watermark behavior remain open.
 - **Phase 2 — security/data-leak fixes:** IN PROGRESS. Added module-aware notification visibility; generic invitation/duplicate-registration failures and secret-masked invitation audit; bounded login/registration throttles; 12–72 UTF-8-byte passwords; password session/remember-me invalidation; explicit module visibility and owner/admin goal write boundaries; CSP/browser headers; content and structure validation for PDF/PNG/JPEG/DOCX uploads with transaction-aware filesystem cleanup. Remaining: trusted-proxy deployment verification, multi-instance throttle storage, browser CSP review, and full authorization audit of all modules.
 - **API/auth, business integrity, Android integration, Study Notebook, UI system, CI/deployment:** not started. API semantics/auth design need contract decisions and source implementation; production/physical-device checks remain unavailable.
 
 ## Verification snapshot
 
-- `mvn test`: **PASS**, 103 tests, 0 failures, 0 errors, 0 skipped (2026-12-18). Latest complete run includes visibility-aware recent queries, complete activity CSV paging, deny-by-default handling for unknown activity types, account timezone selection, DST streak handling, notification pagination, and bulk read-all.
+- `mvn test`: **PASS**, 104 tests, 0 failures, 0 errors, 0 skipped (2026-12-18). Latest complete run includes visibility-aware recent queries, complete activity CSV paging, deny-by-default handling for unknown activity types, account timezone selection, DST streak handling, notification pagination, and bulk read-all.
 - Focused Phase 2 security suite: **PASS**, 15 tests, 0 failures/errors (2026-12-18).
 - Focused visibility boundary suite: **PASS**, 7 tests, 0 failures/errors (2026-12-18).
 - Focused CSP and attachment suite: **PASS**, 11 tests, 0 failures/errors (2026-12-18).
@@ -28,7 +28,7 @@
 - Focused query visibility service suite: **PASS**, 4 tests, 0 failures/errors. These test service delegation/page bounds, not generated SQL behavior.
 - Focused activity export visibility suite: **PASS**, 2 tests, 0 failures/errors.
 - Focused timezone/profile suite: **PASS**, 6 tests, 0 failures/errors (AchievementTimezoneTest, TaskRecordTest, ProfileThemeToggleTest).
-- Focused notification pagination suite: **PASS**, 2 tests, 0 failures/errors.
+- Focused notification operations suite: **PASS**, 5 tests, 0 failures/errors (pagination, bulk read-all, local deadline day, workspace visibility).
 - `mvn -Dtest=PrimaryNavigationTest,DashboardRenderingTest test`: **PASS**, 4 tests, 0 failures/errors.
 - `./gradlew testDebugUnitTest`: **BLOCKED**, Android SDK location missing. No Kotlin compilation/tests executed.
 - Database migrations, API requests, deployment, browser automation, and physical-device alarm tests: not run.

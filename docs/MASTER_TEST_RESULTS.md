@@ -26,6 +26,9 @@ Updated 2026-12-18. Historical data is separated from current runs.
 | 2026-12-18 | Initial full `mvn test` after timezone changes | FAILED | 101 tests started; `DemoDataSeederTest` failed because its mocked environment returned null for `app.time-zone`. Added a defensive Asia/Dhaka fallback matching `application.properties`. |
 | 2026-12-18 | `mvn test` after timezone default fallback | PASS | 101 tests, 0 failures/errors/skips. Includes account-zone streak checks across the New York DST boundary, explicit overdue-zone checks, and profile timezone persistence. |
 | 2026-12-18 | `mvn test` after notification history improvements | PASS | 103 tests, 0 failures/errors/skips. Includes stable notification pagination and owner-scoped bulk read-all service checks. Bulk JPQL update behavior remains unverified against PostgreSQL. |
+| 2026-12-18 | Initial `mvn -Dtest=NotificationPaginationTest test` after Clock injection | FAILED | Test compilation reported two older `NotificationVisibilityTest` constructors missing the new Clock argument. Updated those test fixtures; no production compilation error remained. |
+| 2026-12-18 | Focused notification operations run | PASS | 5 tests, 0 failures/errors across pagination, bulk read-all, local deadline date calculation, and workspace visibility. |
+| 2026-12-18 | `mvn test` after injectable notification Clock and DST date test | PASS | 104 tests, 0 failures/errors/skips. DB execution of the bulk JPQL update and concurrent reminder behavior remain unverified. |
 | 2026-12-18 | `./gradlew testDebugUnitTest` | BLOCKED | SDK location missing (`ANDROID_HOME`/`android/local.properties`); no Android source compilation/tests ran. |
 
 Prior historical Maven/Gradle counts are listed in `TEST_BASELINE_REPORT.md`; they are not current verification. No DB integration suite, Flyway, production endpoint, browser automation or physical-device test was executed.
