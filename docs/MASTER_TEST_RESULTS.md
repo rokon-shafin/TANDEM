@@ -186,3 +186,7 @@ Planner edit conflict tests passed with `mvn -q -Dtest=PlannerFormErrorTest,Plan
 `mvn -q -DskipTests package` passed. A local packaged application launch against a disposable PostgreSQL database failed during startup with `Failed to instantiate [com.tandem.service.PersistentLoginCleanup]: No default constructor found`. The database server was stopped. The browser tool reported that local browser access is unavailable for this chat, so visual workflows remain unverified.
 
 The CI workflow YAML parsed locally with PyYAML. Hosted execution remains unverified. Android SDK discovery remains unresolved and standalone Kotlin tests do not establish Android compilation.
+
+## Web Focus clock follow-up
+
+`node --test tools/recovery/*.test.cjs` passed 9 tests after the Focus clock change. All web scripts passed `node --check` and `mvn -q -DskipTests package` passed again. The preceding combined database and business run remains the 77 Java, 34 Kotlin and 6 JavaScript result recorded above.
