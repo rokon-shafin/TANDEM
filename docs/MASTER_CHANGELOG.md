@@ -172,3 +172,7 @@ Goal milestones and recent progress history now load in batches. History retains
 ## Android Planner projection
 
 Timeline lanes now use a sweep with reusable lanes. Month and agenda views index activities by date and routines by weekday before projecting blocks.
+
+## Task time accounting
+
+V23 preserves sub-minute task time across focus and timer sessions. Credits use an atomic database update, and timer starts and stops use database locks.

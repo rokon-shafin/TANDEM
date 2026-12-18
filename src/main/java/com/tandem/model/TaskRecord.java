@@ -3,7 +3,7 @@ package com.tandem.model;
 import jakarta.persistence.*;
 import java.time.*;
 
-@Entity @Table(name="tasks")
+@Entity @org.hibernate.annotations.DynamicUpdate @Table(name="tasks")
 public class TaskRecord {
     public enum Status { PENDING, IN_PROGRESS, COMPLETED, CANCELLED }
     public enum Priority { LOW, MEDIUM, HIGH, CRITICAL }
@@ -24,6 +24,7 @@ public class TaskRecord {
     @Column(name="hidden_from_members",nullable=false) private boolean hiddenFromMembers=false;
     @Column(name="estimated_minutes") private Integer estimatedMinutes;
     @Column(name="actual_minutes",nullable=false) private int actualMinutes=0;
+    @Column(name="actual_seconds_remainder",nullable=false) private int actualSecondsRemainder=0;
     @PreUpdate void touch(){updatedAt=Instant.now();}
     public boolean isOverdue(ZoneId zone){return deadline!=null && deadline.isBefore(LocalDate.now(zone)) && status!=Status.COMPLETED && status!=Status.CANCELLED;}
     public Long getId(){return id;} public String getTitle(){return title;} public void setTitle(String v){title=v;}
@@ -36,7 +37,7 @@ public class TaskRecord {
     public Instant getCreatedAt(){return createdAt;} public Instant getUpdatedAt(){return updatedAt;}
     public Instant getCompletedAt(){return completedAt;}
     public Integer getEstimatedMinutes(){return estimatedMinutes;}public void setEstimatedMinutes(Integer value){if(value!=null&&(value<1||value>14400))throw new IllegalArgumentException("Estimated minutes must be from 1 to 14,400.");estimatedMinutes=value;}
-    public int getActualMinutes(){return actualMinutes;}public void addActualSeconds(long seconds){if(seconds<0)throw new IllegalArgumentException("Elapsed time cannot be negative.");actualMinutes=Math.min(525600,actualMinutes+(int)Math.min(525600-actualMinutes,seconds/60));}
+    public int getActualMinutes(){return actualMinutes;}public int getActualSecondsRemainder(){return actualSecondsRemainder;}
     public Instant getDeletedAt(){return deletedAt;} public void softDelete(){deletedAt=Instant.now();} public void restore(){deletedAt=null;}
     public boolean isHiddenFromMembers(){return hiddenFromMembers;} public void setHiddenFromMembers(boolean value){hiddenFromMembers=value;}
  public UserAccount getCreatedBy(){return auditAttribution.getCreatedBy();} public UserAccount getUpdatedBy(){return auditAttribution.getUpdatedBy();} public void setCreatedBy(UserAccount actor){auditAttribution.setCreatedBy(actor);} public void setUpdatedBy(UserAccount actor){auditAttribution.setUpdatedBy(actor);}

@@ -1,6 +1,18 @@
 package com.tandem.repository;
 import com.tandem.model.TaskRecord;import org.springframework.data.jpa.repository.JpaRepository;import org.springframework.data.jpa.repository.EntityGraph;import org.springframework.data.jpa.repository.Query;import org.springframework.data.repository.query.Param;import org.springframework.data.domain.Page;import org.springframework.data.domain.Pageable;import java.util.List;import java.util.Optional;import java.time.*;
 public interface TaskRepository extends JpaRepository<TaskRecord,Long>{
+ @org.springframework.data.jpa.repository.Modifying(flushAutomatically = true)
+ @Query(value = """
+     update tasks set
+       actual_minutes = least(31536000, actual_minutes::bigint * 60 + actual_seconds_remainder
+           + least(cast(:seconds as bigint), 31536000)) / 60,
+       actual_seconds_remainder = least(31536000, actual_minutes::bigint * 60 + actual_seconds_remainder
+           + least(cast(:seconds as bigint), 31536000)) % 60,
+       updated_at = now()
+     where id = :id and cast(:seconds as bigint) >= 0
+     """, nativeQuery = true)
+ int creditElapsedSeconds(@Param("id") Long id, @Param("seconds") long seconds);
+
  @Query("select t from TaskRecord t join fetch t.owner where t.deletedAt is null and (:admin=true or t.owner.id=:viewer or exists (select p.id from MemberDataVisibility p where p.owner.id=t.owner.id and p.viewer.id=:viewer and p.module='TASKS' and p.canView=true) or (t.hiddenFromMembers=false and not exists (select p.id from MemberDataVisibility p where p.owner.id=t.owner.id and p.viewer.id=:viewer and p.module='TASKS'))) order by t.deadline asc") List<TaskRecord> findVisibleTo(@Param("viewer") Long viewer,@Param("admin") boolean admin);
  @Query(value="select t from TaskRecord t join fetch t.owner where t.deletedAt is null and (:admin=true or t.owner.id=:viewer or exists (select p.id from MemberDataVisibility p where p.owner.id=t.owner.id and p.viewer.id=:viewer and p.module='TASKS' and p.canView=true) or (t.hiddenFromMembers=false and not exists (select p.id from MemberDataVisibility p where p.owner.id=t.owner.id and p.viewer.id=:viewer and p.module='TASKS'))) and (:status is null or t.status=:status) and (:category='' or t.category=:category) and (:search='' or lower(t.title) like lower(concat('%',:search,'%')) or lower(t.owner.displayName) like lower(concat('%',:search,'%')) or lower(t.category) like lower(concat('%',:search,'%')) or lower(str(t.status)) like lower(concat('%',:search,'%')) or lower(str(t.priority)) like lower(concat('%',:search,'%')))", countQuery="select count(t) from TaskRecord t where t.deletedAt is null and (:admin=true or t.owner.id=:viewer or exists (select p.id from MemberDataVisibility p where p.owner.id=t.owner.id and p.viewer.id=:viewer and p.module='TASKS' and p.canView=true) or (t.hiddenFromMembers=false and not exists (select p.id from MemberDataVisibility p where p.owner.id=t.owner.id and p.viewer.id=:viewer and p.module='TASKS'))) and (:status is null or t.status=:status) and (:category='' or t.category=:category) and (:search='' or lower(t.title) like lower(concat('%',:search,'%')) or lower(t.owner.displayName) like lower(concat('%',:search,'%')) or lower(t.category) like lower(concat('%',:search,'%')) or lower(str(t.status)) like lower(concat('%',:search,'%')) or lower(str(t.priority)) like lower(concat('%',:search,'%')))")
  Page<TaskRecord> findVisiblePageTo(@Param("viewer") Long viewer,@Param("admin") boolean admin,@Param("status") TaskRecord.Status status,@Param("category") String category,@Param("search") String search,Pageable page);

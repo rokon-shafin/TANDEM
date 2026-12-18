@@ -23,17 +23,19 @@ class FocusSessionAccountingTest {
         when(owner.getId()).thenReturn(1L);
         when(owner.getRole()).thenReturn(UserAccount.Role.USER);
         TaskRecord task = mock(TaskRecord.class);
+        when(task.getId()).thenReturn(42L);
         FocusSession session = new FocusSession(owner, FocusSession.Type.FOCUS, 600, task, "");
         FocusSessionRepository sessions = mock(FocusSessionRepository.class);
         when(sessions.lockWithTaskById(5L)).thenReturn(Optional.of(session));
-        FocusSessionService service = new FocusSessionService(sessions, mock(TaskRepository.class),
+        TaskRepository tasks = mock(TaskRepository.class);
+        FocusSessionService service = new FocusSessionService(sessions, tasks,
                 mock(DistractionEntryRepository.class), mock(TimeEntryRepository.class),
                 mock(MemberDataVisibilityService.class), mock(UserAccountRepository.class));
 
         service.finish(5L, owner);
         service.finish(5L, owner);
 
-        verify(task, times(1)).addActualSeconds(session.getElapsedSeconds());
+        verify(tasks, times(1)).creditElapsedSeconds(42L, session.getElapsedSeconds());
         verify(sessions, times(2)).lockWithTaskById(5L);
     }
 
@@ -52,33 +54,37 @@ class FocusSessionAccountingTest {
         UserAccount owner = mock(UserAccount.class);
         when(owner.getId()).thenReturn(1L);
         TaskRecord task = mock(TaskRecord.class);
+        when(task.getId()).thenReturn(42L);
         FocusSession session = new FocusSession(owner, FocusSession.Type.SHORT_BREAK, 300, task, "");
         FocusSessionRepository sessions = mock(FocusSessionRepository.class);
         when(sessions.lockWithTaskById(6L)).thenReturn(Optional.of(session));
-        FocusSessionService service = new FocusSessionService(sessions, mock(TaskRepository.class),
+        TaskRepository tasks = mock(TaskRepository.class);
+        FocusSessionService service = new FocusSessionService(sessions, tasks,
                 mock(DistractionEntryRepository.class), mock(TimeEntryRepository.class),
                 mock(MemberDataVisibilityService.class), mock(UserAccountRepository.class));
 
         service.finish(6L, owner);
 
-        verify(task, never()).addActualSeconds(anyLong());
+        verify(tasks, never()).creditElapsedSeconds(anyLong(), anyLong());
     }
 
     @Test
     void recoveryFinishesStaleSessionAndAccountsOnlyFocusWork() {
         UserAccount owner = new UserAccount();
         TaskRecord task = mock(TaskRecord.class);
+        when(task.getId()).thenReturn(42L);
         FocusSession stale = new FocusSession(owner, FocusSession.Type.FOCUS, 900, task, "");
         Instant now = stale.getStartedAt().plusSeconds(FocusSession.MAX_STOPWATCH_SECONDS + 1);
         FocusSessionRepository sessions = mock(FocusSessionRepository.class);
         when(sessions.lockStaleBefore(any(), any())).thenReturn(List.of(stale));
-        FocusSessionRecoveryService recovery = new FocusSessionRecoveryService(sessions,
+        TaskRepository tasks = mock(TaskRepository.class);
+        FocusSessionRecoveryService recovery = new FocusSessionRecoveryService(sessions, tasks,
                 Clock.fixed(now, ZoneOffset.UTC));
 
         assertEquals(1, recovery.recoverStaleSessions());
         assertEquals(900, stale.getElapsedSeconds());
         assertTrue(stale.getCompletedAt() != null);
-        verify(task).addActualSeconds(900);
+        verify(tasks).creditElapsedSeconds(42L, 900);
         verify(sessions).lockStaleBefore(eq(now.minusSeconds(FocusSession.MAX_STOPWATCH_SECONDS)), any());
     }
 }

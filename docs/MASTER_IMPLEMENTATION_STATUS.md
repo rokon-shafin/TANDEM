@@ -123,3 +123,5 @@ Android Planner timeline layout and date projection now avoid repeatedly scannin
 The focus session lock queries executed successfully on disposable PostgreSQL with a null task link. Concurrent session accounting remains unverified.
 
 The business verification runner selects focused Java and standalone Kotlin tests. Set PG_BIN to include disposable PostgreSQL probes.
+
+Task time accounting now retains seconds across sessions and uses atomic credits. Timer starts share the focus-start owner lock. Disposable PostgreSQL verified concurrent credits, bounds and migration compatibility. End-to-end concurrent timer lifecycle remains unverified.

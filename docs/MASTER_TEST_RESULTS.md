@@ -120,3 +120,7 @@ The disposable PostgreSQL migration probe passed `FOCUS_LOCK_QUERIES_PASS` for b
 ## Business verification runner
 
 `bash tools/recovery/run-business-verification.sh` passed 40 selected Java tests and 8 standalone Kotlin tests. The scheduler failure-injection test intentionally logs an exception. PostgreSQL probes were skipped in this invocation and passed separately with PG_BIN set. This is a selected suite.
+
+## Task time accounting
+
+`mvn -q -Dtest=FocusSessionAccountingTest,TimeTrackingAccountingTest,TimeEntryTest test` passed 7 tests. The disposable PostgreSQL probe passed concurrent credit, negative credit rejection and maximum-duration cap checks. Clean and synthetic upgrades matched 363 columns and passed Hibernate validation.

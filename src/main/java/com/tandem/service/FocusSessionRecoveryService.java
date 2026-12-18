@@ -2,6 +2,8 @@ package com.tandem.service;
 
 import com.tandem.model.FocusSession;
 import com.tandem.repository.FocusSessionRepository;
+import com.tandem.repository.TaskRepository;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
@@ -17,13 +19,16 @@ public class FocusSessionRecoveryService {
     private static final int BATCH_SIZE = 100;
     private final FocusSessionRepository sessions;
     private final Clock clock;
+    private final TaskRepository tasks;
 
-    public FocusSessionRecoveryService(FocusSessionRepository sessions) {
-        this(sessions, Clock.systemUTC());
+    @Autowired
+    public FocusSessionRecoveryService(FocusSessionRepository sessions, TaskRepository tasks) {
+        this(sessions, tasks, Clock.systemUTC());
     }
 
-    FocusSessionRecoveryService(FocusSessionRepository sessions, Clock clock) {
+    FocusSessionRecoveryService(FocusSessionRepository sessions, TaskRepository tasks, Clock clock) {
         this.sessions = sessions;
+        this.tasks = tasks;
         this.clock = clock;
     }
 
@@ -39,7 +44,7 @@ public class FocusSessionRecoveryService {
             session.finish(now);
             if (session.getTask() != null
                     && (session.getType() == FocusSession.Type.FOCUS || session.getType() == FocusSession.Type.STOPWATCH)) {
-                session.getTask().addActualSeconds(session.getElapsedSeconds());
+                tasks.creditElapsedSeconds(session.getTask().getId(), session.getElapsedSeconds());
             }
             recovered++;
         }
