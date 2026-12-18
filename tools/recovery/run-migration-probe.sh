@@ -12,6 +12,8 @@ PORT=$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); pr
 trap '"$PG_BIN/pg_ctl" -D "$ROOT/data" -m fast -w stop' EXIT
 java -cp "$(cat "$ROOT/classpath")" tools/recovery/MigrationProbe.java "$PORT" > "$ROOT/probe.log" 2>&1
 java -cp "target/classes:$(cat "$ROOT/classpath")" tools/recovery/HibernateSchemaProbe.java "$PORT" > "$ROOT/hibernate.log" 2>&1
-grep -E '^(CLEAN migrations|BASELINE migrations|UPGRADE migrations|COLUMN_INVENTORY_MATCH)=' "$ROOT/probe.log"
+java -cp "target/classes:$(cat "$ROOT/classpath")" tools/recovery/StudyPersistenceProbe.java "$PORT" > "$ROOT/study.log" 2>&1 || { tail -50 "$ROOT/study.log"; exit 1; }
+grep -E '^(CLEAN migrations|BASELINE migrations|UPGRADE migrations|V20_BASELINE migrations|V20_UPGRADE migrations|COLUMN_INVENTORY_MATCH)=' "$ROOT/probe.log"
 grep HIBERNATE_VALIDATE_PASS "$ROOT/hibernate.log"
+grep STUDY_PERSISTENCE_PASS "$ROOT/study.log"
 printf 'Logs and disposable data: %s\n' "$ROOT"

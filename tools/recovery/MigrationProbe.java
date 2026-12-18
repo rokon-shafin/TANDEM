@@ -29,6 +29,7 @@ class MigrationProbe {
         try (var c = connect("postgres"); var s = c.createStatement()) {
             s.execute("create database recovery_clean");
             s.execute("create database recovery_upgrade");
+            s.execute("create database recovery_study");
         }
         var clean = flyway("recovery_clean", null);
         var cleanResult = clean.migrate();
@@ -38,8 +39,14 @@ class MigrationProbe {
         var upgrade = flyway("recovery_upgrade", null);
         var upgradeResult = upgrade.migrate();
         upgrade.validate();
+        var studyBaseline = flyway("recovery_study", "20").migrate();
+        var studyUpgrade = flyway("recovery_study", null);
+        var studyResult = studyUpgrade.migrate();
+        studyUpgrade.validate();
         var cleanSchema = schema("recovery_clean");
         var upgradeSchema = schema("recovery_upgrade");
+        System.out.println("V20_BASELINE migrations=" + studyBaseline.migrationsExecuted);
+        System.out.println("V20_UPGRADE migrations=" + studyResult.migrationsExecuted);
         System.out.println("CLEAN migrations=" + cleanResult.migrationsExecuted);
         System.out.println("BASELINE migrations=" + baselineResult.migrationsExecuted);
         System.out.println("UPGRADE migrations=" + upgradeResult.migrationsExecuted);
