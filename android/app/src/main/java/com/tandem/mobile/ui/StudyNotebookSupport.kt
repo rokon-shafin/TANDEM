@@ -64,3 +64,19 @@ internal fun studyPageLoadState(
         else -> StudyPageLoadState.Empty
     }
 }
+
+internal data class StudyPlannerCardPresentation(
+    val card: com.tandem.mobile.data.StudyPlannerCardDto,
+    val remaining: Long,
+    val progress: Float
+)
+
+internal fun studyPlannerCardsForDate(
+    cards: List<com.tandem.mobile.data.StudyPlannerCardDto>,
+    date: LocalDate
+): List<StudyPlannerCardPresentation> = cards.mapNotNull { card ->
+    val summary = card.summary
+    if (summary.date != date.toString() || summary.completed < 0 || summary.total < summary.completed) null
+    else StudyPlannerCardPresentation(card, summary.total - summary.completed,
+        if (summary.total == 0L) 0f else (summary.completed.toDouble() / summary.total).toFloat())
+}

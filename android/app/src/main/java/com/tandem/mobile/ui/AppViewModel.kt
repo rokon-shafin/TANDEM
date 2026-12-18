@@ -99,7 +99,8 @@ data class AppState(
     val insightRange: String = "last7", val insightFrom: String? = null, val insightTo: String? = null,
     val sessions: List<DeviceSession> = emptyList(), val users: List<AdminUserDto> = emptyList(),
     val moduleAccess: Map<String, ModuleAccessDto> = emptyMap(), val adminNotice: String? = null,
-    val permissionOwner: Long? = null, val permissionViewer: Long? = null, val permissions: List<PermissionDto> = emptyList()
+    val permissionOwner: Long? = null, val permissionViewer: Long? = null, val permissions: List<PermissionDto> = emptyList(),
+    val studyPlannerCards: List<StudyPlannerCardDto>? = null
 )
 
 internal fun canApplyRemoteSettings(

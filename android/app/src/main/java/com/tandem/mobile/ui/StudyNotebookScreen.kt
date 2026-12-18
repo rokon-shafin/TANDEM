@@ -177,3 +177,20 @@ internal fun StudyPageStateContent(
         }
     }
 }
+
+@Composable
+internal fun StudyPlannerCards(cards: List<StudyPlannerCardPresentation>) {
+    if (cards.isEmpty()) return
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Study pages", style = MaterialTheme.typography.titleMedium)
+        cards.forEach { item ->
+            Text(item.card.notebookTitle, style = MaterialTheme.typography.titleSmall)
+            Text("${item.card.summary.completed} / ${item.card.summary.total} topics completed")
+            Text("${item.remaining} topics remaining")
+            LinearProgressIndicator(progress = { item.progress }, modifier = Modifier.fillMaxWidth())
+            item.card.topics.forEach { topic ->
+                Text("${topic.title} · ${if (topic.completed) "Completed" else "Remaining"}")
+            }
+        }
+    }
+}

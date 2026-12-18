@@ -1,5 +1,10 @@
 package com.tandem.mobile.ui
 
+import com.google.gson.Gson
+import com.google.gson.JsonParser
+import com.tandem.mobile.data.StudyPlannerCardDto
+import com.tandem.mobile.data.StudyTransitionRequest
+import java.time.LocalDate
 import com.tandem.mobile.data.StudyCompletionDto
 import com.tandem.mobile.data.StudyPageDto
 import com.tandem.mobile.data.StudyPageRevisionDto
@@ -10,6 +15,22 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class StudyNotebookSupportTest {
+    @Test fun plannerPayloadAndTransitionUseExpectedFields() {
+        val json = """{"notebookTitle":"Biology","summary":{"pageId":"p","notebookId":"n","date":"2026-12-18","completed":1,"total":2},"topics":[{"id":"t","title":"Cells","completed":true}]}"""
+        val gson = Gson()
+        val card = gson.fromJson(json, StudyPlannerCardDto::class.java)
+        val date = LocalDate.of(2026, 12, 18)
+        val visible = studyPlannerCardsForDate(listOf(card), date)
+        assertEquals(1, visible.size)
+        assertEquals(1L, visible[0].remaining)
+        assertEquals(0.5f, visible[0].progress)
+        assertTrue(studyPlannerCardsForDate(listOf(card), date.plusDays(1)).isEmpty())
+        val request = JsonParser.parseString(gson.toJson(StudyTransitionRequest(3, "op", "COMPLETE"))).asJsonObject
+        assertEquals(3L, request.get("revision").asLong)
+        assertEquals("op", request.get("operationId").asString)
+        assertEquals("COMPLETE", request.get("action").asString)
+    }
+
     @Test fun loadStatesPreserveContentAndHandleMalformedDates() {
         val page = StudyPageDto("p", "n", "2026-12-18", "Asia/Dhaka", emptyList())
         val revision = StudyPageRevisionDto(page, 0)

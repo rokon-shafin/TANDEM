@@ -895,6 +895,11 @@ class MainActivity : ComponentActivity() {
         onNext = { val target = plannerMove(selected, navigationMode, 1).toString(); if (calendarMode) vm.calendarMonth(target) else vm.plannerWindow(target, "DAY") },
         onAdd = if (canCreate) onAdd else null
     )
+    if (!calendarMode) {
+        state.studyPlannerCards?.let { cards ->
+            StudyPlannerCards(studyPlannerCardsForDate(cards, selected))
+        }
+    }
     val accountabilityToday = visibleAccountability.filter { it.date == selected.toString() }
     if (accountabilityToday.isNotEmpty()) {
         Text("Work accountability", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
