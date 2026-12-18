@@ -14,6 +14,46 @@ import com.tandem.model.*;import com.tandem.repository.*;import org.springframew
  @Transactional public int markAllRead(UserAccount actor){return notifications.markAllUnreadAsRead(actor.getId(),Instant.now(clock));}
  @Scheduled(cron="0 * * * * *") @Transactional public void remindForTomorrow(){for(UserAccount user:users.findAll()){if(!user.isActive())continue;ZoneId zone=ZoneId.of(user.getTimezone());ZonedDateTime now=ZonedDateTime.now(clock.withZone(zone));if(now.getHour()!=8||now.getMinute()!=0)continue;LocalDate tomorrow=now.toLocalDate().plusDays(1);for(TaskRecord task:tasks.findAllByOwnerIdAndDeletedAtIsNullAndDeadline(user.getId(),tomorrow)){if(task.getStatus()==TaskRecord.Status.COMPLETED||task.getStatus()==TaskRecord.Status.CANCELLED)continue;String key="task-deadline:"+task.getId()+":"+tomorrow;if(!notifications.existsByUserIdAndDedupeKey(user.getId(),key))notifications.save(new Notification(user,"Task deadline tomorrow",task.getTitle()+" is due tomorrow.","/tasks/"+task.getId(),"TASK_DEADLINE",key));}for(Goal goal:goals.findAllByOwnerIdAndTargetDate(user.getId(),tomorrow)){if(goal.getStatus()==Goal.Status.COMPLETED)continue;String key="goal-deadline:"+goal.getId()+":"+tomorrow;if(!notifications.existsByUserIdAndDedupeKey(user.getId(),key))notifications.save(new Notification(user,"Goal target tomorrow",goal.getTitle()+" reaches its target tomorrow.","/goals","GOAL_DEADLINE",key));}}}
  @Scheduled(fixedRate=60000) @Transactional public void remindAboutIncompleteTasks(){long minute=Instant.now(clock).getEpochSecond()/60;for(UserAccount user:users.findAll()){if(!user.isActive())continue;ZoneId zone=ZoneId.of(user.getTimezone());LocalTime now=LocalTime.now(clock.withZone(zone));if(now.isBefore(LocalTime.of(8,0))||now.isAfter(LocalTime.of(22,0)))continue;int interval=user.getTaskReminderMinutes();if(interval==0||minute%interval!=0)continue;List<TaskRecord> pending=tasks.findAllByOwnerIdAndDeletedAtIsNullAndStatusInOrderByDeadlineAsc(user.getId(),List.of(TaskRecord.Status.PENDING,TaskRecord.Status.IN_PROGRESS));if(pending.isEmpty())continue;long bucket=minute/interval;String key="incomplete-reminder:"+interval+":"+bucket;if(notifications.existsByUserIdAndDedupeKey(user.getId(),key))continue;String first=pending.getFirst().getTitle();String body=pending.size()==1?"Still incomplete: “"+first+"”.":"You have "+pending.size()+" incomplete tasks. Next up: “"+first+"”.";notifications.save(new Notification(user,"A gentle task reminder",body,"/tasks","TASK_REMINDER",key));}}
- @Scheduled(fixedRate=60000) @Transactional public void remindForScheduledActivities(){for(UserAccount user:users.findAll()){if(!user.isActive())continue;ZoneId zone=ZoneId.of(user.getTimezone());ZonedDateTime localNow=ZonedDateTime.now(clock.withZone(zone)).withSecond(0).withNano(0);LocalDate day=localNow.toLocalDate();for(ScheduledActivity activity:scheduled.findPotentialOccurrences(user.getId(),false,day,ScheduledActivity.Recurrence.NONE)){if(!activity.occursOn(day)||activity.isAllDay()||activity.getReminderMinutes()<0)continue;var state=occurrences.findByActivityIdAndOccurrenceDate(activity.getId(),day);if(state.map(ScheduledActivityOccurrence::getStatus).orElse(ScheduledActivity.Status.PENDING)!=ScheduledActivity.Status.PENDING)continue;LocalTime reminderAt=activity.getStartTime().minusMinutes(activity.getReminderMinutes());if(!reminderAt.equals(localNow.toLocalTime()))continue;String key="schedule-reminder:"+activity.getId()+":"+day+":"+activity.getReminderMinutes();if(notifications.existsByUserIdAndDedupeKey(user.getId(),key))continue;String when=activity.getReminderMinutes()==0?"starts now":"starts in "+activity.getReminderMinutes()+" minutes";notifications.save(new Notification(user,"Upcoming: "+activity.getTitle(),activity.getTitle()+" "+when+".","/planner?date="+day,"SCHEDULE_REMINDER",key));}}}
- @Scheduled(fixedRate=60000) @Transactional public void remindForHabits(){for(UserAccount user:users.findAll()){if(!user.isActive())continue;ZoneId zone=ZoneId.of(user.getTimezone());ZonedDateTime now=ZonedDateTime.now(clock.withZone(zone)).withSecond(0).withNano(0);LocalDate day=now.toLocalDate();for(Habit habit:habits.findAllByOwnerIdAndPausedFalseAndArchivedFalse(user.getId())){if(habit.getReminderTime()==null||!habit.getReminderTime().equals(now.toLocalTime())||!habit.scheduledOn(day))continue;if(habitEntries.findByHabitIdAndEntryDate(habit.getId(),day).map(HabitEntry::isCompleted).orElse(false))continue;String key="habit-reminder:"+habit.getId()+":"+day;if(!notifications.existsByUserIdAndDedupeKey(user.getId(),key))notifications.save(new Notification(user,"Habit check-in", "A gentle reminder for “"+habit.getName()+"”.", "/habits", "HABIT_REMINDER",key));}}}
+ @Scheduled(fixedRate=60000) @Transactional
+ public void remindForScheduledActivities() {
+  Instant minute = Instant.now(clock).truncatedTo(java.time.temporal.ChronoUnit.MINUTES);
+  for (UserAccount user : users.findAll()) {
+   if (!user.isActive()) continue;
+   ZoneId zone = ZoneId.of(user.getTimezone());
+   LocalDate today = minute.atZone(zone).toLocalDate();
+   // A reminder for tomorrow's first activity can fall before midnight today.
+   for (LocalDate day : List.of(today, today.plusDays(1))) {
+    for (ScheduledActivity activity : scheduled.findPotentialOccurrences(user.getId(), false, day, ScheduledActivity.Recurrence.NONE)) {
+     if (!activity.occursOn(day) || activity.isAllDay() || activity.getReminderMinutes() < 0) continue;
+     var state = occurrences.findByActivityIdAndOccurrenceDate(activity.getId(), day);
+     if (state.map(ScheduledActivityOccurrence::getStatus).orElse(ScheduledActivity.Status.PENDING) != ScheduledActivity.Status.PENDING) continue;
+     Instant reminder = day.atTime(activity.getStartTime()).atZone(zone).minusMinutes(activity.getReminderMinutes()).toInstant().truncatedTo(java.time.temporal.ChronoUnit.MINUTES);
+     if (!reminder.equals(minute)) continue;
+     String key = "schedule-reminder:" + activity.getId() + ":" + day + ":" + activity.getReminderMinutes();
+     if (notifications.existsByUserIdAndDedupeKey(user.getId(), key)) continue;
+     String when = activity.getReminderMinutes() == 0 ? "starts now" : "starts in " + activity.getReminderMinutes() + " minutes";
+     notifications.save(new Notification(user, "Upcoming: " + activity.getTitle(), activity.getTitle() + " " + when + ".", "/planner?date=" + day, "SCHEDULE_REMINDER", key));
+    }
+   }
+  }
+ }
+ @Scheduled(fixedRate=60000) @Transactional
+ public void remindForHabits() {
+  for (UserAccount user : users.findAll()) {
+   if (!user.isActive()) continue;
+   ZoneId zone = ZoneId.of(user.getTimezone());
+   ZonedDateTime now = ZonedDateTime.now(clock.withZone(zone)).withSecond(0).withNano(0);
+   LocalDate day = now.toLocalDate();
+   for (Habit habit : habits.findAllByOwnerIdAndPausedFalseAndArchivedFalse(user.getId())) {
+    if (habit.getReminderTime() == null || !habit.getReminderTime().equals(now.toLocalTime()) || !habit.scheduledOn(day)) continue;
+    if (habit.getFrequency() == Habit.Frequency.WEEKLY) {
+     LocalDate monday = day.with(java.time.DayOfWeek.MONDAY);
+     long completed = habitEntries.findAllByHabitIdAndEntryDateBetweenAndCompletedTrueOrderByEntryDate(habit.getId(), monday, day).size();
+     if (completed >= habit.getWeeklyTarget()) continue;
+    } else if (habitEntries.findByHabitIdAndEntryDate(habit.getId(), day).map(HabitEntry::isCompleted).orElse(false)) continue;
+    String key = "habit-reminder:" + habit.getId() + ":" + day;
+    if (!notifications.existsByUserIdAndDedupeKey(user.getId(), key)) notifications.save(new Notification(user, "Habit check-in", "A gentle reminder for “" + habit.getName() + "”.", "/habits", "HABIT_REMINDER", key));
+   }
+  }
+ }
 }

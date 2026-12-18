@@ -98,3 +98,8 @@
 
 - Redirect invalid goal submissions with the form and binding errors in flash attributes. Preserve those attributes when rendering the goal page.
 - Show target date and global validation errors in the form. `GoalFormRedirectTest` passes 1/1 after correcting a test fixture constructor.
+
+## 2026-12-18 — Reminder calendar boundaries
+
+- Include next-day activity occurrences when computing reminders before midnight. Skip weekly habit reminders after the weekly target is met.
+- `ReminderCalendarTest` passes 2/2. Durable catch-up and multi-instance coordination remain open.

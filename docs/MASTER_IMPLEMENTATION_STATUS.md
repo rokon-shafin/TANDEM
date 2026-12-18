@@ -50,3 +50,5 @@ Goal progress now preserves the paused status when progress changes and validate
 Report summaries now distinguish cancelled tasks and the total included in an unfiltered CSV. The report page displays the account timezone used for date filters. The focused report summary test passes.
 
 Goal creation now redirects invalid submissions to the form with entered values and validation errors preserved in flash attributes. The focused redirect test passes. Browser rendering of validation errors remains unverified.
+
+Scheduled activity reminders now account for occurrences across midnight. Weekly habit reminders stop once the weekly target is met. ReminderCalendarTest passes 2/2. Durable catch-up, watermarks and multi-instance locking remain open.

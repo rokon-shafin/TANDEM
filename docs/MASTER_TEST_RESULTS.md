@@ -38,3 +38,5 @@ Updated 2026-12-18. Historical data is separated from current runs.
 | 2026-12-18 | `./gradlew testDebugUnitTest` | BLOCKED | SDK location missing (`ANDROID_HOME`/`android/local.properties`); no Android source compilation/tests ran. |
 
 Prior historical Maven/Gradle counts are listed in `TEST_BASELINE_REPORT.md`; they are not current verification. No DB integration suite, Flyway, production endpoint, browser automation or physical-device test was executed.
+
+| 2026-12-18 | `mvn -Dtest=ReminderCalendarTest test` | PASS | 2 tests, 0 failures/errors. Covers midnight crossing and weekly target completion. |
