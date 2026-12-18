@@ -12,6 +12,16 @@ internal data class StudyTopicPresentation(
     val completed: Boolean
 )
 
+internal data class StudyTopicMoveTargets(val up: Int?, val down: Int?)
+
+/** Positions refer to the full topic list, including archived topics. */
+internal fun studyTopicMoveTargets(topics: List<StudyTopicPresentation>): Map<String, StudyTopicMoveTargets> {
+    val visible = topics.indices.filter { !topics[it].topic.archived }
+    return visible.mapIndexed { index, position ->
+        topics[position].topic.id to StudyTopicMoveTargets(visible.getOrNull(index - 1), visible.getOrNull(index + 1))
+    }.toMap()
+}
+
 internal data class StudyPagePresentation(
     val pageId: String,
     val date: LocalDate,

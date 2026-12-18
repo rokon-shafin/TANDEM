@@ -62,6 +62,7 @@ internal fun StudyPageList(
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
         OutlinedButton(onClick = onBack) { Text("Back") }
         Text(title, style = MaterialTheme.typography.headlineMedium)
+        if (pages.isEmpty()) Text("No dated pages yet.")
         pages.forEach { page ->
             OutlinedButton(onClick = { onOpen(page.pageId) }) {
                 Text("${page.date} · ${page.completed} / ${page.total}")
@@ -91,6 +92,7 @@ internal fun StudyNotebookScreen(
     var editTitle by remember(page.pageId) { mutableStateOf("") }
     var editNotes by remember(page.pageId) { mutableStateOf("") }
     val canChange = !page.archived && page.sync != StudySyncState.CONFLICT
+    val moveTargets = remember(page.topics) { studyTopicMoveTargets(page.topics) }
     Column(
         Modifier.verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -108,8 +110,10 @@ internal fun StudyNotebookScreen(
             StudySyncState.CONFLICT -> Text("This page has changed. Resolve the conflict before editing.")
             StudySyncState.SYNCED -> Unit
         }
-        page.topics.forEachIndexed { index, item ->
+        if (page.total == 0) Text("No active topics yet.")
+        page.topics.forEach { item ->
             if (!item.topic.archived) {
+                val targets = moveTargets.getValue(item.topic.id)
                 Text(item.topic.title, style = MaterialTheme.typography.titleMedium)
                 item.topic.notes?.takeIf { it.isNotBlank() }?.let { Text(it) }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -134,10 +138,10 @@ internal fun StudyNotebookScreen(
                     }) { Text("Save") }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(enabled = canChange && index > 0,
-                        onClick = { onMove(item.topic.id, index - 1, page.revision) }) { Text("Move up") }
-                    OutlinedButton(enabled = canChange && index < page.topics.lastIndex,
-                        onClick = { onMove(item.topic.id, index + 1, page.revision) }) { Text("Move down") }
+                    OutlinedButton(enabled = canChange && targets.up != null,
+                        onClick = { targets.up?.let { onMove(item.topic.id, it, page.revision) } }) { Text("Move up") }
+                    OutlinedButton(enabled = canChange && targets.down != null,
+                        onClick = { targets.down?.let { onMove(item.topic.id, it, page.revision) } }) { Text("Move down") }
                 }
                 OutlinedButton(enabled = canChange, onClick = { onArchive(item.topic.id, page.revision) }) {
                     Text("Archive topic")
@@ -145,14 +149,16 @@ internal fun StudyNotebookScreen(
                 item.topic.history.forEach { Text("${it.action} · ${it.at}") }
             }
         }
-        OutlinedTextField(value = title, onValueChange = { title = it.take(160) },
-            label = { Text("Topic title") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-        OutlinedTextField(value = notes, onValueChange = { notes = it.take(2000) }, label = { Text("Notes") })
-        Button(enabled = canChange && title.isNotBlank(), onClick = {
-            onAdd(title.trim(), notes.takeIf { it.isNotBlank() })
-            title = ""
-            notes = ""
-        }) { Text("Add topic") }
+        if (canChange) {
+            OutlinedTextField(value = title, onValueChange = { title = it.take(160) },
+                label = { Text("Topic title") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+            OutlinedTextField(value = notes, onValueChange = { notes = it.take(2000) }, label = { Text("Notes") })
+            Button(enabled = canChange && title.isNotBlank(), onClick = {
+                onAdd(title.trim(), notes.takeIf { it.isNotBlank() })
+                title = ""
+                notes = ""
+            }) { Text("Add topic") }
+        }
     }
 }
 

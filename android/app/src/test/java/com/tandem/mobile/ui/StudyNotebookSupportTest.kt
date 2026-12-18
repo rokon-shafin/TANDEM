@@ -15,6 +15,18 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class StudyNotebookSupportTest {
+    @Test fun moveTargetsSkipArchivedTopicsButKeepFullListPositions() {
+        val topics = listOf(
+            StudyTopicDto("a", "First", null, false, emptyList()),
+            StudyTopicDto("old", "Archived", null, true, emptyList()),
+            StudyTopicDto("b", "Second", null, false, emptyList())
+        ).map { StudyTopicPresentation(it, false) }
+        val targets = studyTopicMoveTargets(topics)
+        assertEquals(StudyTopicMoveTargets(null, 2), targets["a"])
+        assertEquals(StudyTopicMoveTargets(0, null), targets["b"])
+        assertFalse(targets.containsKey("old"))
+    }
+
     @Test fun plannerPayloadAndTransitionUseExpectedFields() {
         val json = """{"notebookTitle":"Biology","summary":{"pageId":"p","notebookId":"n","date":"2026-12-18","completed":1,"total":2},"topics":[{"id":"t","title":"Cells","completed":true}]}"""
         val gson = Gson()
