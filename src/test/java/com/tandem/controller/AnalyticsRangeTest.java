@@ -49,6 +49,24 @@ class AnalyticsRangeTest {
     }
 
     @Test
+    void malformedCustomDatesShowFallbackAndPreserveValidInput() {
+        ExtendedModelMap model = new ExtendedModelMap();
+        assertEquals("analytics", controller().analyticsRequest(viewer, "custom", "2025-02-30", "2025-04-20", model));
+        assertEquals(7L, model.get("windowDays"));
+        assertEquals("", model.get("inputFrom"));
+        assertEquals(LocalDate.of(2025, 4, 20), model.get("inputTo"));
+        assertTrue(model.get("rangeError").toString().contains("valid dates"));
+    }
+
+    @Test
+    void presetRangeIgnoresUnusedMalformedDates() {
+        ExtendedModelMap model = new ExtendedModelMap();
+        controller().analyticsRequest(viewer, "today", "invalid", "invalid", model);
+        assertEquals(1L, model.get("windowDays"));
+        assertNull(model.get("rangeError"));
+    }
+
+    @Test
     void thirtyOneDayRangeUsesDailyBuckets() {
         ExtendedModelMap model = new ExtendedModelMap();
         LocalDate from = LocalDate.of(2025, 4, 1);

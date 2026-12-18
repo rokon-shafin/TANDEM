@@ -113,3 +113,5 @@ The disposable PostgreSQL probe verifies completion and reopening timestamps, re
 V22 stores one cursor per reminder job. Each daily-sized batch commits its notifications and cursor together under a row lock. Scheduler ticks process at most seven batches per job and retry failed work on the next tick. First startup looks back six minutes. Deadline, activity and habit reminders recover by due time; recurring incomplete-task reminders coalesce to the current interval. Recovery uses current records, so changes made during an outage cannot be reconstructed from historical snapshots.
 
 Disposable PostgreSQL clean and synthetic upgrades, Hibernate validation, rollback and concurrent recovery probes passed. Deployed migration history remains unverified.
+
+Analytics custom date parsing now handles malformed dates with the existing seven-day fallback and preserves valid input. Four focused tests pass. Browser rendering remains unverified.

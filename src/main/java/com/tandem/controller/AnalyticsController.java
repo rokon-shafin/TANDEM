@@ -6,7 +6,34 @@ import com.tandem.model.*;import com.tandem.repository.*;import com.tandem.servi
     private final TaskRepository tasks;private final GoalRepository goals;private final UserAccountRepository users;private final FocusSessionRepository focus;private final DistractionEntryRepository distractions;private final HabitService habits;private final LearningPathService learning;
     public AnalyticsController(TaskRepository tasks,GoalRepository goals,UserAccountRepository users,FocusSessionRepository focus,DistractionEntryRepository distractions,HabitService habits,LearningPathService learning){this.tasks=tasks;this.goals=goals;this.users=users;this.focus=focus;this.distractions=distractions;this.habits=habits;this.learning=learning;}
     public record BucketMetric(LocalDate start,LocalDate end,int completed,int created){}
-    @GetMapping("/analytics") String analytics(Authentication authentication,@RequestParam(defaultValue="last7") String range,@RequestParam(required=false) @DateTimeFormat(iso=DateTimeFormat.ISO.DATE) LocalDate from,@RequestParam(required=false) @DateTimeFormat(iso=DateTimeFormat.ISO.DATE) LocalDate to,Model model){
+    @GetMapping("/analytics")
+    String analyticsRequest(Authentication authentication, @RequestParam(defaultValue="last7") String range,
+            @RequestParam(required=false) String from, @RequestParam(required=false) String to, Model model) {
+        LocalDate parsedFrom = null;
+        LocalDate parsedTo = null;
+        boolean malformed = false;
+        if ("custom".equals(range)) {
+            try {
+                if (from != null && !from.isBlank()) parsedFrom = LocalDate.parse(from);
+            } catch (java.time.format.DateTimeParseException invalid) {
+                malformed = true;
+            }
+            try {
+                if (to != null && !to.isBlank()) parsedTo = LocalDate.parse(to);
+            } catch (java.time.format.DateTimeParseException invalid) {
+                malformed = true;
+            }
+        }
+        String view = analytics(authentication, range, parsedFrom, parsedTo, model);
+        if (malformed) {
+            model.addAttribute("rangeError", "Enter valid dates for the custom range. Showing the last 7 days.");
+            model.addAttribute("inputFrom", parsedFrom == null ? "" : parsedFrom);
+            model.addAttribute("inputTo", parsedTo == null ? "" : parsedTo);
+        }
+        return view;
+    }
+
+    String analytics(Authentication authentication,@RequestParam(defaultValue="last7") String range,@RequestParam(required=false) @DateTimeFormat(iso=DateTimeFormat.ISO.DATE) LocalDate from,@RequestParam(required=false) @DateTimeFormat(iso=DateTimeFormat.ISO.DATE) LocalDate to,Model model){
         UserAccount viewer=users.findByEmailIgnoreCase(authentication.getName()).orElseThrow();boolean admin=viewer.getRole()==UserAccount.Role.MASTER_ADMIN;ZoneId zone=ZoneId.of(viewer.getTimezone());LocalDate today=LocalDate.now(zone);LocalDate start,end;String rangeError=null;
         switch(range){case "today"->{start=today;end=today;}case "yesterday"->{start=today.minusDays(1);end=start;}case "last30"->{start=today.minusDays(29);end=today;}case "month"->{start=today.withDayOfMonth(1);end=today;}case "year"->{start=today.withDayOfYear(1);end=today;}case "custom"->{if(from==null||to==null||to.isBefore(from)||to.isAfter(today)||from.isBefore(to.minusDays(365))){rangeError="Choose a valid custom range of up to 366 days through today. Showing the last 7 days.";start=today.minusDays(6);end=today;}else{start=from;end=to;}}default->{range="last7";start=today.minusDays(6);end=today;}}
         List<BucketMetric> trend=new ArrayList<>();int bucketDays=end.toEpochDay()-start.toEpochDay()>30?7:1;for(LocalDate day=start;!day.isAfter(end);day=day.plusDays(bucketDays)){LocalDate bucketEnd=day.plusDays(bucketDays-1);if(bucketEnd.isAfter(end))bucketEnd=end;Instant bucketStartTime=day.atStartOfDay(zone).toInstant(),bucketEndTime=bucketEnd.plusDays(1).atStartOfDay(zone).toInstant();trend.add(new BucketMetric(day,bucketEnd,Math.toIntExact(tasks.countVisibleCompletedBetween(viewer.getId(),admin,bucketStartTime,bucketEndTime)),Math.toIntExact(tasks.countVisibleCreatedBetween(viewer.getId(),admin,bucketStartTime,bucketEndTime))));}

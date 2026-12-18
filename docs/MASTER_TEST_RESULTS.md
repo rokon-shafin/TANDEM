@@ -98,3 +98,7 @@ Final selected business suite passed 50 tests across 19 classes, with no failure
 - `mvn -q -Dtest=ReminderRecoveryServiceTest,ReminderWindowTest,ReminderCalendarTest,NotificationPaginationTest test` passed 17 tests. An initial run failed because fixed-clock fixtures used real creation timestamps; fixtures now specify their creation times.
 - `PG_BIN="$PWD/target/recovery-db/install/bin" bash tools/recovery/run-migration-probe.sh` passed clean installation, synthetic V12 and V20 upgrades, matching 362-column inventories, Hibernate validation, study persistence, concurrent reminder insertion and reminder cursor rollback/concurrency. Disposable cluster stopped after the probe.
 - No full-suite result is claimed.
+
+## Analytics date input
+
+`mvn -q -Dtest=AnalyticsRangeTest test` passed 4 tests, including malformed dates and preset ranges.

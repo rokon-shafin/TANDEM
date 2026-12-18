@@ -160,3 +160,7 @@
 ## Durable reminder recovery
 
 Added V22 reminder watermarks, transactional bounded catch-up and a scheduler that isolates failed jobs. Added focused and disposable PostgreSQL rollback/concurrency coverage.
+
+## Analytics date input
+
+Malformed custom dates now show a fallback message and retain valid input instead of failing request binding. Preset ranges ignore unused date fields.
