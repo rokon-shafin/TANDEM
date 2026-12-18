@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Study Notebook · TANDEM</title>
+  <link rel="stylesheet" href="/css/app.css">
+</head>
+<body>
+<main>
+  <section class="panel" th:fragment="notebookPanel">
+    <h1>Study notebooks</h1>
+    <p>Organize study topics into dated pages.</p>
+    <form th:if="${actions['createNotebook'] != null}" th:action="${actions['createNotebook']}" method="post" class="study-form">
+      <label>Notebook title <input name="title" maxlength="160" required></label>
+      <button class="primary">Create notebook</button>
+    </form>
+    <ul class="study-list">
+      <li th:each="entry : ${notebooks}">
+        <a th:if="${notebookLinks[entry.notebook.id] != null}" th:href="${notebookLinks[entry.notebook.id]}"
+           th:text="${entry.notebook.title}">Notebook</a>
+        <span th:if="${notebookLinks[entry.notebook.id] == null}" th:text="${entry.notebook.title}">Notebook</span>
+        <span th:if="${entry.archivedAt != null}" class="badge">Archived</span>
+      </li>
+    </ul>
+    <p th:if="${#lists.isEmpty(notebooks)}">No notebooks yet.</p>
+  </section>
+  <section class="panel" th:if="${selectedNotebook != null}" th:fragment="pagesPanel">
+    <h2 th:text="${selectedNotebook.notebook.title}">Notebook</h2>
+    <form th:if="${actions['renameNotebook'] != null}" th:action="${actions['renameNotebook']}" method="post" class="study-form">
+      <label>Notebook title <input name="title" maxlength="160" required th:value="${selectedNotebook.notebook.title}"></label>
+      <button class="secondary">Rename</button>
+    </form>
+    <form th:if="${actions['createPage'] != null}" th:action="${actions['createPage']}" method="post" class="study-form">
+      <label>Study date <input type="date" name="date" required></label>
+      <button class="primary">Add dated page</button>
+    </form>
+    <form th:if="${actions['archiveNotebook'] != null}" th:action="${actions['archiveNotebook']}" method="post">
+      <button class="secondary">Archive notebook</button>
+    </form>
+    <ul class="study-list">
+      <li th:each="page : ${pages}">
+        <a th:if="${pageLinks[page.revision.page.id] != null}" th:href="${pageLinks[page.revision.page.id]}"
+           th:text="${page.revision.page.date}">Date</a>
+        <span th:if="${pageLinks[page.revision.page.id] == null}" th:text="${page.revision.page.date}">Date</span>
+        <span th:text="|${page.revision.page.completedCount()} / ${page.revision.page.activeCount()} topics|">0 / 0 topics</span>
+        <span th:if="${page.archivedAt != null}" class="badge">Archived</span>
+      </li>
+    </ul>
+  </section>
+  <section class="panel" th:if="${selectedPage != null}" th:fragment="pagePanel">
+    <h2 th:text="|Study page · ${selectedPage.revision.page.date}|">Study page</h2>
+    <p th:text="|${selectedPage.revision.page.completedCount()} / ${selectedPage.revision.page.activeCount()} topics completed|">Progress</p>
+    <form th:if="${actions['addTopic'] != null}" th:action="${actions['addTopic']}" method="post" class="study-form">
+      <input type="hidden" name="revision" th:value="${selectedPage.revision.version}">
+      <label>Topic <input name="title" maxlength="160" required></label>
+      <label>Notes <textarea name="notes" maxlength="2000"></textarea></label>
+      <button class="primary">Add topic</button>
+    </form>
+    <form th:if="${actions['archivePage'] != null}" th:action="${actions['archivePage']}" method="post">
+      <input type="hidden" name="revision" th:value="${selectedPage.revision.version}">
+      <button class="secondary">Archive page</button>
+    </form>
+    <article class="study-topic" th:each="topic : ${selectedPage.revision.page.topics}">
+      <h3 th:text="${topic.title}">Topic</h3>
+      <span th:if="${topic.archived}" class="badge">Archived</span>
+      <span th:if="${topic.completed()}" class="badge">Completed</span>
+      <p th:if="${topic.notes != null}" th:text="${topic.notes}"></p>
+      <form th:if="${topicActions[topic.id] != null and topicActions[topic.id]['transition'] != null}"
+            th:action="${topicActions[topic.id]['transition']}" method="post">
+        <input type="hidden" name="revision" th:value="${selectedPage.revision.version}">
+        <input type="hidden" name="operationId" th:value="${operationIds[topic.id]}">
+        <input type="hidden" name="action" th:value="${topic.completed() ? 'REOPEN' : 'COMPLETE'}">
+        <button class="secondary" th:text="${topic.completed() ? 'Reopen' : 'Complete'}">Complete</button>
+      </form>
+      <form th:if="${topicActions[topic.id] != null and topicActions[topic.id]['edit'] != null}"
+            th:action="${topicActions[topic.id]['edit']}" method="post" class="study-form">
+        <input type="hidden" name="revision" th:value="${selectedPage.revision.version}">
+        <label>Topic <input name="title" maxlength="160" required th:value="${topic.title}"></label>
+        <label>Notes <textarea name="notes" maxlength="2000" th:text="${topic.notes}"></textarea></label>
+        <button class="secondary">Save topic</button>
+      </form>
+      <form th:if="${topicActions[topic.id] != null and topicActions[topic.id]['move'] != null}"
+            th:action="${topicActions[topic.id]['move']}" method="post" class="study-form">
+        <input type="hidden" name="revision" th:value="${selectedPage.revision.version}">
+        <label>Position <input type="number" name="position" min="0"
+          th:max="${selectedPage.revision.page.topics.size() - 1}" required></label>
+        <button class="secondary">Move topic</button>
+      </form>
+      <form th:if="${topicActions[topic.id] != null and topicActions[topic.id]['archive'] != null}"
+            th:action="${topicActions[topic.id]['archive']}" method="post">
+        <input type="hidden" name="revision" th:value="${selectedPage.revision.version}">
+        <button class="secondary">Archive topic</button>
+      </form>
+      <details>
+        <summary>Completion history</summary>
+        <ol><li th:each="event : ${topic.history}" th:text="|${event.action} · ${event.at}|">Event</li></ol>
+      </details>
+    </article>
+  </section>
+</main>
+</body>
+</html>

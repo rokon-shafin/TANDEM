@@ -1,0 +1,9 @@
+<section class="panel study-planner" xmlns:th="http://www.thymeleaf.org" th:fragment="studyCards">
+  <h2>Study pages</h2>
+  <p th:if="${#lists.isEmpty(studySummaries)}">No study pages for this date.</p>
+  <article class="study-topic" th:each="summary : ${studySummaries}">
+    <a th:if="${studyPageLinks[summary.pageId] != null}" th:href="${studyPageLinks[summary.pageId]}">Open study page</a>
+    <p th:text="|${summary.completed} / ${summary.total} topics completed|">Progress</p>
+    <progress max="100" th:value="${summary.percent()}">0%</progress>
+  </article>
+</section>
