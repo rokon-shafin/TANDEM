@@ -1,0 +1,39 @@
+package com.tandem.mobile.ui
+
+import com.tandem.mobile.data.StudyPageRevisionDto
+import com.tandem.mobile.data.StudyTopicDto
+import java.time.LocalDate
+import java.time.ZoneId
+
+internal enum class StudySyncState { SYNCED, PENDING, CONFLICT }
+
+internal data class StudyTopicPresentation(
+    val topic: StudyTopicDto,
+    val completed: Boolean
+)
+
+internal data class StudyPagePresentation(
+    val pageId: String,
+    val date: LocalDate,
+    val zone: ZoneId,
+    val revision: Long,
+    val topics: List<StudyTopicPresentation>,
+    val sync: StudySyncState
+) {
+    val total: Int get() = topics.count { !it.topic.archived }
+    val completed: Int get() = topics.count { !it.topic.archived && it.completed }
+    val progress: Float get() = if (total == 0) 0f else completed.toFloat() / total
+}
+
+internal fun studyPagePresentation(
+    revision: StudyPageRevisionDto,
+    sync: StudySyncState
+): StudyPagePresentation {
+    require(revision.version >= 0) { "Invalid study page revision." }
+    val page = revision.page
+    return StudyPagePresentation(
+        page.id, LocalDate.parse(page.date), ZoneId.of(page.zone), revision.version,
+        page.topics.map { StudyTopicPresentation(it, it.history.lastOrNull()?.action == "COMPLETE") },
+        sync
+    )
+}

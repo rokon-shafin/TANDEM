@@ -1,0 +1,152 @@
+package com.tandem.mobile.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import com.tandem.mobile.data.StudyNotebookDto
+import java.time.LocalDate
+
+/** Presentation only. The host supplies data and handles mutations and navigation. */
+@Composable
+internal fun StudyNotebookList(
+    notebooks: List<StudyNotebookDto>,
+    onOpen: (String) -> Unit,
+    onCreate: (String) -> Unit
+) {
+    var title by remember { mutableStateOf("") }
+    Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("Study notebooks", style = MaterialTheme.typography.headlineMedium)
+        if (notebooks.isEmpty()) Text("No notebooks yet.")
+        notebooks.forEach { notebook ->
+            OutlinedButton(onClick = { onOpen(notebook.id) }) { Text(notebook.title) }
+        }
+        OutlinedTextField(value = title, onValueChange = { title = it.take(160) },
+            label = { Text("Notebook title") }, singleLine = true)
+        Button(enabled = title.isNotBlank(), onClick = { onCreate(title.trim()); title = "" }) {
+            Text("Create notebook")
+        }
+    }
+}
+
+@Composable
+internal fun StudyPageList(
+    title: String,
+    pages: List<StudyPagePresentation>,
+    onOpen: (String) -> Unit,
+    onCreate: (LocalDate) -> Unit,
+    onBack: () -> Unit
+) {
+    var date by remember { mutableStateOf("") }
+    val parsed = runCatching { LocalDate.parse(date) }.getOrNull()
+    Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        OutlinedButton(onClick = onBack) { Text("Back") }
+        Text(title, style = MaterialTheme.typography.headlineMedium)
+        pages.forEach { page ->
+            OutlinedButton(onClick = { onOpen(page.pageId) }) {
+                Text("${page.date} · ${page.completed} / ${page.total}")
+            }
+        }
+        OutlinedTextField(value = date, onValueChange = { date = it.take(10) },
+            label = { Text("Date (YYYY-MM-DD)") }, singleLine = true)
+        Button(enabled = parsed != null, onClick = { parsed?.let(onCreate); date = "" }) {
+            Text("Add dated page")
+        }
+    }
+}
+
+@Composable
+internal fun StudyNotebookScreen(
+    page: StudyPagePresentation,
+    onAdd: (String, String?) -> Unit,
+    onEdit: (String, String, String?, Long) -> Unit,
+    onTransition: (String, Boolean, Long) -> Unit,
+    onArchive: (String, Long) -> Unit,
+    onMove: (String, Int, Long) -> Unit,
+    onBack: () -> Unit
+) {
+    var title by remember(page.pageId) { mutableStateOf("") }
+    var notes by remember(page.pageId) { mutableStateOf("") }
+    var editing by remember(page.pageId) { mutableStateOf<String?>(null) }
+    var editTitle by remember(page.pageId) { mutableStateOf("") }
+    var editNotes by remember(page.pageId) { mutableStateOf("") }
+    val canChange = page.sync != StudySyncState.CONFLICT
+    Column(
+        Modifier.verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        OutlinedButton(onClick = onBack) { Text("Back") }
+        Text("Study page", style = MaterialTheme.typography.headlineMedium)
+        Text("${page.date} · ${page.zone.id}")
+        Text("${page.completed} / ${page.total} topics completed")
+        LinearProgressIndicator(progress = { page.progress }, modifier = Modifier.fillMaxWidth())
+        when (page.sync) {
+            StudySyncState.PENDING -> Text("Changes are waiting to sync.")
+            StudySyncState.CONFLICT -> Text("This page has changed. Resolve the conflict before editing.")
+            StudySyncState.SYNCED -> Unit
+        }
+        page.topics.forEachIndexed { index, item ->
+            if (!item.topic.archived) {
+                Text(item.topic.title, style = MaterialTheme.typography.titleMedium)
+                item.topic.notes?.takeIf { it.isNotBlank() }?.let { Text(it) }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(enabled = canChange,
+                        onClick = { onTransition(item.topic.id, !item.completed, page.revision) }) {
+                        Text(if (item.completed) "Reopen" else "Complete")
+                    }
+                    OutlinedButton(enabled = canChange, onClick = {
+                        editing = item.topic.id
+                        editTitle = item.topic.title
+                        editNotes = item.topic.notes.orEmpty()
+                    }) { Text("Edit") }
+                }
+                if (editing == item.topic.id) {
+                    OutlinedTextField(value = editTitle, onValueChange = { editTitle = it.take(160) },
+                        label = { Text("Topic title") })
+                    OutlinedTextField(value = editNotes, onValueChange = { editNotes = it.take(2000) },
+                        label = { Text("Notes") })
+                    Button(enabled = canChange && editTitle.isNotBlank(), onClick = {
+                        onEdit(item.topic.id, editTitle.trim(), editNotes.takeIf { it.isNotBlank() }, page.revision)
+                        editing = null
+                    }) { Text("Save") }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(enabled = canChange && index > 0,
+                        onClick = { onMove(item.topic.id, index - 1, page.revision) }) { Text("Move up") }
+                    OutlinedButton(enabled = canChange && index < page.topics.lastIndex,
+                        onClick = { onMove(item.topic.id, index + 1, page.revision) }) { Text("Move down") }
+                }
+                OutlinedButton(enabled = canChange, onClick = { onArchive(item.topic.id, page.revision) }) {
+                    Text("Archive topic")
+                }
+                item.topic.history.forEach { Text("${it.action} · ${it.at}") }
+            }
+        }
+        OutlinedTextField(value = title, onValueChange = { title = it.take(160) },
+            label = { Text("Topic title") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+        OutlinedTextField(value = notes, onValueChange = { notes = it.take(2000) }, label = { Text("Notes") })
+        Button(enabled = canChange && title.isNotBlank(), onClick = {
+            onAdd(title.trim(), notes.takeIf { it.isNotBlank() })
+            title = ""
+            notes = ""
+        }) { Text("Add topic") }
+    }
+}
