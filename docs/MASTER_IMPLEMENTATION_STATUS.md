@@ -119,3 +119,5 @@ Analytics custom date parsing now handles malformed dates with the existing seve
 Goal page presentation now batches milestone and history retrieval. PostgreSQL verified per-goal history limits and grouping. Representative latency measurements remain outstanding.
 
 Android Planner timeline layout and date projection now avoid repeatedly scanning all blocks. Four standalone Kotlin tests pass. Android SDK and device verification remain unavailable.
+
+The focus session lock queries executed successfully on disposable PostgreSQL with a null task link. Concurrent session accounting remains unverified.

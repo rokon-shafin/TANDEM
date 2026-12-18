@@ -112,3 +112,7 @@ Final selected business suite passed 50 tests across 19 classes, with no failure
 `bash tools/recovery/run-planner-kotlin-probe.sh` passed 4 standalone Kotlin tests covering overlap chains, minimum visual height, late-night blocks and indexed date projection. This does not verify Compose or Android compilation.
 
 Long-outage reminder range tests cover overdue deadlines, records created after the due time, cross-midnight activities and recurring-task coalescing. `mvn -q -Dtest=ReminderRangeRecoveryTest test` passed 3 tests.
+
+## Focus lock query verification
+
+The disposable PostgreSQL migration probe passed `FOCUS_LOCK_QUERIES_PASS` for both focus lock queries with a session whose task is null. This verifies query execution, not concurrent session accounting.

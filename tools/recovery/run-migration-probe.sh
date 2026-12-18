@@ -13,12 +13,14 @@ trap '"$PG_BIN/pg_ctl" -D "$ROOT/data" -m fast -w stop' EXIT
 java -cp "$(cat "$ROOT/classpath")" tools/recovery/MigrationProbe.java "$PORT" > "$ROOT/probe.log" 2>&1
 java -cp "target/classes:$(cat "$ROOT/classpath")" tools/recovery/HibernateSchemaProbe.java "$PORT" > "$ROOT/hibernate.log" 2>&1
 java -cp "target/classes:$(cat "$ROOT/classpath")" tools/recovery/StudyPersistenceProbe.java "$PORT" > "$ROOT/study.log" 2>&1 || { tail -50 "$ROOT/study.log"; exit 1; }
-javac -cp "target/classes:$(cat "$ROOT/classpath")" -d "$ROOT" tools/recovery/ReminderDeliveryProbe.java tools/recovery/ReminderRecoveryProbe.java tools/recovery/GoalPresentationProbe.java
+javac -cp "target/classes:$(cat "$ROOT/classpath")" -d "$ROOT" tools/recovery/ReminderDeliveryProbe.java tools/recovery/ReminderRecoveryProbe.java tools/recovery/GoalPresentationProbe.java tools/recovery/FocusLockProbe.java
 java -cp "$ROOT:target/classes:$(cat "$ROOT/classpath")" ReminderRecoveryProbe "$PORT" > "$ROOT/recovery.log" 2>&1 || { tail -50 "$ROOT/recovery.log"; exit 1; }
 java -cp "target/classes:$(cat "$ROOT/classpath")" tools/recovery/ReminderDeliveryProbe.java "$PORT" > "$ROOT/reminders.log" 2>&1 || { tail -50 "$ROOT/reminders.log"; exit 1; }
 java -cp "$ROOT:target/classes:$(cat "$ROOT/classpath")" GoalPresentationProbe "$PORT" > "$ROOT/goals.log" 2>&1 || { tail -50 "$ROOT/goals.log"; exit 1; }
+java -cp "$ROOT:target/classes:$(cat "$ROOT/classpath")" FocusLockProbe "$PORT" > "$ROOT/focus.log" 2>&1 || { tail -50 "$ROOT/focus.log"; exit 1; }
 grep -E '^(CLEAN migrations|BASELINE migrations|UPGRADE migrations|V20_BASELINE migrations|V20_UPGRADE migrations|COLUMN_INVENTORY_MATCH)=' "$ROOT/probe.log"
 grep HIBERNATE_VALIDATE_PASS "$ROOT/hibernate.log"
+grep FOCUS_LOCK_QUERIES_PASS "$ROOT/focus.log"
 grep GOAL_PRESENTATION_BATCH_PASS "$ROOT/goals.log"
 grep STUDY_PERSISTENCE_PASS "$ROOT/study.log"
 grep REMINDER_RECOVERY_ROLLBACK_CONCURRENCY_PASS "$ROOT/recovery.log"
