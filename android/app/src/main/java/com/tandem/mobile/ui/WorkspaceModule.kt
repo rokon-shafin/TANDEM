@@ -59,9 +59,6 @@ internal fun canonicalModuleLabel(label: String): String = when (label) {
     else -> label
 }
 
-internal fun plannerNavigationAfterDateSelection(currentNavigation: String): String =
-    if (currentNavigation == "Calendar") "Calendar" else "Planner"
-
 internal fun navigationRoute(label: String, modules: List<WorkspaceModule>): String? =
     if (modules.none { canonicalModuleLabel(it.label) == canonicalModuleLabel(label) }) null
     else (mobileNavigationModules(modules) + moreWorkspaceModules(modules)).firstOrNull { it.label == label }?.route

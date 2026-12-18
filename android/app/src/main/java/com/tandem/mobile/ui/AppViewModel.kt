@@ -127,9 +127,6 @@ internal fun preserveServerAppearance(edited: SettingsDto, server: SettingsDto):
     compact = server.compact, reduceMotion = server.reduceMotion
 )
 
-internal fun calendarOpeningDate(timezone: String?, now: Instant = Instant.now()): String =
-    now.atZone(runCatching { ZoneId.of(timezone ?: "") }.getOrDefault(ZoneId.systemDefault())).toLocalDate().toString()
-
 internal fun restoredSessionState(saved: TokenState?, appearance: DeviceAppearance = DeviceAppearance()): AppState = saved?.let {
     AppState(signedIn = true, accountId = it.accountId, displayName = it.displayName, role = it.role,
         timezone = it.timezone, deviceAppearance = appearance)

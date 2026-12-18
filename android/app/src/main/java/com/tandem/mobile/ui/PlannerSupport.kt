@@ -133,3 +133,9 @@ internal fun validPlannerActivity(title: String, category: String, allDay: Boole
     val to = runCatching { LocalTime.parse(end) }.getOrNull() ?: return false
     return to.isAfter(from)
 }
+
+internal fun calendarOpeningDate(timezone: String?, now: Instant = Instant.now()): String =
+    now.atZone(runCatching { ZoneId.of(timezone ?: "") }.getOrDefault(ZoneId.systemDefault())).toLocalDate().toString()
+
+internal fun plannerNavigationAfterDateSelection(currentNavigation: String): String =
+    if (currentNavigation == "Calendar") "Calendar" else "Planner"
