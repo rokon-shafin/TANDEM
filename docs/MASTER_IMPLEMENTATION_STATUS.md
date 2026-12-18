@@ -121,3 +121,5 @@ Goal page presentation now batches milestone and history retrieval. PostgreSQL v
 Android Planner timeline layout and date projection now avoid repeatedly scanning all blocks. Four standalone Kotlin tests pass. Android SDK and device verification remain unavailable.
 
 The focus session lock queries executed successfully on disposable PostgreSQL with a null task link. Concurrent session accounting remains unverified.
+
+The business verification runner selects focused Java and standalone Kotlin tests. Set PG_BIN to include disposable PostgreSQL probes.

@@ -116,3 +116,7 @@ Long-outage reminder range tests cover overdue deadlines, records created after 
 ## Focus lock query verification
 
 The disposable PostgreSQL migration probe passed `FOCUS_LOCK_QUERIES_PASS` for both focus lock queries with a session whose task is null. This verifies query execution, not concurrent session accounting.
+
+## Business verification runner
+
+`bash tools/recovery/run-business-verification.sh` passed 40 selected Java tests and 8 standalone Kotlin tests. The scheduler failure-injection test intentionally logs an exception. PostgreSQL probes were skipped in this invocation and passed separately with PG_BIN set. This is a selected suite.

@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+
+# Explicit selection keeps unrelated test suites outside this runner.
+mvn -q -Dtest=ReminderRecoveryServiceTest,ReminderRangeRecoveryTest,ReminderWindowTest,ReminderCalendarTest,NotificationPaginationTest,AnalyticsRangeTest,GoalProgressStatusTest,GoalFormRedirectTest,StudyPageTest,StudyPayloadTest,StudyPresentationTest,FocusSessionAccountingTest test
+bash tools/recovery/run-study-kotlin-probe.sh
+bash tools/recovery/run-planner-kotlin-probe.sh
+
+if [[ -n "${PG_BIN:-}" ]]; then
+    bash tools/recovery/run-migration-probe.sh
+else
+    printf 'PostgreSQL probes skipped. Set PG_BIN to a PostgreSQL binary directory to run them.\n'
+fi
