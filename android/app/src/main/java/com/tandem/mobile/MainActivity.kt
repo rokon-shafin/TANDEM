@@ -124,8 +124,8 @@ class MainActivity : ComponentActivity() {
 
 @Composable private fun LoginScreen(state: AppState, vm: AppViewModel) {
     var email by rememberSaveable { mutableStateOf("") }; var password by rememberSaveable { mutableStateOf("") }
-    Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
-        Card(Modifier.fillMaxWidth().widthIn(max = 460.dp), shape = RoundedCornerShape(28.dp), elevation = CardDefaults.cardElevation(8.dp)) {
+    Box(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(24.dp), contentAlignment = Alignment.Center) {
+        Card(Modifier.widthIn(max = 460.dp).fillMaxWidth(), shape = RoundedCornerShape(28.dp), elevation = CardDefaults.cardElevation(8.dp)) {
             Column(Modifier.padding(26.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 Text("TANDEM", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Black, color = MaterialTheme.colorScheme.primary)
                 Text("Your productivity, together.", style = MaterialTheme.typography.bodyLarge)
@@ -379,6 +379,7 @@ class MainActivity : ComponentActivity() {
     var title by rememberSaveable { mutableStateOf("") }
     var category by rememberSaveable { mutableStateOf("Personal") }
     var targetDate by rememberSaveable { mutableStateOf("") }
+    var progressMode by rememberSaveable { mutableStateOf("MANUAL") }
     var pendingDelete by remember { mutableStateOf<GoalDto?>(null) }
     var milestoneGoal by remember { mutableStateOf<GoalDto?>(null) }
     var editingMilestone by remember { mutableStateOf<Pair<GoalDto, GoalMilestoneDto>?>(null) }
@@ -397,10 +398,15 @@ class MainActivity : ComponentActivity() {
         OutlinedTextField(title, { title = it }, Modifier.fillMaxWidth(), label = { Text("Goal title") }, singleLine = true)
         OutlinedTextField(category, { category = it }, Modifier.fillMaxWidth(), label = { Text("Category") }, singleLine = true)
         OutlinedTextField(targetDate, { targetDate = it }, Modifier.fillMaxWidth(), label = { Text("Target date (YYYY-MM-DD, optional)") }, singleLine = true)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("MANUAL" to "Manual progress", "MILESTONES" to "Milestone progress").forEach { (mode, label) ->
+                FilterChip(selected = progressMode == mode, onClick = { progressMode = mode }, label = { Text(label) })
+            }
+        }
         Button(onClick = {
             val date = targetDate.trim().takeIf { it.isNotEmpty() }
             if (title.isNotBlank() && category.isNotBlank() && (date == null || runCatching { LocalDate.parse(date) }.isSuccess)) {
-                vm.createGoal(GoalCreate(title.trim(), null, category.trim(), "CUSTOM", date)); title = ""; targetDate = ""
+                vm.createGoal(GoalCreate(title.trim(), null, category.trim(), "CUSTOM", date, progressMode = progressMode)); title = ""; targetDate = ""
             }
         }, enabled = !state.loading && title.isNotBlank() && category.isNotBlank()) { Text("Create goal") }
     }
@@ -411,7 +417,8 @@ class MainActivity : ComponentActivity() {
         DashboardPanel(goal.title, "${goal.ownerName} · ${goal.category}${goal.targetDate?.let { " · Target $it" } ?: ""}") {
             LinearProgressIndicator(progress = { progress.coerceIn(0f, 100f) / 100f }, Modifier.fillMaxWidth())
             Text("${progress.toInt()}% · ${goal.status}", style = MaterialTheme.typography.labelLarge)
-            if (goal.canEdit) {
+            if (goal.progressMode == "MILESTONES") Text("Progress is calculated from milestones.")
+            if (goal.canEdit && goal.progressMode != "MILESTONES") {
                 Slider(value = progress, onValueChange = { progress = it }, valueRange = 0f..100f, steps = 99)
                 Button(onClick = { vm.updateGoalProgress(goal.id, progress.toInt()) }, enabled = !state.loading) { Text("Save progress") }
             }
