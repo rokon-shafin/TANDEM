@@ -10,7 +10,7 @@ bash tools/recovery/run-mobile-business-kotlin-probe.sh
 for script in src/main/resources/static/js/*.js; do
     node --check "$script"
 done
-node --test tools/recovery/planner-layout.test.cjs
+node --test tools/recovery/*.test.cjs
 
 if [[ -n "${PG_BIN:-}" ]]; then
     bash tools/recovery/run-migration-probe.sh
