@@ -3,6 +3,7 @@ package com.tandem.service;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
+import org.springframework.beans.factory.annotation.Autowired;
 
 import java.sql.Timestamp;
 import java.time.Clock;
@@ -15,6 +16,7 @@ public class PersistentLoginCleanup {
     private final JdbcTemplate jdbc;
     private final Clock clock;
 
+    @Autowired
     public PersistentLoginCleanup(JdbcTemplate jdbc) {
         this(jdbc, Clock.systemUTC());
     }

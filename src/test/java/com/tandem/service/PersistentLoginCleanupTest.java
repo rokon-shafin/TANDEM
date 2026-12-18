@@ -2,6 +2,7 @@ package com.tandem.service;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 
 import java.sql.Timestamp;
 import java.time.Clock;
@@ -12,6 +13,17 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 
 class PersistentLoginCleanupTest {
+    @Test
+    void springCanCreateScheduledCleanupWithItsApplicationConstructor() {
+        try (AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext()) {
+            context.registerBean(JdbcTemplate.class, () -> mock(JdbcTemplate.class));
+            context.register(PersistentLoginCleanup.class);
+            context.refresh();
+
+            org.junit.jupiter.api.Assertions.assertNotNull(context.getBean(PersistentLoginCleanup.class));
+        }
+    }
+
     @Test
     void deletesRowsOlderThanRememberMeLifetime() {
         JdbcTemplate jdbc = mock(JdbcTemplate.class);
