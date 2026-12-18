@@ -156,3 +156,7 @@
 
 - Add bounded reminder catch-up and atomic PostgreSQL deduplication.
 - Improve Android study history validation, progress labels and error navigation. Record the remaining Notebook integration handoff.
+
+## Durable reminder recovery
+
+Added V22 reminder watermarks, transactional bounded catch-up and a scheduler that isolates failed jobs. Added focused and disposable PostgreSQL rollback/concurrency coverage.

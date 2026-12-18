@@ -92,3 +92,9 @@ Final selected business suite passed 50 tests across 19 classes, with no failure
 - `mvn -q -Dtest=ReminderWindowTest,ReminderCalendarTest,NotificationPaginationTest test` passed 12 tests, 0 failures/errors/skips.
 - `PG_BIN="$PWD/target/recovery-db/install/bin" bash tools/recovery/run-migration-probe.sh` passed, including two concurrent reminder inserts producing one row.
 - `bash tools/recovery/run-study-kotlin-probe.sh` passed 4 standalone tests. Compose and Android Gradle builds remain unverified.
+
+## Durable reminder recovery
+
+- `mvn -q -Dtest=ReminderRecoveryServiceTest,ReminderWindowTest,ReminderCalendarTest,NotificationPaginationTest test` passed 17 tests. An initial run failed because fixed-clock fixtures used real creation timestamps; fixtures now specify their creation times.
+- `PG_BIN="$PWD/target/recovery-db/install/bin" bash tools/recovery/run-migration-probe.sh` passed clean installation, synthetic V12 and V20 upgrades, matching 362-column inventories, Hibernate validation, study persistence, concurrent reminder insertion and reminder cursor rollback/concurrency. Disposable cluster stopped after the probe.
+- No full-suite result is claimed.

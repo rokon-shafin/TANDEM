@@ -18,6 +18,7 @@ class ReminderCalendarTest {
         ScheduledActivity activity = new ScheduledActivity(user, "Early class", null, tomorrow,
                 LocalTime.of(0, 10), LocalTime.of(1, 0), false, "Study", TaskRecord.Priority.MEDIUM,
                 null, null, null, ScheduledActivity.Recurrence.NONE, null, null, 30);
+        ReflectionTestUtils.setField(activity, "createdAt", Instant.parse("2026-01-01T00:00:00Z"));
         ReflectionTestUtils.setField(activity, "id", 10L);
         ScheduledActivityRepository scheduled = mock(ScheduledActivityRepository.class);
         when(scheduled.findPotentialOccurrences(1L, false, tomorrow, ScheduledActivity.Recurrence.NONE))
@@ -39,6 +40,7 @@ class ReminderCalendarTest {
         ScheduledActivity activity = new ScheduledActivity(user, "Class", null, date,
                 LocalTime.of(9, 0), LocalTime.of(10, 0), false, "Study", TaskRecord.Priority.MEDIUM,
                 null, null, null, ScheduledActivity.Recurrence.NONE, null, null, 15);
+        ReflectionTestUtils.setField(activity, "createdAt", Instant.parse("2026-01-01T00:00:00Z"));
         ReflectionTestUtils.setField(activity, "id", 10L);
         ScheduledActivityRepository scheduled = mock(ScheduledActivityRepository.class);
         when(scheduled.findPotentialOccurrences(1L, false, date, ScheduledActivity.Recurrence.NONE))
@@ -57,6 +59,7 @@ class ReminderCalendarTest {
         ScheduledActivity activity = new ScheduledActivity(user, "📚".repeat(160), null, date,
                 LocalTime.of(9, 0), LocalTime.of(10, 0), false, "Study", TaskRecord.Priority.MEDIUM,
                 null, null, null, ScheduledActivity.Recurrence.NONE, null, null, 15);
+        ReflectionTestUtils.setField(activity, "createdAt", Instant.parse("2026-01-01T00:00:00Z"));
         ReflectionTestUtils.setField(activity, "id", 10L);
         ScheduledActivityRepository scheduled = mock(ScheduledActivityRepository.class);
         when(scheduled.findPotentialOccurrences(1L, false, date, ScheduledActivity.Recurrence.NONE))
@@ -75,6 +78,7 @@ class ReminderCalendarTest {
         LocalDate date = LocalDate.of(2026, 12, 18);
         Habit habit = new Habit(user, "Read", null, "Study", Habit.Frequency.DAILY, null, 7, date,
                 LocalTime.of(8, 0));
+        ReflectionTestUtils.setField(habit, "createdAt", Instant.parse("2026-01-01T00:00:00Z"));
         ReflectionTestUtils.setField(habit, "id", 11L);
         HabitRepository habits = mock(HabitRepository.class);
         when(habits.findAllByOwnerIdAndPausedFalseAndArchivedFalse(1L)).thenReturn(List.of(habit));
@@ -91,6 +95,7 @@ class ReminderCalendarTest {
         LocalDate yesterday = LocalDate.of(2026, 12, 18);
         Habit habit = new Habit(user, "Read", null, "Study", Habit.Frequency.DAILY, null, 7, yesterday,
                 LocalTime.of(23, 59));
+        ReflectionTestUtils.setField(habit, "createdAt", Instant.parse("2026-01-01T00:00:00Z"));
         ReflectionTestUtils.setField(habit, "id", 11L);
         HabitRepository habits = mock(HabitRepository.class);
         when(habits.findAllByOwnerIdAndPausedFalseAndArchivedFalse(1L)).thenReturn(List.of(habit));
@@ -135,6 +140,7 @@ class ReminderCalendarTest {
         LocalDate monday = LocalDate.of(2026, 12, 14), friday = monday.plusDays(4);
         Habit habit = new Habit(user, "Read", null, "Study", Habit.Frequency.WEEKLY, null, 2, monday,
                 LocalTime.of(8, 0));
+        ReflectionTestUtils.setField(habit, "createdAt", Instant.parse("2026-01-01T00:00:00Z"));
         ReflectionTestUtils.setField(habit, "id", 11L);
         HabitRepository habits = mock(HabitRepository.class);
         when(habits.findAllByOwnerIdAndPausedFalseAndArchivedFalse(1L)).thenReturn(List.of(habit));
