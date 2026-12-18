@@ -5,7 +5,7 @@
 
 ## Critical
 
-1. **Current backend cannot compile.** `mvn test` fails because 15 model classes reference missing `AuditAttribution`; see `TEST_BASELINE_REPORT.md`.
+1. **Backend compile blocker was resolved in this continuation.** `AuditAttribution` was restored as nullable JPA embeddable based on existing entity accessors and V20 column names. Full `mvn test` now passes. Service actor population and DB-backed mapping validation remain open.
 2. **Android API has no compatible server contract in this workspace.** All 74 `/api/v1` routes are absent from backend source; bearer auth has no server issuer/validator. Client functionality depending on them cannot be verified against this backend.
 3. **Migration lineage is unresolved.** V1–V12 and V20 exist while V13–V19 are absent; historical documents describe divergent lineages and a V16 collision. No live history/checksum evidence is available.
 
@@ -18,7 +18,7 @@
 5. **Android alarm delivery is unverified on devices:** exact permission fallback, runtime notification permission, foreground service restrictions and OEM power management can affect delivery; no device test coverage.
 6. **Incomplete offline behavior:** task-only IOException cache fallback, no mutation outbox/conflict resolution; Android's 15-minute poll is best effort.
 7. **Deletion semantics inconsistent:** some entities soft-delete/restore, others hard-delete; attachment content deletion cannot be restored and DB/file effects are not atomic.
-8. **Migration and database integration tests absent:** no fresh suite can run until backend compiles; no `@DataJpaTest`/Testcontainers found.
+8. **Migration and database integration tests absent:** current Maven tests pass but no `@DataJpaTest`/Testcontainers or local disposable PostgreSQL service is available to verify mapping/schema and migration behavior.
 
 ## Medium
 

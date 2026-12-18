@@ -1,0 +1,14 @@
+# Master blockers and decisions
+
+Updated 2026-12-18. Do not treat a blocker as permission to infer missing facts.
+
+| ID | Blocker | Evidence | Affected work | Safe continuation |
+|---|---|---|---|---|
+| B-01 | Existing database lineage/checksums unknown; migration resources are V1–V12 and V20, with V13–V19 absent and historical V16 collision documented. | `DATABASE_FORENSIC_REPORT.md`, `PHASE_1_MIGRATION_RECONCILIATION.md` | Persistence schema changes, Study Notebook migration, claiming existing DB compatibility | Continue schema-independent Java/service/security work and tests; no Flyway. |
+| B-02 | Android SDK path not available to Gradle. | Fresh `./gradlew testDebugUnitTest` error in `TEST_BASELINE_REPORT.md` | Kotlin compile, debug build, JVM Android tests | Static review and backend work. Do not add guessed `local.properties` or alter global settings. |
+| B-03 | No API implementation exists in this backend source for 74 Android endpoint declarations; Android/web auth differ. | `API_CONTRACT_MATRIX.md` | End-to-end Android/API integration and token lifecycle | Implement only explicit contracts; endpoint semantics without specification remain unsupported/blocked. |
+| B-04 | No physical device/test farm available in evidence. | Android audit | Alarm, reboot, OEM power, notification permission claims | Add emulator automation when SDK becomes available; physical checks remain unverified. |
+| B-05 | No pre-existing Git history/source provenance. | Initial `git status` said not a repository; root baseline is new | Knowing whether old implementation was partial/mixed; historic blame/checksums | Use local baseline onward, do not claim reconstructed history. |
+| B-06 | Deployment/production schema/provider evidence unavailable. | Prior reports; no external service contacted | Production migrations, deploy, release host/signing decisions | Continue local checks; no deploy or production DB access. |
+
+No external credentials or production evidence were requested or used. The user may resolve B-01/B-03 by providing approved non-secret schema history and intended API contract; implementation work not dependent on them continues.

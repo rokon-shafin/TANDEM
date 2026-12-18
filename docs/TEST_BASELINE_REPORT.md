@@ -1,5 +1,17 @@
 # Test baseline report
 
+## Implementation continuation update — 2026-12-18
+
+The original baseline below captured the source before implementation. Since then:
+
+- Added `AuditAttribution` as a nullable embeddable matching the existing accessors and V20 columns, plus `AuditAttributionTest`.
+- First full Maven run then exposed 2 stale dashboard shortcut assertions and 1 test context error (missing mocked `MemberDataVisibilityService`). Dashboard links and test slice were corrected; assertions were updated to the current dashboard.
+- Fresh `mvn -Dtest=PrimaryNavigationTest,DashboardRenderingTest test`: **4 tests passed**.
+- Fresh `mvn test`: **59 tests passed, 0 failures, 0 errors, 0 skipped**.
+- Android remains blocked at Gradle task setup due to unavailable SDK path. `adb devices -l` reports no attached device.
+
+These newer results supersede the “freshly executed results” below for the current workspace state. They do not establish database schema compatibility, API connectivity, or Android device behavior.
+
 **Run date:** 2026-12-18  
 **Environment:** Java 25.0.5; Maven CLI `/usr/bin/mvn`; Gradle wrapper 9.6.0. Maven and Gradle tasks were inspected before execution. No application server, database, production endpoint, Android release task, or emulator was started.
 

@@ -1,5 +1,16 @@
 # Overnight recovery progress
 
+## Continuation update — 2026-12-18
+
+This file preserves the earlier read-only audit record below. Implementation has now begun under the later master recovery prompt.
+
+- Local-only Git baseline: commit `be135de`, branch `master`, no remote. `.gitignore` excludes generated output, logs, uploads, local SDK properties, and secret/signing files.
+- Backend compile blocker resolved with nullable `AuditAttribution` embeddable mapped to V20 actor columns. Existing null historical actor values remain valid. Automated service attribution is still to be checked.
+- Dashboard shortcut/render regressions corrected. Focused tests pass 4/4; full Maven suite passes 59/59.
+- Android test/build remains blocked: no SDK path; `adb devices -l` shows no attached emulator/device.
+- Database recovery remains blocked: no disposable local PostgreSQL server/container is available; no migration/schema work is being attempted.
+- The next implementation work is schema-independent backend security hardening with tests. The prior audit record remains below for historical context.
+
 **Workspace:** `/home/rokon-yeamony-shafin/TANDEM_NEW`  
 **Started:** 2026-12-18  
 **Safety:** No production service/database contacted. No application source, configuration, migrations, Gradle files, Git history, or user data modified. Only new audit/planning documents are being created. The current directory has no `.git`, so tracked/untracked state and branch cannot be determined here.
