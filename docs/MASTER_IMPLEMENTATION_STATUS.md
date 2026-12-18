@@ -129,3 +129,5 @@ Task time accounting now retains seconds across sessions and uses atomic credits
 Goal progress now supports manual and milestone modes. Milestones have equal weight and progress rounds down to whole percentages. Adding an incomplete milestone can reopen a completed goal. PostgreSQL verified lifecycle and concurrent completion. Web visual review remains pending.
 
 Calendar date selection now handles malformed parameters and retains the selected month across views. Four selection tests pass.
+
+Planner timing now marks past unfinished activities overdue and limits occurrence loading to displayed activities. Android Gradle configuration reached SDK discovery and failed because the SDK location is absent. ADB listed no devices.

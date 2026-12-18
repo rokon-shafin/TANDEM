@@ -132,3 +132,9 @@ The disposable PostgreSQL migration probe passed `FOCUS_LOCK_QUERIES_PASS` for b
 ## Calendar navigation
 
 `mvn -q -Dtest=CalendarSelectionTest,GoalMilestoneProgressTest test` passed 9 tests. Browser rendering remains unverified.
+
+## Planner timing
+
+`mvn -q -Dtest=ScheduleTimingTest,PlannerStudyPresentationTest,CalendarSelectionTest test` passed 8 tests.
+
+Android verification found no ADB devices. The initial Gradle run timed out after downloading the wrapper. `./gradlew --offline --no-daemon :app:compileDebugKotlin` then failed with “SDK location not found.” No SDK path or global settings were changed.

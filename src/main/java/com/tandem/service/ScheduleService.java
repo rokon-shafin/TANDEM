@@ -15,7 +15,39 @@ public class ScheduleService {
     private final ScheduledActivityRepository activities; private final ScheduledActivityOccurrenceRepository occurrences; private final TaskRepository tasks; private final GoalRepository goals;
     private final MemberDataVisibilityService visibility;
     public ScheduleService(ScheduledActivityRepository activities,ScheduledActivityOccurrenceRepository occurrences,TaskRepository tasks,GoalRepository goals,MemberDataVisibilityService visibility){this.activities=activities;this.occurrences=occurrences;this.tasks=tasks;this.goals=goals;this.visibility=visibility;}
-    @Transactional(readOnly=true) public List<DayItem> day(UserAccount viewer,LocalDate date){boolean admin=viewer.getRole()==UserAccount.Role.MASTER_ADMIN;List<ScheduledActivity> items=activities.findPotentialOccurrences(viewer.getId(),admin,date,ScheduledActivity.Recurrence.NONE).stream().filter(a->a.occursOn(date)).sorted(Comparator.comparing(ScheduledActivity::isAllDay).reversed().thenComparing(ScheduledActivity::getStartTime,Comparator.nullsFirst(Comparator.naturalOrder()))).toList();Map<Long,ScheduledActivityOccurrence> saved=new HashMap<>();occurrences.findAllByOccurrenceDate(date).forEach(o->saved.put(o.getActivity().getId(),o));Set<Long> conflicts=new HashSet<>();for(int i=0;i<items.size();i++)for(int j=i+1;j<items.size();j++)if(items.get(i).getOwner().getId().equals(items.get(j).getOwner().getId())&&overlaps(items.get(i),items.get(j))){conflicts.add(items.get(i).getId());conflicts.add(items.get(j).getId());}LocalTime now=LocalTime.now(ZoneId.of(viewer.getTimezone()));return items.stream().map(a->{var state=saved.get(a.getId());ScheduledActivity.Status status=state==null?ScheduledActivity.Status.PENDING:state.getStatus();boolean isToday=date.equals(LocalDate.now(ZoneId.of(viewer.getTimezone())));boolean running=isToday&&status==ScheduledActivity.Status.PENDING&&!a.isAllDay()&&!now.isBefore(a.getStartTime())&&now.isBefore(a.getEndTime());boolean overdue=isToday&&status==ScheduledActivity.Status.PENDING&&!a.isAllDay()&&now.isAfter(a.getEndTime());return new DayItem(a,date,running?ScheduledActivity.Status.IN_PROGRESS:status,conflicts.contains(a.getId()),overdue);}).toList();}
+    @Transactional(readOnly = true)
+    public List<DayItem> day(UserAccount viewer, LocalDate date) {
+        boolean admin = viewer.getRole() == UserAccount.Role.MASTER_ADMIN;
+        List<ScheduledActivity> items = activities.findPotentialOccurrences(viewer.getId(), admin, date,
+                ScheduledActivity.Recurrence.NONE).stream().filter(a -> a.occursOn(date))
+                .sorted(Comparator.comparing(ScheduledActivity::isAllDay).reversed()
+                    .thenComparing(ScheduledActivity::getStartTime, Comparator.nullsFirst(Comparator.naturalOrder())))
+                .toList();
+        Map<Long, ScheduledActivityOccurrence> saved = new HashMap<>();
+        if (!items.isEmpty()) {
+            occurrences.findAllByActivityIdInAndOccurrenceDate(items.stream().map(ScheduledActivity::getId).toList(), date)
+                    .forEach(o -> saved.put(o.getActivity().getId(), o));
+        }
+        Set<Long> conflicts = new HashSet<>();
+        for (int i = 0; i < items.size(); i++) {
+            for (int j = i + 1; j < items.size(); j++) {
+                if (items.get(i).getOwner().getId().equals(items.get(j).getOwner().getId())
+                        && overlaps(items.get(i), items.get(j))) {
+                    conflicts.add(items.get(i).getId());
+                    conflicts.add(items.get(j).getId());
+                }
+            }
+        }
+        Instant now = Instant.now();
+        ZoneId zone = ZoneId.of(viewer.getTimezone());
+        return items.stream().map(activity -> {
+            var occurrence = saved.get(activity.getId());
+            var status = occurrence == null ? ScheduledActivity.Status.PENDING : occurrence.getStatus();
+            var timing = ScheduleTiming.at(activity, date, status, now, zone);
+            return new DayItem(activity, date, timing.status(), conflicts.contains(activity.getId()), timing.overdue());
+        }).toList();
+    }
+
     @Transactional public ScheduledActivity create(UserAccount owner,String title,String description,LocalDate date,LocalTime start,LocalTime end,boolean allDay,String category,TaskRecord.Priority priority,String notes,Long taskId,Long goalId,ScheduledActivity.Recurrence recurrence,String dayNames,LocalDate until,int reminder){validate(title,date,start,end,allDay,category,recurrence,dayNames,until,reminder);TaskRecord task=taskId==null?null:accessibleTask(taskId,owner);Goal goal=goalId==null?null:accessibleGoal(goalId,owner);ScheduledActivity activity=new ScheduledActivity(owner,title.trim(),description,date,start,end,allDay,category.trim(),priority,notes,task,goal,recurrence,normalizeDays(dayNames),until,reminder);checkConflicts(activity,owner,null);return activities.save(activity);}
     @Transactional public void update(Long id,UserAccount actor,String title,String description,LocalDate date,LocalTime start,LocalTime end,boolean allDay,String category,TaskRecord.Priority priority,String notes,Long taskId,Long goalId,ScheduledActivity.Recurrence recurrence,String dayNames,LocalDate until,int reminder){ScheduledActivity a=activities.findById(id).orElseThrow();requireOwnerOrAdmin(a,actor);validate(title,date,start,end,allDay,category,recurrence,dayNames,until,reminder);TaskRecord task=taskId==null?null:accessibleTask(taskId,actor);Goal goal=goalId==null?null:accessibleGoal(goalId,actor);a.update(title.trim(),description,date,start,end,allDay,category.trim(),priority,notes,task,goal,recurrence,normalizeDays(dayNames),until,reminder);checkConflicts(a,a.getOwner(),id);}
     @Transactional public ScheduledActivity duplicate(Long id,UserAccount actor,LocalDate date){ScheduledActivity source=activities.findById(id).orElseThrow();requireOwnerOrAdmin(source,actor);ScheduledActivity copy=new ScheduledActivity(source.getOwner(),source.getTitle(),source.getDescription(),date,source.getStartTime(),source.getEndTime(),source.isAllDay(),source.getCategory(),source.getPriority(),source.getNotes(),source.getTask(),source.getGoal(),ScheduledActivity.Recurrence.NONE,null,null,source.getReminderMinutes());checkConflicts(copy,source.getOwner(),null);return activities.save(copy);}

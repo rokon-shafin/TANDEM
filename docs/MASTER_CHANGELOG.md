@@ -184,3 +184,7 @@ V24 preserves existing goals as manual and adds milestone-based progress. Milest
 ## Calendar navigation
 
 Month selection now anchors subsequent day and week navigation to the selected month. Invalid date parameters fall back with a visible notice.
+
+## Planner timing
+
+Past unfinished activities now show overdue status, including all-day activities. Timed activities become overdue at their end time. Planner occurrence loading is limited to the displayed activities.

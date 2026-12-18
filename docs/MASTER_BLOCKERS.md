@@ -20,3 +20,5 @@ No external credentials or production evidence were requested or used. The user 
 Study Notebook V21 and internal persistence are verified on disposable databases. Production compatibility remains unverified. Web/API access-control integration and Android transport remain pending. Local revision checks alone do not provide cross-device synchronization.
 
 Read-only notebook details are available through the index. Identifier-based mutation routes and Planner completion actions remain deferred because they require object-level access-control integration. Android network loading also depends on available backend API routes.
+
+Android recheck on 2026-12-18 used workspace-local Gradle and ADB caches. The offline compile failed with “SDK location not found.” ADB listed no connected devices. No SDK location was guessed or configured.
