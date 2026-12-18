@@ -46,3 +46,7 @@ Prior historical Maven/Gradle counts are listed in `TEST_BASELINE_REPORT.md`; th
 | 2026-12-18 | `mvn -Dtest=AnalyticsRangeTest test` | PASS | 2 tests, 0 failures/errors. Covers invalid range fallback and daily buckets for a 31-day range. |
 
 | 2026-12-18 | AnalyticsRangeTest after focus query change | PASS | 2 tests, 0 failures/errors. Verifies query time bounds; no database execution. |
+
+| 2026-12-18 | `PG_BIN="$PWD/target/recovery-db/install/bin" bash tools/recovery/run-migration-probe.sh` | PASS | PostgreSQL 16.4, 13 clean migrations, 12 baseline plus 1 upgrade, Flyway and Hibernate validate pass, 335 matching column entries. Empty synthetic baseline only. |
+| 2026-12-18 | `./gradlew --offline testDebugUnitTest assembleDebug` from `android/` | BLOCKED | SDK location not found. Neither task ran. No device tests. |
+| 2026-12-18 | Full backend suite | NOT RUN | Includes security tests restricted in this session. Previous full-suite results are historical. |

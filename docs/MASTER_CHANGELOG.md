@@ -117,3 +117,7 @@
 ## 2026-12-18 — Analytics focus query bounds
 
 - Fetch completed focus sessions within the selected range using the existing repository method. The focused range test verifies the date boundaries. Database execution remains unverified.
+
+## 2026-12-18 — Disposable migration verification
+
+- Add a local PostgreSQL migration and Hibernate validation probe. Clean and synthetic V12→V20 paths pass on PostgreSQL 16.4. Existing deployment compatibility remains unverified.

@@ -64,3 +64,10 @@ Analytics now requests completed focus sessions within the selected date range. 
 Reminder calendar boundaries, report printing, and analytics date handling have focused verification. Analytics also requests focus sessions only for the selected dates. Browser print preview and database execution remain unverified. The last full-suite result is historical.
 
 The task-editing files listed in the resume checkpoint remain uncommitted and were preserved. Migration lineage, Android SDK/device verification, Study Notebook persistence and remaining implementation phases are outstanding. No deployment or remote push was performed.
+
+## 2026-12-18 — Verification and migration checkpoint
+
+- Focused reminder, analytics, report, goal and Study Notebook domain tests pass. The complete suite was not run because it includes security tests restricted in this session.
+- A disposable PostgreSQL 16.4 cluster passed a clean install of 13 migrations and a synthetic V12→V20 upgrade. Both Flyway validations and Hibernate schema validations passed. The 335-column inventories matched. This is not evidence of an existing deployment's lineage or data compatibility.
+- The probe is reproducible with `PG_BIN=/path/to/postgresql/bin bash tools/recovery/run-migration-probe.sh`. It creates a fresh cluster under `target/`, stops it on exit, and retains logs and data.
+- Android offline unit/build tasks remain blocked by missing SDK configuration. Alarm scheduling and boot restoration were inspected in source only. No device behavior was verified.
