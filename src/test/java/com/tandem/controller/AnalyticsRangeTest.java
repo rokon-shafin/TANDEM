@@ -1,6 +1,8 @@
 package com.tandem.controller;
 
 import com.tandem.model.UserAccount;
+import com.tandem.model.FocusSession;
+import java.time.ZoneOffset;
 import com.tandem.repository.*;
 import com.tandem.service.HabitService;
 import com.tandem.service.LearningPathService;
@@ -54,5 +56,8 @@ class AnalyticsRangeTest {
         assertNull(model.get("rangeError"));
         assertEquals(1, model.get("bucketDays"));
         assertEquals(31, ((java.util.List<?>) model.get("trend")).size());
+        verify(focus).findAllByOwnerIdAndStartedAtGreaterThanEqualAndStartedAtLessThanAndCompletedAtIsNotNullAndType(
+                1L, from.atStartOfDay().toInstant(ZoneOffset.UTC),
+                from.plusDays(31).atStartOfDay().toInstant(ZoneOffset.UTC), FocusSession.Type.FOCUS);
     }
 }

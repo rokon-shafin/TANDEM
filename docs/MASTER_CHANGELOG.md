@@ -113,3 +113,7 @@
 
 - Show a helpful fallback for invalid custom ranges and retain entered dates. Match chart labels to the bucket size.
 - `AnalyticsRangeTest` passes 2/2.
+
+## 2026-12-18 — Analytics focus query bounds
+
+- Fetch completed focus sessions within the selected range using the existing repository method. The focused range test verifies the date boundaries. Database execution remains unverified.
