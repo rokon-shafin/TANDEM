@@ -14,6 +14,8 @@ Updated 2026-12-18. Historical data is separated from current runs.
 | 2026-12-18 | `mvn test` after module visibility changes | PASS | 76 tests, 0 failures/errors/skips. |
 | 2026-12-18 | CSP and attachment security tests | PASS | 11 tests, 0 failures/errors: response policy headers, complete PNG signature, JPEG end marker, DOCX package structure, derived MIME, transaction rollback cleanup and after-commit deletion. |
 | 2026-12-18 | `mvn test` after CSP and attachment changes | PASS | 84 tests, 0 failures/errors/skips. |
+| 2026-12-18 | `mvn -Dtest=InvitationAuditMaskingTest test` | PASS | 1 test, 0 failures/errors. Confirms revocation audit values omit the secret invitation code. |
+| 2026-12-18 | `mvn test` after invitation audit masking | PASS | 85 tests, 0 failures/errors/skips. |
 | 2026-12-18 | `./gradlew testDebugUnitTest` | BLOCKED | SDK location missing (`ANDROID_HOME`/`android/local.properties`); no Android source compilation/tests ran. |
 
 Prior historical Maven/Gradle counts are listed in `TEST_BASELINE_REPORT.md`; they are not current verification. No DB integration suite, Flyway, production endpoint, browser automation or physical-device test was executed.

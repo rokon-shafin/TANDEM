@@ -35,3 +35,4 @@
 - Attachment MIME types are selected by server-side validation rather than trusted from `MultipartFile.getContentType()`.
 - Uploaded files are deleted on database rollback; files from committed soft deletes are removed after commit. Cleanup failures are logged for operational follow-up.
 - Verification: focused CSP/attachment suite 11/11; full `mvn test` 84/84 pass. No browser CSP run or real upload-service/database integration was available.
+- Follow-up: removed the invitation code from revocation audit values; `InvitationAuditMaskingTest` passes 1/1. Full `mvn test` passes 85/85.

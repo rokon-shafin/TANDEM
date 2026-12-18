@@ -116,7 +116,7 @@ public class AdminCleanupController {
         if (admin.getRole()!=UserAccount.Role.MASTER_ADMIN) throw new org.springframework.security.access.AccessDeniedException("Only Master Admin can revoke invitations.");
         if (reason==null || reason.isBlank() || reason.length()>500) throw new IllegalArgumentException("Enter a cleanup reason up to 500 characters.");
         Invitation invitation=invitations.findById(id).orElseThrow();
-        audit.save(new AuditLog(admin,null,"INVITATION",id,"REVOKE",invitation.getCode(),"removed",reason));
+        audit.save(new AuditLog(admin,null,"INVITATION",id,"REVOKE","invitation revoked","removed",reason));
         if(invitations.revokeById(id)==0) throw new IllegalStateException("The invitation was already removed.");
         return "redirect:/admin/cleanup?invitationRevoked";
     }
