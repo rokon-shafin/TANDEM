@@ -88,13 +88,14 @@ internal fun StudyNotebookScreen(
     var editing by remember(page.pageId) { mutableStateOf<String?>(null) }
     var editTitle by remember(page.pageId) { mutableStateOf("") }
     var editNotes by remember(page.pageId) { mutableStateOf("") }
-    val canChange = page.sync != StudySyncState.CONFLICT
+    val canChange = !page.archived && page.sync != StudySyncState.CONFLICT
     Column(
         Modifier.verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         OutlinedButton(onClick = onBack) { Text("Back") }
         Text("Study page", style = MaterialTheme.typography.headlineMedium)
+        if (page.archived) Text("Archived page")
         Text("${page.date} · ${page.zone.id}")
         Text("${page.completed} / ${page.total} topics completed")
         LinearProgressIndicator(progress = { page.progress }, modifier = Modifier.fillMaxWidth())

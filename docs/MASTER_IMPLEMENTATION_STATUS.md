@@ -83,3 +83,5 @@ Schema-independent records now represent notebooks, dated pages, ordered topics,
 - Web notebook and planner presentation templates render in a standalone test. The planner template has a conditional fragment slot. The host controller and routes are not connected.
 - Android has notebook presentation models, a state mapper and Compose screens with callbacks. A standalone Kotlin 2.2.21 probe passes the state test. The Compose screen and Android build remain unverified because Gradle cannot locate the SDK.
 - No new external API or access-control integration was implemented. The internal service must remain unexposed until authorized integration is available.
+
+Explicit Study Notebook transport records and command validation are now available. They are not HTTP handlers. Android state recognizes archived pages. Payload and standalone state tests pass.

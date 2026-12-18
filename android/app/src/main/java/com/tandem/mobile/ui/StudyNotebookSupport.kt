@@ -18,7 +18,8 @@ internal data class StudyPagePresentation(
     val zone: ZoneId,
     val revision: Long,
     val topics: List<StudyTopicPresentation>,
-    val sync: StudySyncState
+    val sync: StudySyncState,
+    val archived: Boolean
 ) {
     val total: Int get() = topics.count { !it.topic.archived }
     val completed: Int get() = topics.count { !it.topic.archived && it.completed }
@@ -34,6 +35,6 @@ internal fun studyPagePresentation(
     return StudyPagePresentation(
         page.id, LocalDate.parse(page.date), ZoneId.of(page.zone), revision.version,
         page.topics.map { StudyTopicPresentation(it, it.history.lastOrNull()?.action == "COMPLETE") },
-        sync
+        sync, revision.archivedAt != null
     )
 }

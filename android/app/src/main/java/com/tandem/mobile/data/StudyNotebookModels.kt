@@ -16,5 +16,5 @@ data class StudyPageDto(
     val zone: String,
     val topics: List<StudyTopicDto>
 )
-data class StudyPageRevisionDto(val page: StudyPageDto, val version: Long)
+data class StudyPageRevisionDto(val page: StudyPageDto, val version: Long, val archivedAt: String? = null)
 data class StudyNotebookDto(val id: String, val title: String)

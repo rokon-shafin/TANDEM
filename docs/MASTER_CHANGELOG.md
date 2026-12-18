@@ -132,3 +132,7 @@
 - Add V21 tables and repositories, with internal operations for dated pages, topics, history, ordering, archival and revision checks.
 - Add web templates and a conditional planner fragment slot. Add Android presentation models and Compose screens with host callbacks.
 - Verify PostgreSQL lifecycle and migration paths, web template rendering and the standalone Kotlin state mapper. Web/API routing and Android host integration remain pending.
+
+## 2026-12-18 — Study payload contract
+
+- Add validated command shapes and explicit response mapping for notebook, page, history and planner data. Android presentation now recognizes archived pages. No HTTP routes were registered.

@@ -6,6 +6,7 @@ import com.tandem.mobile.data.StudyPageRevisionDto
 import com.tandem.mobile.data.StudyTopicDto
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class StudyNotebookSupportTest {
@@ -24,5 +25,7 @@ class StudyNotebookSupportTest {
         assertEquals(0.5f, state.progress)
         assertFalse(state.topics[1].completed)
         assertEquals("Asia/Dhaka", state.zone.id)
+        val archived = studyPagePresentation(StudyPageRevisionDto(page, 4, "2026-12-18T12:00:00Z"), StudySyncState.SYNCED)
+        assertTrue(archived.archived)
     }
 }
