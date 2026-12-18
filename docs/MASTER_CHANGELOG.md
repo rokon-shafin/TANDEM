@@ -192,3 +192,7 @@ Past unfinished activities now show overdue status, including all-day activities
 ## Planner suggestions
 
 Suggestion slots now use bounded time windows without midnight wraparound and preserve the five-minute gap after overlapping activities.
+
+## Build context and verification
+
+Added a narrow Docker build context and a PostgreSQL Planner projection probe.

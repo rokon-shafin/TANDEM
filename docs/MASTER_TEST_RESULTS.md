@@ -142,3 +142,9 @@ Android verification found no ADB devices. The initial Gradle run timed out afte
 ## Planner suggestions
 
 `mvn -q -Dtest=ScheduleSlotsTest test` passed 4 tests. An initial combined compile caught a typo in the new implementation, which was corrected before the passing run.
+
+## Combined verification through V24
+
+`PG_BIN="$PWD/target/recovery-db/install/bin" bash tools/recovery/run-business-verification.sh` passed 60 selected Java tests, 8 standalone Kotlin tests and all then-current PostgreSQL probes. A subsequent `SCHEDULE_PROJECTION_PASS` verified the new occurrence query and completed-item projection separately.
+
+`mvn -q -DskipTests package` passed. The packaged JAR contains V23 and V24. Full-suite verification remains outstanding because it includes restricted tests.
