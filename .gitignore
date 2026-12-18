@@ -13,6 +13,12 @@ android/local.properties
 logs/
 uploads/
 *.log
+*.db
+*.sqlite
+*.sqlite3
+*.mv.db
+*.dump
+*.backup
 
 # Local secrets and signing material
 .env
@@ -22,8 +28,17 @@ uploads/
 *.keystore
 *.p12
 *.pfx
+*.pem
+*.key
+.secrets/
+.credentials/
 
 # IDE and OS noise
 .idea/
+.vscode/
+.settings/
+.classpath
+.project
+*.iml
 .DS_Store
 Thumbs.db
