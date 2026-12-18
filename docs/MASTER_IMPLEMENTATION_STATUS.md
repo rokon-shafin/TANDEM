@@ -143,3 +143,5 @@ A GitHub Actions business-verification workflow is available for future hosted r
 Focus recovery now completes elapsed timed sessions and expired stopwatches without waiting for the 12-hour abandonment limit. Long-paused sessions retain the prior expiration behavior.
 
 V25 and focus recovery passed the combined business verification. Hosted CI, Android compilation and deployed migration compatibility remain unverified.
+
+Task priority sorting now passes real PostgreSQL paging in both directions. The initial query failed due to an incorrectly prefixed CASE expression.

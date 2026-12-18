@@ -208,3 +208,7 @@ Added a GitHub Actions workflow for selected business tests, disposable PostgreS
 ## Focus session recovery
 
 Elapsed focus and break sessions now finish even when the browser is closed. Recovery locks due sessions in batches, while pause, resume and reset serialize with completion. V25 indexes unfinished sessions.
+
+## Task priority paging
+
+Priority sorting now uses a function-wrapped rank expression that Spring Data can append to the query. A PostgreSQL probe covers both directions and stable paging.

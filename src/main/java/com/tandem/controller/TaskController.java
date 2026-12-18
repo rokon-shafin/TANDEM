@@ -56,7 +56,7 @@ public class TaskController {
         String selectedSort = "priority".equals(sort) ? "priority-desc" : sortKey.equals("priority") || sortKey.equals("title") ? sort : "deadline";
         Sort ordering = sortKey.equals("priority")
                 ? JpaSort.unsafe(priorityAscending ? Sort.Direction.ASC : Sort.Direction.DESC,
-                    "case t.priority when com.tandem.model.TaskRecord.Priority.LOW then 0 when com.tandem.model.TaskRecord.Priority.MEDIUM then 1 when com.tandem.model.TaskRecord.Priority.HIGH then 2 when com.tandem.model.TaskRecord.Priority.CRITICAL then 3 else -1 end")
+                    TaskPriorityOrder.RANK)
                 : Sort.by(sortKey).ascending();
         PageRequest request = PageRequest.of(Math.max(0, Math.min(page, 100000)), PAGE_SIZE,
                 ordering.and(Sort.by("id").ascending()));

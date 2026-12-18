@@ -3,7 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 
 # Explicit selection keeps unrelated test suites outside this runner.
-mvn -q -Dtest=ReminderRecoveryServiceTest,ReminderRangeRecoveryTest,ReminderWindowTest,ReminderCalendarTest,NotificationPaginationTest,AnalyticsRangeTest,CalendarSelectionTest,ScheduleTimingTest,ScheduleSlotsTest,PlannerStudyPresentationTest,GoalProgressStatusTest,GoalMilestoneProgressTest,GoalFormRedirectTest,StudyPageTest,StudyPayloadTest,StudyPresentationTest,FocusSessionAccountingTest,TimeTrackingAccountingTest,TimeEntryTest test
+mvn -q -Dtest=ReminderRecoveryServiceTest,ReminderRangeRecoveryTest,ReminderWindowTest,ReminderCalendarTest,NotificationPaginationTest,AnalyticsRangeTest,CalendarSelectionTest,ScheduleTimingTest,ScheduleSlotsTest,TaskPrioritySortTest,PlannerStudyPresentationTest,GoalProgressStatusTest,GoalMilestoneProgressTest,GoalFormRedirectTest,StudyPageTest,StudyPayloadTest,StudyPresentationTest,FocusSessionAccountingTest,TimeTrackingAccountingTest,TimeEntryTest test
 bash tools/recovery/run-study-kotlin-probe.sh
 bash tools/recovery/run-planner-kotlin-probe.sh
 node --test tools/recovery/planner-layout.test.cjs

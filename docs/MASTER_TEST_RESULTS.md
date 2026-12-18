@@ -162,3 +162,7 @@ The CI workflow YAML parsed locally. Hosted execution remains unverified because
 ## Combined verification through V25
 
 The business runner passed 61 selected Java tests, 8 standalone Kotlin tests, 6 JavaScript tests and all disposable PostgreSQL probes. Clean and synthetic upgrades matched 364 columns and passed Hibernate validation.
+
+## Task priority paging
+
+The initial PostgreSQL probe exposed invalid generated HQL. After correcting the expression, `TaskPrioritySortTest` and `TASK_PRIORITY_PAGING_PASS` passed. The probe uses the same rank constant as the controller.

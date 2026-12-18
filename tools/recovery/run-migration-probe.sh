@@ -13,7 +13,7 @@ trap '"$PG_BIN/pg_ctl" -D "$ROOT/data" -m fast -w stop' EXIT
 java -cp "$(cat "$ROOT/classpath")" tools/recovery/MigrationProbe.java "$PORT" > "$ROOT/probe.log" 2>&1
 java -cp "target/classes:$(cat "$ROOT/classpath")" tools/recovery/HibernateSchemaProbe.java "$PORT" > "$ROOT/hibernate.log" 2>&1
 java -cp "target/classes:$(cat "$ROOT/classpath")" tools/recovery/StudyPersistenceProbe.java "$PORT" > "$ROOT/study.log" 2>&1 || { tail -50 "$ROOT/study.log"; exit 1; }
-javac -cp "target/classes:$(cat "$ROOT/classpath")" -d "$ROOT" tools/recovery/ReminderDeliveryProbe.java tools/recovery/ReminderRecoveryProbe.java tools/recovery/GoalPresentationProbe.java tools/recovery/FocusLockProbe.java tools/recovery/TaskTimeCreditProbe.java tools/recovery/GoalModeProbe.java tools/recovery/ScheduleProjectionProbe.java
+javac -cp "target/classes:$(cat "$ROOT/classpath")" -d "$ROOT" tools/recovery/ReminderDeliveryProbe.java tools/recovery/ReminderRecoveryProbe.java tools/recovery/GoalPresentationProbe.java tools/recovery/FocusLockProbe.java tools/recovery/TaskTimeCreditProbe.java tools/recovery/GoalModeProbe.java tools/recovery/ScheduleProjectionProbe.java tools/recovery/TaskSortProbe.java
 java -cp "$ROOT:target/classes:$(cat "$ROOT/classpath")" ReminderRecoveryProbe "$PORT" > "$ROOT/recovery.log" 2>&1 || { tail -50 "$ROOT/recovery.log"; exit 1; }
 java -cp "target/classes:$(cat "$ROOT/classpath")" tools/recovery/ReminderDeliveryProbe.java "$PORT" > "$ROOT/reminders.log" 2>&1 || { tail -50 "$ROOT/reminders.log"; exit 1; }
 java -cp "$ROOT:target/classes:$(cat "$ROOT/classpath")" GoalPresentationProbe "$PORT" > "$ROOT/goals.log" 2>&1 || { tail -50 "$ROOT/goals.log"; exit 1; }
@@ -21,8 +21,10 @@ java -cp "$ROOT:target/classes:$(cat "$ROOT/classpath")" FocusLockProbe "$PORT" 
 java -cp "$ROOT:target/classes:$(cat "$ROOT/classpath")" TaskTimeCreditProbe "$PORT" > "$ROOT/task-time.log" 2>&1 || { tail -50 "$ROOT/task-time.log"; exit 1; }
 java -cp "$ROOT:target/classes:$(cat "$ROOT/classpath")" GoalModeProbe "$PORT" > "$ROOT/goal-mode.log" 2>&1 || { tail -50 "$ROOT/goal-mode.log"; exit 1; }
 java -cp "$ROOT:target/classes:$(cat "$ROOT/classpath")" ScheduleProjectionProbe "$PORT" > "$ROOT/schedule.log" 2>&1 || { tail -50 "$ROOT/schedule.log"; exit 1; }
+java -cp "$ROOT:target/classes:$(cat "$ROOT/classpath")" TaskSortProbe "$PORT" > "$ROOT/task-sort.log" 2>&1 || { tail -50 "$ROOT/task-sort.log"; exit 1; }
 grep -E '^(CLEAN migrations|BASELINE migrations|UPGRADE migrations|V20_BASELINE migrations|V20_UPGRADE migrations|COLUMN_INVENTORY_MATCH)=' "$ROOT/probe.log"
 grep HIBERNATE_VALIDATE_PASS "$ROOT/hibernate.log"
+grep TASK_PRIORITY_PAGING_PASS "$ROOT/task-sort.log"
 grep SCHEDULE_PROJECTION_PASS "$ROOT/schedule.log"
 grep GOAL_MODE_LIFECYCLE_PASS "$ROOT/goal-mode.log"
 grep TASK_TIME_CREDIT_CONCURRENCY_PASS "$ROOT/task-time.log"
