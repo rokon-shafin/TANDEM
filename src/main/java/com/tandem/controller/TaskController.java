@@ -9,6 +9,7 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
+import org.springframework.data.jpa.domain.JpaSort;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
@@ -50,10 +51,15 @@ public class TaskController {
 
     private void populate(Model model, UserAccount viewer) { populate(model, viewer, "", "", null, "deadline", 0); }
     private void populate(Model model, UserAccount viewer, String q, String category, TaskRecord.Status status, String sort, int page) {
-        String property = switch (sort) { case "title" -> "title"; case "priority" -> "priority"; default -> "deadline"; };
-        Sort ordering = Sort.by(property);
-        if ("priority".equals(sort)) ordering = ordering.descending();
-        PageRequest request = PageRequest.of(Math.max(0, Math.min(page, 100000)), PAGE_SIZE, ordering);
+        String sortKey = switch (sort) { case "title" -> "title"; case "priority", "priority-asc", "priority-desc" -> "priority"; default -> "deadline"; };
+        boolean priorityAscending = "priority-asc".equals(sort);
+        String selectedSort = "priority".equals(sort) ? "priority-desc" : sortKey.equals("priority") || sortKey.equals("title") ? sort : "deadline";
+        Sort ordering = sortKey.equals("priority")
+                ? JpaSort.unsafe(priorityAscending ? Sort.Direction.ASC : Sort.Direction.DESC,
+                    "case t.priority when com.tandem.model.TaskRecord.Priority.LOW then 0 when com.tandem.model.TaskRecord.Priority.MEDIUM then 1 when com.tandem.model.TaskRecord.Priority.HIGH then 2 when com.tandem.model.TaskRecord.Priority.CRITICAL then 3 else -1 end")
+                : Sort.by(sortKey).ascending();
+        PageRequest request = PageRequest.of(Math.max(0, Math.min(page, 100000)), PAGE_SIZE,
+                ordering.and(Sort.by("id").ascending()));
         model.addAttribute("tasks", tasks.findVisiblePageTo(viewer.getId(), viewer.getRole()==UserAccount.Role.MASTER_ADMIN,
                 status, category.trim(), q.trim(), request));
         model.addAttribute("statuses", TaskRecord.Status.values());
@@ -61,7 +67,7 @@ public class TaskController {
         model.addAttribute("categories", TaskCategory.values());
         model.addAttribute("currentUser", viewer);
         model.addAttribute("q", q); model.addAttribute("category", category);
-        model.addAttribute("selectedStatus", status); model.addAttribute("sort", sort);
+        model.addAttribute("selectedStatus", status); model.addAttribute("sort", selectedSort);
     }
 
     @GetMapping("/{id}") String detail(@PathVariable Long id, Model model, Authentication auth) {

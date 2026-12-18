@@ -30,7 +30,7 @@
         <label class="task-toolbar-control">Search<input name="q" th:value="${q}" type="search" placeholder="Title, owner, category…"></label>
         <label class="task-toolbar-control">Status<select name="status"><option value="">All statuses</option><option th:each="s:${statuses}" th:value="${s}" th:text="${s.name().replace('_',' ')}" th:selected="${s==selectedStatus}"></option></select></label>
         <label class="task-toolbar-control">Category<select name="category"><option value="">All categories</option><option th:each="cat:${categories}" th:value="${cat.label}" th:text="${cat.label}" th:selected="${category==cat.label}"></option></select></label>
-        <label class="task-toolbar-control">Sort<select name="sort"><option value="deadline" th:selected="${sort=='deadline'}">Nearest deadline</option><option value="priority" th:selected="${sort=='priority'}">Priority</option><option value="title" th:selected="${sort=='title'}">Title</option></select></label>
+        <label class="task-toolbar-control">Sort<select name="sort"><option value="deadline" th:selected="${sort=='deadline'}">Nearest deadline</option><option value="priority-desc" th:selected="${sort=='priority-desc'}">Priority: Critical first</option><option value="priority-asc" th:selected="${sort=='priority-asc'}">Priority: Low first</option><option value="title" th:selected="${sort=='title'}">Title</option></select></label>
         <button class="secondary">Apply filters</button>
       </form>
       <div class="task-list">

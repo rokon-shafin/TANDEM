@@ -45,3 +45,10 @@
 - Serialized per-user focus starts through a user-row lock to prevent overlapping start requests.
 - Added `FocusSessionRecoveryService`, which checks at most 100 stale sessions per minute, locks them, completes at the clock time and applies capped task accounting once.
 - Verification: focused suite 10/10 and full `mvn test` 91/91 pass. PostgreSQL lock/query behavior has not been integration-tested; database service is unavailable.
+
+## 2026-12-18 — Task priority ordering
+
+- Replaced lexicographic enum sorting with a fixed JPQL CASE rank: LOW, MEDIUM, HIGH, CRITICAL.
+- Added explicit “Critical first” and “Low first” choices and a stable ascending task ID tie-breaker for page boundaries; title/deadline sorts also use ID as a secondary key.
+- Sort keys remain allow-listed in the controller. The rank expression uses a fixed `JpaSort.unsafe` expression and no request-provided SQL/JPQL fragment.
+- Verification: `TaskPrioritySortTest` 2/2 and full Maven suite 93/93. The generated database ORDER BY has not been exercised against PostgreSQL because isolated DB infrastructure is unavailable.
