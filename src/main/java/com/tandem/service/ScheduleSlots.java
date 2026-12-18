@@ -9,7 +9,7 @@ final class ScheduleSlots {
     record Busy(LocalTime start, LocalTime end, boolean allDay) {}
     record Slot(LocalTime start, LocalTime end) {}
     private static final int[][] WINDOWS = {{9 * 3600, 12 * 3600}, {13 * 3600, 17 * 3600}};
-    private static final int GAP_SECONDS = 5 * 60;
+    private static final int GAP_SECONDS = 15 * 60;
 
     static Optional<Slot> firstAvailable(List<Busy> busy, int minutes) {
         if (minutes < 1 || minutes > 240 || busy.stream().anyMatch(Busy::allDay)) return Optional.empty();
@@ -21,8 +21,8 @@ final class ScheduleSlots {
             for (Busy period : ordered) {
                 int start = period.start().toSecondOfDay();
                 int end = period.end().toSecondOfDay();
-                if (end + GAP_SECONDS <= cursor || end <= start || start >= window[1]) continue;
-                if (cursor + duration <= Math.min(start, window[1])) {
+                if (end + GAP_SECONDS <= cursor || end <= start || start >= window[1] + GAP_SECONDS) continue;
+                if (cursor + duration <= Math.min(start - GAP_SECONDS, window[1])) {
                     return Optional.of(new Slot(LocalTime.ofSecondOfDay(cursor), LocalTime.ofSecondOfDay(cursor + duration)));
                 }
                 cursor = Math.max(cursor, end + GAP_SECONDS);

@@ -31,7 +31,7 @@ const path = require("node:path");
 const plannerScript = fs.readFileSync(path.join(__dirname, "../../src/main/resources/static/js/planner.js"), "utf8");
 const plannerLayout = require("../../src/main/resources/static/js/planner-layout.js");
 
-function runPage({ timeline = false, date = "1900-01-01" } = {}) {
+function runPage({ timeline = false, date = "1900-01-01", timezone = "UTC" } = {}) {
     const event = { dataset: { start: "09:00", end: "10:00", status: "PENDING", overdue: "true" },
         style: {}, classList: { toggle() {} } };
     const line = { hidden: false, style: {} };
@@ -45,12 +45,12 @@ function runPage({ timeline = false, date = "1900-01-01" } = {}) {
     }
     const document = {
         getElementById: id => elements[id] || null,
-        querySelector: selector => selector === "main" ? { dataset: { timezone: "UTC" } } : null,
+        querySelector: selector => selector === "main" ? { dataset: { timezone } } : null,
         querySelectorAll: selector => selector === ".slot-add" ? [button] : []
     };
     vm.runInNewContext(plannerScript, { document, TandemPlannerLayout: plannerLayout,
         setInterval() {}, Event: class {} });
-    return { event, line, start, end, button };
+    return { event, line, start, end, button, clock: elements.plannerClock };
 }
 
 test("overview initializes without a timeline", () => {
@@ -69,4 +69,12 @@ test("last-hour quick add keeps the end after the start", () => {
     page.button.click();
     assert.equal(page.start.value, "23:00");
     assert.equal(page.end.value, "23:59");
+});
+
+test("an unsupported time zone does not prevent planner controls from working", () => {
+    const page = runPage({ timeline: true, timezone: "Unknown/Zone" });
+    assert.match(page.clock.title, /UTC/);
+    assert.ok(page.clock.textContent);
+    page.button.click();
+    assert.equal(page.start.value, "23:00");
 });

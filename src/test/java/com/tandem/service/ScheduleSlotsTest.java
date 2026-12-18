@@ -23,7 +23,19 @@ class ScheduleSlotsTest {
 
     @Test void overlappingPeriodsExtendTheGapFromTheLatestEnd() {
         var slot = ScheduleSlots.firstAvailable(List.of(busy("09:00", "09:05"), busy("09:04", "09:09")), 30);
-        assertEquals(new ScheduleSlots.Slot(LocalTime.of(9, 14), LocalTime.of(9, 44)), slot.orElseThrow());
+        assertEquals(new ScheduleSlots.Slot(LocalTime.of(9, 24), LocalTime.of(9, 54)), slot.orElseThrow());
+    }
+
+    @Test void leavesFifteenMinutesBeforeAndAfterExistingActivities() {
+        assertEquals(new ScheduleSlots.Slot(LocalTime.of(9, 0), LocalTime.of(9, 15)),
+                ScheduleSlots.firstAvailable(List.of(busy("09:30", "10:00")), 15).orElseThrow());
+        assertEquals(new ScheduleSlots.Slot(LocalTime.of(10, 15), LocalTime.of(10, 31)),
+                ScheduleSlots.firstAvailable(List.of(busy("09:30", "10:00")), 16).orElseThrow());
+    }
+
+    @Test void respectsBufferAtTheEndOfAWorkWindow() {
+        assertEquals(new ScheduleSlots.Slot(LocalTime.of(13, 0), LocalTime.of(13, 30)),
+                ScheduleSlots.firstAvailable(List.of(busy("09:00", "11:40"), busy("12:05", "12:30")), 30).orElseThrow());
     }
 
     @Test void allDayAndOversizedRequestsHaveNoSlot() {
