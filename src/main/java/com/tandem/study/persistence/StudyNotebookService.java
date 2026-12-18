@@ -100,6 +100,21 @@ public class StudyNotebookService {
         return StudyPageSummary.forDate(dated, date);
     }
 
+    @Transactional(readOnly = true)
+    public List<StudyPlannerCard> plannerCards(long ownerId, LocalDate date) {
+        var active = notebooks.findByOwnerIdOrderByCreatedAtDesc(ownerId).stream()
+                .filter(notebook -> notebook.archivedAt == null).toList();
+        if (active.isEmpty()) return List.of();
+        var titles = new HashMap<UUID, String>();
+        for (var notebook : active) titles.put(notebook.id, notebook.title);
+        return pages.findByNotebookIdInAndDateAndArchivedAtIsNull(List.copyOf(titles.keySet()), date).stream()
+                .map(this::load).map(view -> StudyPlannerCard.from(
+                        titles.get(view.revision().page().notebookId()), view.revision().page()))
+                .sorted(Comparator.comparing(StudyPlannerCard::notebookTitle)
+                        .thenComparing(card -> card.summary().pageId()))
+                .toList();
+    }
+
     @Transactional
     public PageView addTopic(UUID pageId, long expected, String title, String notes) {
         var topic = new StudyTopic(UUID.randomUUID(), title, notes, false, List.of());

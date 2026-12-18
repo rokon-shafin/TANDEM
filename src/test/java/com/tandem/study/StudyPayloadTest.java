@@ -26,6 +26,11 @@ class StudyPayloadTest {
         assertEquals("Asia/Dhaka", json.at("/page/zone").asText());
         assertEquals("COMPLETE", json.at("/page/topics/0/history/0/action").asText());
         assertEquals("1970-01-01T00:00:00Z", json.at("/page/topics/0/history/0/at").asText());
+        var card = StudyPayloads.plannerCard(StudyPlannerCard.from("Biology", page));
+        var planner = new ObjectMapper().valueToTree(card);
+        assertEquals("Biology", planner.get("notebookTitle").asText());
+        assertEquals(1, planner.at("/summary/completed").asLong());
+        assertTrue(planner.at("/topics/0/completed").asBoolean());
     }
 
     @Test

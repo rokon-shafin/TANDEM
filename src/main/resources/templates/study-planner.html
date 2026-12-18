@@ -1,10 +1,17 @@
 <section class="panel study-planner" xmlns:th="http://www.thymeleaf.org" th:fragment="studyCards">
   <h2>Study pages</h2>
   <p th:if="${#lists.isEmpty(studySummaries)}">No study pages for this date.</p>
-  <article class="study-topic" th:each="summary : ${studySummaries}">
-    <a th:if="${studyPageLinks[summary.pageId] != null}" th:href="${studyPageLinks[summary.pageId]}">Open study page</a>
-    <p th:text="|${summary.completed} / ${summary.total} topics completed|">Progress</p>
-    <p th:text="|${summary.remaining()} topics remaining|">Topics remaining</p>
-    <progress max="100" th:value="${summary.percent()}">0%</progress>
+  <article class="study-topic" th:each="card : ${studySummaries}">
+    <h3 th:text="${card.notebookTitle}">Notebook</h3>
+    <p th:text="|${card.summary.completed} / ${card.summary.total} topics completed|">Progress</p>
+    <p th:text="|${card.summary.remaining()} topics remaining|">Topics remaining</p>
+    <progress max="100" th:value="${card.summary.percent()}"
+              th:attr="aria-label=|Study progress for ${card.notebookTitle}|">0%</progress>
+    <ul class="study-list">
+      <li th:each="topic : ${card.topics}">
+        <span th:text="${topic.title}">Topic</span>
+        <span class="badge" th:text="${topic.completed ? 'Completed' : 'Remaining'}">Remaining</span>
+      </li>
+    </ul>
   </article>
 </section>

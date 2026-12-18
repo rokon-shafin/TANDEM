@@ -81,6 +81,9 @@ class StudyPersistenceProbe {
                 check(transaction(() -> service.history(topic)).size() == 2, "history retained");
                 check(transaction(() -> service.plannerSummaries(java.util.List.of(notebook.id()), date))
                         .get(0).completed() == 0, "planner progress");
+                var card = transaction(() -> service.plannerCards(owner, date)).get(0);
+                check(card.topics().size() == 1 && !card.topics().get(0).completed(), "planner topic state");
+                check(transaction(() -> service.plannerCards(owner, date.plusDays(1))).isEmpty(), "planner date");
                 transaction(() -> service.archiveTopic(page.id(), 3, topic));
                 check(transaction(() -> service.page(page.id())).revision().page().activeCount() == 0,
                         "archived topic excluded");

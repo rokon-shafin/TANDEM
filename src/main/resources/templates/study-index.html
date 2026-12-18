@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Study notebooks · TANDEM</title>
+  <link rel="stylesheet" href="/css/app.css">
+</head>
+<body>
+<main>
+  <header class="topbar"><a href="/planner">Daily Planner</a></header>
+  <div th:if="${messages != null}" role="alert">
+    <p class="form-error" th:each="message : ${messages}" th:text="${message}">Invalid title</p>
+  </div>
+  <section th:replace="~{study-notebook :: notebookPanel}"></section>
+</main>
+</body>
+</html>

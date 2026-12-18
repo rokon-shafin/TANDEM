@@ -53,11 +53,13 @@ class StudyPresentationTest {
         assertTrue(html.contains("value=\"3\""));
 
         var planner = new Context();
-        planner.setVariable("studySummaries", StudyPageSummary.forDate(List.of(page), page.date()));
+        planner.setVariable("studySummaries", List.of(StudyPlannerCard.from(notebook.title(), page)));
         planner.setVariable("studyPageLinks", Map.of(page.id(), "/study/page"));
         String card = engine().process("study-planner", planner);
         assertTrue(card.contains("1 / 1 topics completed"));
         assertTrue(card.contains("0 topics remaining"));
         assertTrue(card.contains("value=\"100\""));
+        assertTrue(card.contains("Cells"));
+        assertTrue(card.contains("Completed"));
     }
 }

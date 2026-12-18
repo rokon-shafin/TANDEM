@@ -21,6 +21,8 @@ public final class StudyPayloads {
     public record Page(UUID id, UUID notebookId, String date, String zone, List<Topic> topics) {}
     public record PageRevision(Page page, long version, String archivedAt) {}
     public record PlannerSummary(UUID pageId, UUID notebookId, String date, long completed, long total) {}
+    public record PlannerTopic(UUID id, String title, boolean completed) {}
+    public record PlannerCard(String notebookTitle, PlannerSummary summary, List<PlannerTopic> topics) {}
     public record HistoryEntry(Completion event, long actorId) {}
 
     public record NotebookTitle(@NotBlank @Size(max = 160) String title) {}
@@ -54,6 +56,11 @@ public final class StudyPayloads {
     public static PlannerSummary planner(StudyPageSummary summary) {
         return new PlannerSummary(summary.pageId(), summary.notebookId(), summary.date().toString(),
                 summary.completed(), summary.total());
+    }
+
+    public static PlannerCard plannerCard(StudyPlannerCard card) {
+        return new PlannerCard(card.notebookTitle(), planner(card.summary()),
+                card.topics().stream().map(topic -> new PlannerTopic(topic.id(), topic.title(), topic.completed())).toList());
     }
 
     public static HistoryEntry history(StudyNotebookService.RecordedCompletion entry) {
