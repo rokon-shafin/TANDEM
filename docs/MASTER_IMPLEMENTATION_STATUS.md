@@ -139,3 +139,7 @@ Combined business verification passed through V24. The executable JAR builds loc
 Web Planner timeline positioning and overview initialization are fixed with standalone JavaScript regression tests.
 
 A GitHub Actions business-verification workflow is available for future hosted runs. It has not run remotely.
+
+Focus recovery now completes elapsed timed sessions and expired stopwatches without waiting for the 12-hour abandonment limit. Long-paused sessions retain the prior expiration behavior.
+
+V25 and focus recovery passed the combined business verification. Hosted CI, Android compilation and deployed migration compatibility remain unverified.

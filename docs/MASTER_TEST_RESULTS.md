@@ -154,3 +154,11 @@ Android verification found no ADB devices. The initial Gradle run timed out afte
 `node --test tools/recovery/planner-layout.test.cjs` passed 6 tests covering layout, overview initialization, non-today dates and last-hour quick add. Browser visual review remains pending.
 
 The CI workflow YAML parsed locally. Hosted execution remains unverified because this checkout has no configured remote.
+
+## Focus session recovery
+
+`mvn -q -Dtest=FocusSessionAccountingTest test` passed 5 tests. A disposable PostgreSQL probe verified due timed sessions and excluded future, paused and non-expired stopwatch sessions. V25 migration verification follows in the combined run.
+
+## Combined verification through V25
+
+The business runner passed 61 selected Java tests, 8 standalone Kotlin tests, 6 JavaScript tests and all disposable PostgreSQL probes. Clean and synthetic upgrades matched 364 columns and passed Hibernate validation.

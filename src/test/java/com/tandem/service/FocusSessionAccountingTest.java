@@ -76,7 +76,7 @@ class FocusSessionAccountingTest {
         FocusSession stale = new FocusSession(owner, FocusSession.Type.FOCUS, 900, task, "");
         Instant now = stale.getStartedAt().plusSeconds(FocusSession.MAX_STOPWATCH_SECONDS + 1);
         FocusSessionRepository sessions = mock(FocusSessionRepository.class);
-        when(sessions.lockStaleBefore(any(), any())).thenReturn(List.of(stale));
+        when(sessions.lockDue(any(), any())).thenReturn(List.of(stale));
         TaskRepository tasks = mock(TaskRepository.class);
         FocusSessionRecoveryService recovery = new FocusSessionRecoveryService(sessions, tasks,
                 Clock.fixed(now, ZoneOffset.UTC));
@@ -85,6 +85,21 @@ class FocusSessionAccountingTest {
         assertEquals(900, stale.getElapsedSeconds());
         assertTrue(stale.getCompletedAt() != null);
         verify(tasks).creditElapsedSeconds(42L, 900);
-        verify(sessions).lockStaleBefore(eq(now.minusSeconds(FocusSession.MAX_STOPWATCH_SECONDS)), any());
+        verify(sessions).lockDue(now, now.minusSeconds(FocusSession.MAX_STOPWATCH_SECONDS));
     }
+
+    @Test void recoveryFinishesElapsedTimedSessionBeforeStopwatchLimit() {
+        var owner = new UserAccount();
+        var session = new FocusSession(owner, FocusSession.Type.FOCUS, 1500);
+        Instant now = session.getStartedAt().plusSeconds(1501);
+        var sessions = mock(FocusSessionRepository.class);
+        when(sessions.lockDue(any(), any())).thenReturn(List.of(session));
+        var recovery = new FocusSessionRecoveryService(sessions, mock(TaskRepository.class),
+                Clock.fixed(now, ZoneOffset.UTC));
+
+        assertEquals(1, recovery.recoverStaleSessions());
+        assertEquals(1500, session.getElapsedSeconds());
+        assertEquals(now, session.getCompletedAt());
+    }
+
 }

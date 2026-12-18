@@ -17,10 +17,18 @@ public interface FocusSessionRepository extends JpaRepository<FocusSession,Long>
     @EntityGraph(attributePaths={"task","owner"})
     @Query("select s from FocusSession s where s.id=:id")
     Optional<FocusSession> lockWithTaskById(@Param("id") Long id);
-    @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @EntityGraph(attributePaths={"task","owner"})
-    @Query("select s from FocusSession s where s.completedAt is null and s.startedAt < :cutoff order by s.startedAt asc")
-    List<FocusSession> lockStaleBefore(@Param("cutoff") Instant cutoff, Pageable pageable);
+    @Query(value = """
+        select * from focus_sessions s
+        where s.completed_at is null and (
+          (s.paused_at is null and s.started_at +
+            ((cast(s.paused_seconds as bigint) + case when s.session_type = 'STOPWATCH' then 43200 else s.planned_seconds end)
+              * interval '1 second') <= :now)
+          or (s.paused_at is not null and s.started_at <= :pausedCutoff)
+        )
+        order by s.started_at, s.id
+        limit 100 for update skip locked
+        """, nativeQuery = true)
+    List<FocusSession> lockDue(@Param("now") Instant now, @Param("pausedCutoff") Instant pausedCutoff);
     @EntityGraph(attributePaths={"task","owner"}) Optional<FocusSession> findFirstByOwnerIdAndCompletedAtIsNullOrderByStartedAtDesc(Long ownerId);
     @EntityGraph(attributePaths={"task","owner"}) List<FocusSession> findTop20ByOwnerIdAndCompletedAtIsNotNullOrderByStartedAtDesc(Long ownerId);
     @EntityGraph(attributePaths={"task","owner"}) List<FocusSession> findTop500ByCompletedAtIsNotNullOrderByStartedAtDesc();
