@@ -9,6 +9,8 @@ public class ScheduledActivity {
     public enum Status { PENDING, IN_PROGRESS, COMPLETED, SKIPPED }
     public static final int NO_REMINDER=-1;
     @Id @GeneratedValue(strategy=GenerationType.IDENTITY) private Long id;
+ @Embedded private AuditAttribution auditAttribution = new AuditAttribution();
+
     @ManyToOne(fetch=FetchType.LAZY,optional=false) @JoinColumn(name="owner_id",nullable=false) private UserAccount owner;
     @Column(nullable=false,length=160) private String title;
     @Column(length=2000) private String description;
@@ -34,4 +36,5 @@ public class ScheduledActivity {
     public boolean occursOn(LocalDate date){if(date.isBefore(activityDate)||(recurrenceUntil!=null&&date.isAfter(recurrenceUntil)))return false;if(date.equals(activityDate)||recurrence==Recurrence.NONE)return date.equals(activityDate);return switch(recurrence){case DAILY->true;case WEEKDAYS->date.getDayOfWeek().getValue()<=5;case WEEKENDS->date.getDayOfWeek().getValue()>=6;case WEEKLY->date.getDayOfWeek()==activityDate.getDayOfWeek();case CUSTOM->recurrenceDays!=null&&java.util.Arrays.stream(recurrenceDays.split(",")).anyMatch(d->d.equals(date.getDayOfWeek().name()));case NONE->false;};}
     public int getDurationMinutes(){return allDay||startTime==null||endTime==null?0:(int)Duration.between(startTime,endTime).toMinutes();}
     public Long getId(){return id;}public UserAccount getOwner(){return owner;}public String getTitle(){return title;}public String getDescription(){return description;}public LocalDate getActivityDate(){return activityDate;}public LocalTime getStartTime(){return startTime;}public LocalTime getEndTime(){return endTime;}public boolean isAllDay(){return allDay;}public String getCategory(){return category;}public TaskRecord.Priority getPriority(){return priority;}public String getNotes(){return notes;}public TaskRecord getTask(){return task;}public Goal getGoal(){return goal;}public Recurrence getRecurrence(){return recurrence;}public String getRecurrenceDays(){return recurrenceDays;}public LocalDate getRecurrenceUntil(){return recurrenceUntil;}public int getReminderMinutes(){return reminderMinutes;}public Instant getCreatedAt(){return createdAt;}
+ public UserAccount getCreatedBy(){return auditAttribution.getCreatedBy();} public UserAccount getUpdatedBy(){return auditAttribution.getUpdatedBy();} public void setCreatedBy(UserAccount actor){auditAttribution.setCreatedBy(actor);} public void setUpdatedBy(UserAccount actor){auditAttribution.setUpdatedBy(actor);}
 }

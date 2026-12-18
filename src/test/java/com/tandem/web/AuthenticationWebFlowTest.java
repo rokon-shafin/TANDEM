@@ -37,6 +37,7 @@ class AuthenticationWebFlowTest {
     @MockBean PersistentTokenRepository persistentTokens;
     @MockBean RememberMeServices rememberMeServices;
     @MockBean com.tandem.security.LoginRateLimiter loginRateLimiter;
+    @MockBean com.tandem.security.RegistrationRateLimiter registrationRateLimiter;
     @MockBean JdbcTemplate jdbc;
 
     @Controller

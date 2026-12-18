@@ -1,0 +1,25 @@
+# Blockers and risks
+
+Status as of the current verification pass. `mvn -o test` reports **68 tests, 0 failures, 0 errors, 0 skipped**.
+
+1. **The Android client has no backend to talk to.** `TandemApi.kt` declares roughly 70 `api/v1/**` endpoints, but the server exposes none of them: there is no `@RestController` and no `/api` mapping in `src/main/java`. `API.md` confirms "there is no JSON API yet". The mobile app therefore cannot authenticate, load a dashboard, or sync any data. This is the single largest gap in the project and needs a product decision (build the JSON API, or scope the client to what exists) before any further mobile work is worthwhile.
+2. **Uncommitted mixed work.** Only commit is `a9e9573 baseline`. Phase 0 doc moves are staged alongside uncommitted source changes, and `AuditAttribution.java`, `RegistrationRateLimiter.java`, and `ExpiredRememberMeCleanup.java` are untracked even though production code depends on them. A clean checkout of `baseline` does not compile. No rollback boundary exists per phase.
+3. **AuditAttribution mapping unverified.** Many entities embed `AuditAttribution`; V20 adds nullable `created_by`/`updated_by` columns. The entity-to-column mapping and lifecycle behavior have not been exercised against a real database.
+4. **Security session invalidation absent.** Password change revokes persistent remember-me rows but does not invalidate other authenticated HTTP sessions.
+5. **Rate limiter is process-local.** Both limiters keep state in an in-memory map, so the limit is per-instance rather than shared across replicas, and it resets on restart. A `Clock` is now injectable for both, so the window logic is testable, but the shared-store requirement for multi-instance deployment is still unmet. IP trust/proxy configuration is not documented or configurable.
+6. **Attachment DOCX validation buffers the whole upload.** The 10 MB cap bounds it but it can still use substantial heap.
+7. **Database behavior unverified.** No test database/migration run or Hibernate `validate` result has been verified. Keep all schema work in additive Flyway migrations.
+8. **Migration numbering has a gap.** The history runs V1–V12 then jumps to V20, with no V13–V19. Flyway accepts this, but the gap suggests migrations were cherry-picked from another branch lineage. Treat V1–V12 as immutable and add new work as V21 upward.
+9. **Android device-specific behavior unverified.** AlarmManager exact-alarm permission, foreground service start restrictions, notification permission denial, reboot, battery saver and OEM process killing require API-level/device tests. Source has fallback paths but no proof of device reliability.
+10. **Study Notebook is a new subsystem.** It spans schema, access rules, planner transaction sync, markdown sanitizer, reminders, dashboard, mobile and migrations; it is absent and requires a separately sequenced design and implementation.
+11. **Phase 8 acceptance evidence absent.** No Playwright/Lighthouse setup is present, and no before/after screenshots or target scores exist.
+
+## Resolved in this pass
+
+- **Green build.** The suite was red at 58 tests with 3 failures and 3 errors. `PrimaryNavigationTest` and `DashboardRenderingTest` asserted the pre-redesign Overview markup; they now assert the current Overview layout. `AuthenticationWebFlowTest` failed to boot because `AuthController` depends on `RegistrationRateLimiter`, which a `@WebMvcTest` slice does not component-scan; the slice now mocks it. Added `RegistrationRateLimiterTest` and `AttachmentServiceTest`.
+- **CSP regression confirmed and fixed.** `SecurityConfig` sets `script-src 'self'`, but `dashboard.html` carried an inline `<script>` that browsers would refuse to run. The greeting script moved to `/js/overview-greeting.js`. Dynamic progress widths still need inline `style` attributes, so the policy now sets `style-src-attr 'unsafe-inline'` while keeping `style-src 'self'` and `script-src 'self'` strict.
+- **Unreachable workspace modules.** The Overview redesign dropped `/capture`, `/weekly`, `/challenges`, `/learn`, `/knowledge`, and `/shutdown` from every navigation surface. A "Workspace tools" section in System Management restores them behind their existing feature checks.
+- **Orphaned attachment files.** Upload copied bytes after the database insert, so a rollback left a stray file. The copy now happens first, a failed insert deletes the file immediately, and a rollback of a committed insert removes it via transaction synchronization.
+- **Timezone inconsistency.** `Asia/Dhaka` was hardcoded in five places while `app.time-zone` was configured but never read. `TimeZoneResolver` now resolves the zone per account, falling back to the configured default.
+- **Registration rate limiter testability.** `RegistrationRateLimiter` now accepts an injected `Clock`, matching `LoginRateLimiter`.
+- **Documentation drift.** README, ARCHITECTURE, BLOCKERS, PROJECT_STATUS, and CODEBASE_AUDIT now state the verified test count and migration range.

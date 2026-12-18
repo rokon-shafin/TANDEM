@@ -8,6 +8,8 @@ import java.time.*;
 public class ClassRoutine {
     public enum Color { BLUE, MINT, VIOLET, CORAL, AMBER }
     @Id @GeneratedValue(strategy=GenerationType.IDENTITY) private Long id;
+ @Embedded private AuditAttribution auditAttribution = new AuditAttribution();
+
     @ManyToOne(fetch=FetchType.LAZY,optional=false) @JoinColumn(name="owner_id",nullable=false) private UserAccount owner;
     @Enumerated(EnumType.STRING) @Column(nullable=false,length=12) private DayOfWeek weekday;
     @Column(name="start_time",nullable=false) private LocalTime startTime;
@@ -23,4 +25,5 @@ public class ClassRoutine {
     @PreUpdate void touch(){updatedAt=Instant.now();}
     public Long getId(){return id;} public UserAccount getOwner(){return owner;} public DayOfWeek getWeekday(){return weekday;} public LocalTime getStartTime(){return startTime;} public LocalTime getEndTime(){return endTime;} public String getSubject(){return subject;} public String getRoom(){return room;} public String getInstructor(){return instructor;} public Color getColor(){return color;}
     public void update(DayOfWeek weekday,LocalTime startTime,LocalTime endTime,String subject,String room,String instructor,Color color){this.weekday=weekday;this.startTime=startTime;this.endTime=endTime;this.subject=subject;this.room=room;this.instructor=instructor;this.color=color==null?Color.BLUE:color;}
+ public UserAccount getCreatedBy(){return auditAttribution.getCreatedBy();} public UserAccount getUpdatedBy(){return auditAttribution.getUpdatedBy();} public void setCreatedBy(UserAccount actor){auditAttribution.setCreatedBy(actor);} public void setUpdatedBy(UserAccount actor){auditAttribution.setUpdatedBy(actor);}
 }

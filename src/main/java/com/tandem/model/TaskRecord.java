@@ -8,6 +8,8 @@ public class TaskRecord {
     public enum Status { PENDING, IN_PROGRESS, COMPLETED, CANCELLED }
     public enum Priority { LOW, MEDIUM, HIGH, CRITICAL }
     @Id @GeneratedValue(strategy=GenerationType.IDENTITY) private Long id;
+ @Embedded private AuditAttribution auditAttribution = new AuditAttribution();
+
     @Column(nullable=false, length=160) private String title;
     @Column(length=2000) private String description;
     @ManyToOne(fetch=FetchType.LAZY,optional=false) @JoinColumn(name="owner_id",nullable=false) private UserAccount owner;
@@ -23,7 +25,8 @@ public class TaskRecord {
     @Column(name="estimated_minutes") private Integer estimatedMinutes;
     @Column(name="actual_minutes",nullable=false) private int actualMinutes=0;
     @PreUpdate void touch(){updatedAt=Instant.now();}
-    public boolean isOverdue(){return isOverdue(ZoneId.of("Asia/Dhaka"));}
+    /** Overdue relative to the owning account's own timezone. */
+    public boolean isOverdue(){return isOverdue(owner==null?ZoneId.of("Asia/Dhaka"):ZoneId.of(owner.getTimezone()));}
     public boolean isOverdue(ZoneId zone){return deadline!=null && deadline.isBefore(LocalDate.now(zone)) && status!=Status.COMPLETED && status!=Status.CANCELLED;}
     public Long getId(){return id;} public String getTitle(){return title;} public void setTitle(String v){title=v;}
     public String getDescription(){return description;} public void setDescription(String v){description=v;}
@@ -38,4 +41,5 @@ public class TaskRecord {
     public int getActualMinutes(){return actualMinutes;}public void addActualSeconds(long seconds){if(seconds<0)throw new IllegalArgumentException("Elapsed time cannot be negative.");actualMinutes=Math.min(525600,actualMinutes+(int)Math.min(525600-actualMinutes,seconds/60));}
     public Instant getDeletedAt(){return deletedAt;} public void softDelete(){deletedAt=Instant.now();} public void restore(){deletedAt=null;}
     public boolean isHiddenFromMembers(){return hiddenFromMembers;} public void setHiddenFromMembers(boolean value){hiddenFromMembers=value;}
+ public UserAccount getCreatedBy(){return auditAttribution.getCreatedBy();} public UserAccount getUpdatedBy(){return auditAttribution.getUpdatedBy();} public void setCreatedBy(UserAccount actor){auditAttribution.setCreatedBy(actor);} public void setUpdatedBy(UserAccount actor){auditAttribution.setUpdatedBy(actor);}
 }

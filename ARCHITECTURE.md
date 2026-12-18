@@ -22,7 +22,7 @@ flowchart LR
 - `config` and `security`: authentication, remember-me storage, account status, login throttling, and request authorization.
 - `src/main/resources/templates`: server-rendered pages.
 - `static/css` and `static/js`: shared appearance, responsive layout and browser enhancements.
-- `db/migration`: immutable Flyway history. V1–V10 already exist; only future additive migrations should be added.
+- `db/migration`: immutable Flyway history. V1–V12 and V20 already exist; only future additive migrations should be added.
 
 Primary modules include accounts/invitations, dashboard, tasks, goals, calendar, 24-Hour Planner, weekly plan, class routine, habits, focus, time tracking, learning paths, knowledge base, journal, challenges, analytics, achievements, notifications, attachments, reports, and administration/cleanup.
 
@@ -32,7 +32,7 @@ The service worker handles notification clicks only. It does not cache authentic
 
 ## Verification boundaries
 
-The current automated suite has 40 passing tests on a Java 25 bytecode target. Maven tests do not start PostgreSQL or render every page. Repository startup validation, migration execution against a production-like database, role-by-role full-page rendering, browser layout, client-side interactions, and CSP behavior remain unverified. See `AUDIT_REPORT.md` and `TEST_REPORT.md`.
+The current automated suite has 68 passing tests on a Java 25 bytecode target. Maven tests do not start PostgreSQL or render every page. Repository startup validation, migration execution against a production-like database, role-by-role full-page rendering, browser layout, and client-side interactions remain unverified. See `docs/archive/AUDIT_REPORT.md` and `docs/archive/TEST_REPORT.md`.
 
 
 ## Frontend structure

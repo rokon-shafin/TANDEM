@@ -1,0 +1,2263 @@
+package com.tandem.mobile
+
+import android.os.Bundle
+import android.app.TimePickerDialog
+import android.app.DatePickerDialog
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.viewModels
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
+import androidx.activity.compose.BackHandler
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.rememberNavController
+import androidx.navigation.compose.currentBackStackEntryAsState
+import com.tandem.mobile.data.*
+import com.tandem.mobile.ui.*
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.format.DateTimeFormatter
+import kotlinx.coroutines.delay
+import java.time.Instant
+import android.media.MediaPlayer
+import android.net.Uri
+import android.content.Intent
+import android.os.Build
+import android.provider.Settings
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+class MainActivity : ComponentActivity() {
+    private val vm by viewModels<AppViewModel> { AppViewModelFactory((application as TandemApplication).repository, (application as TandemApplication).tokens) }
+    override fun onCreate(savedInstanceState: Bundle?) { super.onCreate(savedInstanceState); setContent { TandemApp(vm, intent?.getBooleanExtra(EXTRA_OPEN_NOTIFICATIONS, false) == true) } }
+    override fun onNewIntent(intent: android.content.Intent) { super.onNewIntent(intent); setIntent(intent); if (intent.getBooleanExtra(EXTRA_OPEN_NOTIFICATIONS, false)) vm.select("Notifications") }
+    companion object { const val EXTRA_OPEN_NOTIFICATIONS = "tandem_open_notifications" }
+}
+
+@Composable private fun TandemApp(vm: AppViewModel, openNotifications: Boolean = false) {
+    val state by vm.state.collectAsStateWithLifecycle()
+    val appContext = LocalContext.current
+    val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    LaunchedEffect(openNotifications, state.signedIn, state.accessLoaded) { if (openNotifications && state.signedIn && state.accessLoaded) vm.select("Notifications") }
+    var lastNotificationAccount by remember { mutableStateOf<Long?>(null) }
+    LaunchedEffect(state.signedIn) {
+        if (state.signedIn) {
+            state.accountId?.let { account ->
+                if (lastNotificationAccount != null && lastNotificationAccount != account) NotificationManagerCompat.from(appContext).cancelAll()
+                lastNotificationAccount = account
+                com.tandem.mobile.notifications.PushTokenRegistrationWorker.enqueue(appContext)
+            }
+        } else if (lastNotificationAccount != null) {
+            NotificationManagerCompat.from(appContext).cancelAll()
+            lastNotificationAccount = null
+        }
+    }
+    val appearanceSettings = state.deviceAppearance.let { TandemSettings(it.theme, it.accent, it.background, it.compact, it.reduceMotion) }
+    TandemTheme(appearanceSettings) {
+        TandemAppBackground {
+        Surface(Modifier.fillMaxSize(), color = Color.Transparent) {
+            when {
+                !state.signedIn -> LoginScreen(state, vm)
+                !state.accessLoaded -> AccessMatrixScreen(state, vm)
+                else -> WorkspaceScreen(state, vm) { if (android.os.Build.VERSION.SDK_INT >= 33) notificationPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS) else appContext.startActivity(android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, appContext.packageName)) }
+            }
+        }
+        }
+    }
+}
+
+@Composable private fun AccessMatrixScreen(state: AppState, vm: AppViewModel) {
+    Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+        if (state.loading) {
+            CircularProgressIndicator()
+            Spacer(Modifier.height(12.dp))
+            Text("Sign-in confirmed. Checking your account access…", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        } else {
+            Text(state.error ?: "TANDEM could not verify your module access.", color = MaterialTheme.colorScheme.error)
+            Spacer(Modifier.height(12.dp))
+            Button(onClick = { vm.refresh() }) { Text("Retry") }
+            TextButton(onClick = { vm.logout() }) { Text("Sign out") }
+        }
+    }
+}
+
+@Composable private fun LoginScreen(state: AppState, vm: AppViewModel) {
+    var email by rememberSaveable { mutableStateOf("") }; var password by rememberSaveable { mutableStateOf("") }
+    Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+        Card(Modifier.fillMaxWidth().widthIn(max = 460.dp), shape = RoundedCornerShape(28.dp), elevation = CardDefaults.cardElevation(8.dp)) {
+            Column(Modifier.padding(26.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                Text("TANDEM", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Black, color = MaterialTheme.colorScheme.primary)
+                Text("Your productivity, together.", style = MaterialTheme.typography.bodyLarge)
+                OutlinedTextField(email, { email = it }, Modifier.fillMaxWidth(), label = { Text("Email") }, singleLine = true)
+                OutlinedTextField(password, { password = it }, Modifier.fillMaxWidth(), label = { Text("Password") }, visualTransformation = PasswordVisualTransformation(), singleLine = true)
+                state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                Button(
+                    onClick = {
+                        val span = AuthDiagnostics.start("login_button")
+                        AuthDiagnostics.complete(span)
+                        vm.login(email, password)
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = !state.authenticating && email.isNotBlank() && password.isNotBlank()
+                ) {
+                    if (state.authenticating) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) else Text("Sign in")
+                }
+                Text("Connects securely to your TANDEM account", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable private fun WorkspaceScreen(state: AppState, vm: AppViewModel, requestNotificationPermission: () -> Unit) {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var distractionFree by rememberSaveable { mutableStateOf(false) }
+    BackHandler(enabled = distractionFree) { distractionFree = false }
+    DisposableEffect(lifecycleOwner, state.navigationModule) {
+        var backgrounded = false
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_STOP -> backgrounded = true
+                Lifecycle.Event.ON_RESUME -> if (backgrounded) {
+                    backgrounded = false
+                    vm.refresh(state.navigationModule)
+                }
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    val currentFocus = state.focus?.current
+    var scheduledFocusId by remember { mutableStateOf<Long?>(null) }
+    LaunchedEffect(currentFocus?.id, currentFocus?.startedAt, currentFocus?.pausedAt, currentFocus?.pausedSeconds, currentFocus?.plannedSeconds) {
+        scheduledFocusId?.takeIf { it != currentFocus?.id }?.let {
+            com.tandem.mobile.notifications.FocusAlarmScheduler.markHandled(context, it)
+            context.stopService(Intent(context, com.tandem.mobile.notifications.FocusAlarmPlaybackService::class.java))
+        }
+        val delaySeconds = currentFocus?.let { focusTimerDelaySeconds(it, Instant.now()) }
+        if (currentFocus == null || delaySeconds == null) {
+            currentFocus?.let { com.tandem.mobile.notifications.FocusTimerNotificationWorker.cancel(context, it.id) }
+            scheduledFocusId = null
+        } else {
+            com.tandem.mobile.notifications.FocusTimerNotificationWorker.schedule(context, currentFocus, delaySeconds)
+            scheduledFocusId = currentFocus.id
+        }
+    }
+    val navController = rememberNavController()
+    val currentBackStackEntry by navController.currentBackStackEntryAsState()
+    val appearance = LocalTandemAppearance.current
+    val visibleModules = availableWorkspaceModules(state.role, state.moduleAccess)
+    var moreOpen by rememberSaveable { mutableStateOf(false) }
+    var showExitConfirmation by rememberSaveable { mutableStateOf(false) }
+    var accountMenu by remember { mutableStateOf(false) }
+    val selectedRoute = navigationRoute(state.navigationModule, visibleModules)
+        ?: visibleModules.firstOrNull()?.route
+        ?: "no-access"
+    val displayModule = state.navigationModule
+    LaunchedEffect(state.navigationModule) { moreOpen = false }
+    BackHandler(enabled = !distractionFree) {
+        when (workspaceBackAction(
+            currentBackStackEntry?.destination?.route,
+            navController.previousBackStackEntry?.destination?.route,
+            distractionFree
+        )) {
+            BackNavigationAction.DISMISS_FOCUS -> Unit // The dedicated Focus BackHandler owns this case.
+            BackNavigationAction.POP_TO_PARENT -> {
+                if (currentBackStackEntry?.destination?.route == "planner" && navController.previousBackStackEntry?.destination?.route == "calendar") vm.select("Calendar")
+                navController.popBackStack(); moreOpen = false
+            }
+            BackNavigationAction.RETURN_TO_MORE -> { navController.popBackStack(); moreOpen = true }
+            BackNavigationAction.GO_TO_TODAY -> {
+                moreOpen = false
+                vm.select("Today")
+                navController.navigate("today") {
+                    popUpTo(navController.graph.startDestinationId) { saveState = true }
+                    launchSingleTop = true
+                    restoreState = true
+                }
+            }
+            BackNavigationAction.CONFIRM_EXIT -> showExitConfirmation = true
+        }
+    }
+    LaunchedEffect(selectedRoute, moreOpen) {
+        if (moreOpen) return@LaunchedEffect
+        if (navController.currentDestination?.route != selectedRoute) {
+            navController.navigate(selectedRoute) {
+                val moreRouteOnStack = navController.currentDestination?.route == MORE_DESTINATION_ROUTE
+                if (moreRouteOnStack) popUpTo(MORE_DESTINATION_ROUTE) { saveState = true }
+                else popUpTo(navController.graph.startDestinationId) { saveState = true }
+                launchSingleTop = true
+                restoreState = true
+            }
+        }
+        if (!moreOpen && state.signedIn && state.accessLoaded) AuthDiagnostics.event("workspace_navigation", "navigation_completed")
+    }
+    fun openNotification(notice: NoticeDto) {
+        val link = notice.link ?: return
+        val uri = runCatching { java.net.URI(link) }.getOrNull() ?: return
+        if (uri.isAbsolute || uri.rawUserInfo != null) return
+        val path = uri.path ?: return
+        val destination = notificationDestinationModule(link) ?: return
+        if (!canOpenWorkspaceModule(destination, state.role, state.moduleAccess)) return
+        if (destination == "Planner") {
+            val date = uri.rawQuery.orEmpty().split('&').firstOrNull { it.startsWith("date=") }?.substringAfter('=')
+                ?.let { runCatching { java.net.URLDecoder.decode(it, Charsets.UTF_8) }.getOrNull() }
+                ?.takeIf { runCatching { LocalDate.parse(it) }.isSuccess }
+            vm.openPlannerDate(date)
+            navController.navigate("planner") { launchSingleTop = true }
+            return
+        }
+        vm.select(destination)
+        visibleModules.firstOrNull { it.label == destination }?.let { module -> navController.navigate(module.route) { launchSingleTop = true } }
+    }
+    var taskDialog by remember { mutableStateOf(false) }; var taskRefreshModule by remember { mutableStateOf("Tasks & Projects") }; var plannerDialog by remember { mutableStateOf(false) }; var plannerRefreshModule by remember { mutableStateOf("Planner") }; var plannerDefaultDate by remember { mutableStateOf(state.plannerDate) }; var plannerDefaultStart by remember { mutableStateOf("09:00") }; var plannerDefaultEnd by remember { mutableStateOf("10:00") }; var plannerToEdit by remember { mutableStateOf<PlannerDto?>(null) }; var habitDialog by remember { mutableStateOf(false) }; var habitToEdit by remember { mutableStateOf<HabitDto?>(null) }; var routineDialog by remember { mutableStateOf(false) }; var routineToEdit by remember { mutableStateOf<RoutineDto?>(null) }; var taskToEdit by remember { mutableStateOf<TaskDto?>(null) }; var passwordDialog by remember { mutableStateOf(false) }
+    Scaffold(containerColor = Color.Transparent, topBar = if (distractionFree) ({ }) else ({
+        TopAppBar(colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface), title = { Column(verticalArrangement = Arrangement.spacedBy(1.dp)) { Text("TANDEM", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp, color = MaterialTheme.colorScheme.primary); Text(if (moreOpen) "Your workspace" else displayModule, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold) } },
+            actions = {
+                IconButton(onClick = { vm.updateAppearance(theme = nextTheme(state.deviceAppearance.theme)) }) {
+                    val theme = state.deviceAppearance.theme.uppercase()
+                    val themeIcon = when (theme) {
+                        "LIGHT" -> Icons.Default.LightMode
+                        "DARK" -> Icons.Default.DarkMode
+                        "GRADIENT" -> Icons.Default.Palette
+                        else -> Icons.Default.SettingsBrightness
+                    }
+                    Icon(themeIcon, contentDescription = "Change appearance · ${theme.lowercase()}")
+                }
+                if (visibleModules.any { it.label == "Notifications" }) IconButton(onClick = { visibleModules.firstOrNull { it.label == "Notifications" }?.let { moreOpen = false; vm.select(it.label); navController.navigate(it.route) { launchSingleTop = true } } }) { BadgedBox(badge = { if (state.notificationUnread > 0) Badge { Text(if (state.notificationUnread > 9) "9+" else state.notificationUnread.toString()) } }) { Icon(Icons.Default.NotificationsNone, "Notifications") } }
+                Box {
+                    IconButton(onClick = { accountMenu = true }) { Icon(Icons.Default.AccountCircle, "Account options") }
+                    DropdownMenu(expanded = accountMenu, onDismissRequest = { accountMenu = false }) {
+                        Text(state.displayName, Modifier.padding(horizontal = 16.dp, vertical = 12.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        HorizontalDivider()
+                        if (visibleModules.any { it.label == "Settings" }) DropdownMenuItem(text = { Text("Settings") }, leadingIcon = { Icon(Icons.Default.Settings, null) }, onClick = {
+                            accountMenu = false
+                            visibleModules.firstOrNull { it.label == "Settings" }?.let { module -> moreOpen = false; vm.select(module.label); navController.navigate(module.route) { launchSingleTop = true } }
+                        })
+                        DropdownMenuItem(text = { Text("Refresh data") }, leadingIcon = { Icon(Icons.Default.Refresh, null) }, onClick = { accountMenu = false; vm.refresh() })
+                        DropdownMenuItem(text = { Text("Sign out") }, leadingIcon = { Icon(Icons.Default.Logout, null) }, onClick = { accountMenu = false; vm.logout() })
+                    }
+                }
+            })
+    }), bottomBar = if (distractionFree) ({ }) else ({
+        val primaryModules = mobileNavigationModules(visibleModules)
+        Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 2.dp) {
+            NavigationBar(containerColor = MaterialTheme.colorScheme.surface, tonalElevation = 0.dp) {
+                primaryModules.forEach { module ->
+                    val label = module.label
+                    val allowed = canOpenWorkspaceModule(label, state.role, state.moduleAccess)
+                    NavigationBarItem(selected = !moreOpen && state.navigationModule == label, onClick = {
+                        if (allowed) {
+                            moreOpen = false
+                            vm.select(label)
+                            navController.navigate(module.route) {
+                                popUpTo(navController.graph.startDestinationId) { saveState = true }
+                                launchSingleTop = true
+                                restoreState = true
+                            }
+                        }
+                    }, enabled = allowed, icon = { Icon(iconFor(label), contentDescription = label) }, label = { Text(label, maxLines = 1, style = MaterialTheme.typography.labelSmall) }, alwaysShowLabel = true,
+                        colors = NavigationBarItemDefaults.colors(selectedIconColor = MaterialTheme.colorScheme.primary, selectedTextColor = MaterialTheme.colorScheme.primary, indicatorColor = MaterialTheme.colorScheme.primaryContainer, unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant, unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant))
+                }
+                NavigationBarItem(selected = moreOpen, onClick = { moreOpen = true; navController.navigate(MORE_DESTINATION_ROUTE) { launchSingleTop = true } },
+                    icon = { Icon(Icons.Default.MoreHoriz, contentDescription = mobileBottomNavigationLabels.last()) }, label = { Text(mobileBottomNavigationLabels.last(), maxLines = 1, style = MaterialTheme.typography.labelSmall) }, alwaysShowLabel = true,
+                    colors = NavigationBarItemDefaults.colors(selectedIconColor = MaterialTheme.colorScheme.primary, selectedTextColor = MaterialTheme.colorScheme.primary, indicatorColor = MaterialTheme.colorScheme.primaryContainer, unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant, unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant))
+            }
+        }
+    })) { padding ->
+        Column(Modifier.fillMaxSize().padding(padding)) {
+            state.error?.let { error -> Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) { Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) { Text(error, Modifier.weight(1f), color = MaterialTheme.colorScheme.onErrorContainer); TextButton(onClick = { vm.refresh() }, enabled = !state.loading) { Text("Retry") }; IconButton(onClick = vm::dismissError) { Icon(Icons.Default.Close, "Dismiss") } } } }
+            if (state.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+            NavHost(
+                navController = navController, startDestination = selectedRoute, modifier = Modifier.weight(1f),
+                enterTransition = { if (appearance.reduceMotion) EnterTransition.None else fadeIn(tween(160)) },
+                exitTransition = { if (appearance.reduceMotion) ExitTransition.None else fadeOut(tween(120)) },
+                popEnterTransition = { if (appearance.reduceMotion) EnterTransition.None else fadeIn(tween(160)) },
+                popExitTransition = { if (appearance.reduceMotion) ExitTransition.None else fadeOut(tween(120)) }
+            ) {
+                composable("today") { if (canOpenWorkspaceModule("Today", state.role, state.moduleAccess)) OverviewScreen(state, vm,
+                    onAddTask = { taskRefreshModule = "Today"; taskDialog = true },
+                    onAddPlanner = { plannerRefreshModule = "Today"; plannerDefaultDate = state.overview?.date ?: state.plannerDate; plannerDefaultStart = "09:00"; plannerDefaultEnd = "10:00"; plannerToEdit = null; vm.loadPlannerOwners(); plannerDialog = true },
+                    onStartFocus = { vm.startFocus("FOCUS", 25 * 60) }) else ModuleUnavailableScreen() }
+                composable("tasks") { if (canOpenWorkspaceModule("Tasks & Projects", state.role, state.moduleAccess)) TasksScreen(state, vm, { taskDialog = true }, { taskToEdit = it }, state.moduleAccess["TASKS_PROJECTS"]?.create == true) else ModuleUnavailableScreen() }
+                composable("goals") { if (canOpenWorkspaceModule("Goals", state.role, state.moduleAccess)) GoalsScreen(state, vm) else ModuleUnavailableScreen() }
+                composable("planner") { if (canOpenWorkspaceModule("Planner", state.role, state.moduleAccess)) PlannerScreen(state, vm,
+                    onAdd = { plannerRefreshModule = "Planner"; plannerDefaultDate = state.plannerDate; plannerDefaultStart = "09:00"; plannerDefaultEnd = "10:00"; plannerToEdit = null; vm.loadPlannerOwners(); plannerDialog = true },
+                    onAddAt = { date, time -> plannerRefreshModule = "Calendar"; plannerDefaultDate = date.toString(); plannerDefaultStart = time.toString(); plannerDefaultEnd = time.plusMinutes(30).toString(); plannerToEdit = null; vm.loadPlannerOwners(); plannerDialog = true },
+                    onEdit = { item -> plannerRefreshModule = "Calendar"; plannerDefaultDate = item.date; plannerToEdit = item; plannerDialog = true },
+                    onEditRoutine = { routine -> routineToEdit = routine; routineDialog = true },
+                    canCreate = state.moduleAccess["PLANNER"]?.create == true) else ModuleUnavailableScreen() }
+                composable("calendar") { if (canOpenWorkspaceModule("Calendar", state.role, state.moduleAccess)) PlannerScreen(state, vm,
+                    onAdd = { plannerRefreshModule = "Calendar"; plannerDefaultDate = state.calendarDate; plannerDefaultStart = "09:00"; plannerDefaultEnd = "10:00"; plannerToEdit = null; vm.loadPlannerOwners(); plannerDialog = true },
+                    onAddAt = { date, time -> plannerRefreshModule = "Calendar"; plannerDefaultDate = date.toString(); plannerDefaultStart = time.toString(); plannerDefaultEnd = time.plusMinutes(30).toString(); plannerToEdit = null; vm.loadPlannerOwners(); plannerDialog = true },
+                    onEdit = { item -> plannerRefreshModule = "Calendar"; plannerDefaultDate = item.date; plannerToEdit = item; plannerDialog = true },
+                    onEditRoutine = { routine -> routineToEdit = routine; routineDialog = true },
+                    canCreate = state.moduleAccess["PLANNER"]?.create == true, calendarMode = true,
+                    onOpenPlanner = { date -> vm.openPlannerDate(date); navController.navigate("planner") { launchSingleTop = true } }) else ModuleUnavailableScreen() }
+                composable("habits") { if (canOpenWorkspaceModule("Habits & Routines", state.role, state.moduleAccess)) HabitsScreen(state, vm, { habitToEdit = null; habitDialog = true }, { routineToEdit = null; routineDialog = true }, { routineToEdit = it; routineDialog = true }, state.routineOwners.isNotEmpty(), { habitToEdit = it; habitDialog = true }) else ModuleUnavailableScreen() }
+                composable("focus") { if (canOpenWorkspaceModule("Focus", state.role, state.moduleAccess)) FocusScreen(state, vm, state.moduleAccess["FOCUS"]?.create == true, state.moduleAccess["FOCUS"]?.edit == true, state.loading, state.error, distractionFree, { distractionFree = !distractionFree }, requestNotificationPermission) else ModuleUnavailableScreen() }
+                composable("insights") { if (canOpenWorkspaceModule("Insights", state.role, state.moduleAccess)) InsightsScreen(state, vm) else ModuleUnavailableScreen() }
+                composable("notifications") { if (canOpenWorkspaceModule("Notifications", state.role, state.moduleAccess)) NotificationsScreen(state, vm, requestNotificationPermission, ::openNotification) else ModuleUnavailableScreen() }
+                composable("users") { if (canOpenWorkspaceModule("User Management", state.role, state.moduleAccess)) AdminScreen(state, vm) else ModuleUnavailableScreen() }
+                composable("settings") { if (canOpenWorkspaceModule("Settings", state.role, state.moduleAccess)) SettingsScreen(state, vm, requestNotificationPermission) { passwordDialog = true } else ModuleUnavailableScreen() }
+                composable(MORE_DESTINATION_ROUTE) { MoreModulesScreen(moreWorkspaceModules(visibleModules), state.navigationModule) { module ->
+                    if (canOpenWorkspaceModule(module.label, state.role, state.moduleAccess)) {
+                        moreOpen = false
+                        vm.select(module.label)
+                        navController.navigate(module.route) { popUpTo(MORE_DESTINATION_ROUTE) { saveState = true }; launchSingleTop = true }
+                    }
+                } }
+                composable("no-access") { ModuleUnavailableScreen() }
+            }
+        }
+    }
+    if (taskDialog) CreateTaskDialog(onDismiss = { taskDialog = false }, onCreate = { title, category, priority, date -> vm.createTask(title, category, priority, date, taskRefreshModule); taskDialog = false })
+    taskToEdit?.let { selected -> EditTaskDialog(selected, { taskToEdit = null }) { value -> vm.updateTask(selected.id, value); taskToEdit = null } }
+    if (plannerDialog) PlannerEditorDialog(plannerToEdit, plannerDefaultDate, plannerDefaultStart, plannerDefaultEnd, state.plannerOwners, state.accountId, { plannerDialog = false; plannerToEdit = null }) { id, ownerId, request -> vm.savePlanner(id, request, ownerId, plannerRefreshModule); plannerDialog = false; plannerToEdit = null }
+    if (habitDialog) HabitEditorDialog(habitToEdit, state.timezone, state.routineOwners, state.accountId, { habitDialog = false; habitToEdit = null }) { ownerId, request -> habitToEdit?.let { vm.updateHabit(it.id, request) } ?: vm.createHabit(request, ownerId); habitDialog = false; habitToEdit = null }
+    if (routineDialog) CreateRoutineDialog(routineToEdit, state.routineOwners, state.accountId, { routineDialog = false; routineToEdit = null }) { request, ownerId -> routineToEdit?.let { if (state.module == "Planner") vm.updateRoutineFromPlanner(it.id, request) else vm.updateRoutine(it.id, request) } ?: vm.createRoutine(request, ownerId); routineDialog = false; routineToEdit = null }
+    if (passwordDialog) ChangePasswordDialog({ passwordDialog = false }) { current, next -> vm.changePassword(current, next); passwordDialog = false }
+    if (showExitConfirmation) AlertDialog(
+        onDismissRequest = { showExitConfirmation = false },
+        title = { Text("Exit TANDEM?") },
+        text = { Text("Do you want to close the app?") },
+        confirmButton = { TextButton(onClick = { showExitConfirmation = false; (context as? android.app.Activity)?.finish() }) { Text("Exit") } },
+        dismissButton = { TextButton(onClick = { showExitConfirmation = false }) { Text("Stay") } }
+    )
+}
+
+@Composable private fun ModuleUnavailableScreen() = PageColumn {
+    ModuleHeading("Module unavailable", "Access is checked by the server and refreshed when module permissions change.")
+    EmptyCard("You do not have View permission for this module. Access may have changed; refresh or contact your administrator.")
+}
+
+@Composable private fun GoalsScreen(state: AppState, vm: AppViewModel) = PageColumn {
+    val canCreate = state.moduleAccess["GOALS"]?.create == true
+    var title by rememberSaveable { mutableStateOf("") }
+    var category by rememberSaveable { mutableStateOf("Personal") }
+    var targetDate by rememberSaveable { mutableStateOf("") }
+    var pendingDelete by remember { mutableStateOf<GoalDto?>(null) }
+    var milestoneGoal by remember { mutableStateOf<GoalDto?>(null) }
+    var editingMilestone by remember { mutableStateOf<Pair<GoalDto, GoalMilestoneDto>?>(null) }
+    var pendingMilestoneDelete by remember { mutableStateOf<GoalMilestoneDto?>(null) }
+    var milestoneTitle by rememberSaveable { mutableStateOf("") }
+    var milestoneDescription by rememberSaveable { mutableStateOf("") }
+    var milestoneDate by rememberSaveable { mutableStateOf("") }
+    ModuleHeading("Goals", "Track milestones and progress for your account.")
+    state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+    ModuleSummaryStrip("Visible goals", listOf(
+        "Goals" to state.goals.size.toString(),
+        "Milestones" to state.goals.sumOf { it.milestones.size }.toString(),
+        "Completed" to state.goals.sumOf { goal -> goal.milestones.count { it.completed } }.toString()
+    ))
+    if (canCreate) DashboardPanel("Create a goal", "Set a clear target and update its progress over time.") {
+        OutlinedTextField(title, { title = it }, Modifier.fillMaxWidth(), label = { Text("Goal title") }, singleLine = true)
+        OutlinedTextField(category, { category = it }, Modifier.fillMaxWidth(), label = { Text("Category") }, singleLine = true)
+        OutlinedTextField(targetDate, { targetDate = it }, Modifier.fillMaxWidth(), label = { Text("Target date (YYYY-MM-DD, optional)") }, singleLine = true)
+        Button(onClick = {
+            val date = targetDate.trim().takeIf { it.isNotEmpty() }
+            if (title.isNotBlank() && category.isNotBlank() && (date == null || runCatching { LocalDate.parse(date) }.isSuccess)) {
+                vm.createGoal(GoalCreate(title.trim(), null, category.trim(), "CUSTOM", date)); title = ""; targetDate = ""
+            }
+        }, enabled = !state.loading && title.isNotBlank() && category.isNotBlank()) { Text("Create goal") }
+    }
+    if (state.loading && state.goals.isEmpty()) LinearProgressIndicator(Modifier.fillMaxWidth())
+    if (state.goals.isEmpty() && !state.loading) DashboardEmpty("No visible goals yet.")
+    state.goals.forEach { goal ->
+        var progress by remember(goal.id, goal.progress) { mutableFloatStateOf(goal.progress.toFloat()) }
+        DashboardPanel(goal.title, "${goal.ownerName} · ${goal.category}${goal.targetDate?.let { " · Target $it" } ?: ""}") {
+            LinearProgressIndicator(progress = { progress.coerceIn(0f, 100f) / 100f }, Modifier.fillMaxWidth())
+            Text("${progress.toInt()}% · ${goal.status}", style = MaterialTheme.typography.labelLarge)
+            if (goal.canEdit) {
+                Slider(value = progress, onValueChange = { progress = it }, valueRange = 0f..100f, steps = 99)
+                Button(onClick = { vm.updateGoalProgress(goal.id, progress.toInt()) }, enabled = !state.loading) { Text("Save progress") }
+            }
+            if (goal.canCreate) OutlinedButton(onClick = { milestoneGoal = goal; editingMilestone = null; milestoneTitle = ""; milestoneDescription = ""; milestoneDate = "" }) { Text("Add milestone") }
+            if (goal.milestones.isNotEmpty()) {
+                HorizontalDivider()
+                Text("Milestones", style = MaterialTheme.typography.titleSmall)
+                goal.milestones.forEach { milestone ->
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Checkbox(checked = milestone.completed, onCheckedChange = { if (!milestone.completed && milestone.canEdit) vm.completeGoalMilestone(milestone.id) }, enabled = milestone.canEdit && !milestone.completed)
+                        Column(Modifier.weight(1f)) {
+                            Text(milestone.title, style = MaterialTheme.typography.bodyMedium)
+                            val detail = listOfNotNull(milestone.targetDate, milestone.description?.takeIf(String::isNotBlank)).joinToString(" · ")
+                            if (detail.isNotBlank()) Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        if (milestone.canEdit) TextButton(onClick = { editingMilestone = goal to milestone; milestoneGoal = goal; milestoneTitle = milestone.title; milestoneDescription = milestone.description.orEmpty(); milestoneDate = milestone.targetDate.orEmpty() }) { Text("Edit") }
+                        if (milestone.canDelete) TextButton(onClick = { pendingMilestoneDelete = milestone }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+                    }
+                }
+            }
+            if (goal.canDelete) TextButton(onClick = { pendingDelete = goal }) { Text("Move to Trash", color = MaterialTheme.colorScheme.error) }
+        }
+    }
+    milestoneGoal?.let { goal -> AlertDialog(
+        onDismissRequest = { milestoneGoal = null; editingMilestone = null },
+        title = { Text(if (editingMilestone == null) "Add milestone" else "Edit milestone") },
+        text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(milestoneTitle, { milestoneTitle = it }, label = { Text("Title") }, singleLine = true)
+            OutlinedTextField(milestoneDescription, { milestoneDescription = it }, label = { Text("Description (optional)") })
+            OutlinedTextField(milestoneDate, { milestoneDate = it }, label = { Text("Target date (YYYY-MM-DD, optional)") }, singleLine = true)
+        } },
+        confirmButton = { TextButton(onClick = {
+            val date = milestoneDate.trim().takeIf(String::isNotEmpty)
+            if (milestoneTitle.isNotBlank() && (date == null || runCatching { LocalDate.parse(date) }.isSuccess)) {
+                val request = GoalMilestoneWrite(milestoneTitle.trim(), milestoneDescription.trim().ifBlank { null }, date)
+                editingMilestone?.second?.id?.let { vm.updateGoalMilestone(it, request) } ?: vm.createGoalMilestone(goal.id, request)
+                milestoneGoal = null; editingMilestone = null
+            }
+        }, enabled = milestoneTitle.isNotBlank() && !state.loading) { Text("Save") } },
+        dismissButton = { TextButton(onClick = { milestoneGoal = null; editingMilestone = null }) { Text("Cancel") } }
+    ) }
+    pendingMilestoneDelete?.let { milestone -> AlertDialog(onDismissRequest = { pendingMilestoneDelete = null },
+        title = { Text("Delete milestone?") }, text = { Text("${milestone.title} will be removed from this goal.") },
+        confirmButton = { TextButton(onClick = { vm.deleteGoalMilestone(milestone.id); pendingMilestoneDelete = null }) { Text("Delete", color = MaterialTheme.colorScheme.error) } },
+        dismissButton = { TextButton(onClick = { pendingMilestoneDelete = null }) { Text("Cancel") } }) }
+    pendingDelete?.let { goal -> AlertDialog(onDismissRequest = { pendingDelete = null },
+        title = { Text("Move goal to Trash?") }, text = { Text("${goal.title} will be soft-deleted and can be restored by its owner or the administrator.") },
+        confirmButton = { TextButton(onClick = { vm.deleteGoal(goal.id); pendingDelete = null }) { Text("Move to Trash") } },
+        dismissButton = { TextButton(onClick = { pendingDelete = null }) { Text("Cancel") } }) }
+}
+
+@Composable private fun MoreModulesScreen(modules: List<WorkspaceModule>, currentModule: String, onOpen: (WorkspaceModule) -> Unit) = PageColumn {
+    ModuleHeading("Your workspace", "Choose a module available to your account.")
+    if (modules.isEmpty()) EmptyCard("No modules are currently available. Refresh access or contact your administrator.")
+    modules.forEach { module ->
+        val detail = when (module.label) {
+            "Habits & Routines" -> "Build daily habits and manage weekly routines."
+            "Insights" -> "Explore progress and trends from your activity."
+            "Notifications" -> "Review reminders and account updates."
+            "User Management" -> "Manage member accounts and sharing access."
+            "Settings" -> "Account, appearance, sounds and privacy."
+            "Goals" -> "Track long-term goals and milestones."
+            else -> "Open ${module.label.lowercase()} tools and details."
+        }
+        TandemCard(
+            modifier = Modifier.fillMaxWidth().clickable { onOpen(module) },
+            containerColor = if (module.label == currentModule) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLow
+        ) {
+            Row(Modifier.fillMaxWidth().padding(LocalTandemSpacing.current.cardPadding), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                Box(Modifier.size(46.dp).clip(RoundedCornerShape(16.dp)).background(if (module.label == currentModule) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.primaryContainer), contentAlignment = Alignment.Center) {
+                    Icon(iconFor(module.label), contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(module.label, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Icon(Icons.Default.ChevronRight, contentDescription = "Open ${module.label}", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+@Composable private fun ModuleHeading(title: String, subtitle: String? = null, modifier: Modifier = Modifier) {
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold, letterSpacing = (-.35).sp)
+        subtitle?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+    }
+}
+
+@Composable private fun OverviewScreen(state: AppState, vm: AppViewModel, onAddTask: () -> Unit, onAddPlanner: () -> Unit, onStartFocus: () -> Unit) = PageColumn {
+    val data = state.overview
+    when (dashboardLoadState(state.loading, state.error, data)) {
+        DashboardLoadState.LOADING -> { SectionTitle("Today"); LinearProgressIndicator(Modifier.fillMaxWidth()); EmptyCard("Loading your day…") }
+        DashboardLoadState.ERROR -> { SectionTitle("Today"); EmptyCard(state.error ?: "Your dashboard could not be loaded."); OutlinedButton(onClick = { vm.refresh("Today") }, Modifier.fillMaxWidth()) { Icon(Icons.Default.Refresh, null); Text("Try again") } }
+        DashboardLoadState.EMPTY -> { SectionTitle("Today"); EmptyCard("Your daily overview will appear here."); OutlinedButton(onClick = { vm.refresh("Today") }, Modifier.fillMaxWidth()) { Icon(Icons.Default.Refresh, null); Text("Refresh") } }
+        DashboardLoadState.CONTENT -> data?.let { overview ->
+            val sections = dashboardSections(state.moduleAccess)
+            val taskView = sections.tasks
+            val quickActions = dashboardQuickActions(state.moduleAccess)
+            val taskCreate = quickActions.task
+            val plannerView = sections.planner
+            val plannerCreate = quickActions.planner
+            val habitsView = sections.habits
+            val focusView = sections.focus
+            val focusCreate = quickActions.focus
+            val notificationView = sections.notifications
+            val insightsView = sections.insights
+            DashboardGreeting(state.displayName, overview.date)
+            if (taskView || notificationView) DashboardMetricsCard(overview, taskView, notificationView)
+            if (focusView) DashboardFocusSummary(overview, focusCreate, onStartFocus)
+            if (taskCreate || plannerCreate || focusCreate) {
+                DashboardPanel("Quick actions", "Shortcuts use the same permission checks as their modules.") {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (taskCreate) FilledTonalButton(onClick = onAddTask, Modifier.weight(1f)) { Icon(Icons.Default.AddTask, null); Spacer(Modifier.width(5.dp)); Text("Task") }
+                        if (plannerCreate) FilledTonalButton(onClick = onAddPlanner, Modifier.weight(1f)) { Icon(Icons.Default.EventAvailable, null); Spacer(Modifier.width(5.dp)); Text("Plan") }
+                        if (focusCreate) FilledTonalButton(onClick = onStartFocus, Modifier.weight(1f)) { Icon(Icons.Default.PlayArrow, null); Spacer(Modifier.width(5.dp)); Text("Focus") }
+                    }
+                }
+            }
+            val todayClasses = overview.todayClasses.orEmpty()
+            if (plannerView || habitsView) {
+                DashboardPanel("Today's schedule", "Activities and recurring classes in ${overview.timezone}.") {
+                    val plannerItems = if (plannerView) overview.schedule else emptyList()
+                    if (plannerItems.isEmpty() && (!habitsView || todayClasses.isEmpty())) DashboardEmpty("Nothing scheduled today.")
+                    plannerItems.forEach { PlannerCard(it, onStatus = if (it.canEdit) ({ vm.updatePlannerStatus(it.id, it.date, if (it.status == "COMPLETED") "PENDING" else "COMPLETED") }) else null, onDelete = if (it.canDelete) ({ vm.deletePlanner(it.id) }) else null, use12HourTime = true) }
+                    if (habitsView) todayClasses.forEach { routine -> DashboardClassCard(routine) }
+                }
+            }
+            if (taskView) {
+                val taskSummary = overview.taskSummary ?: DashboardTaskSummary()
+                val todayTasks = (overview.priorities + taskSummary.todayDeadlines.orEmpty()).distinctBy { it.id }
+                DashboardPanel("Today's priorities & deadlines", "Due today, followed by your highest-priority open tasks.") {
+                    if (todayTasks.isEmpty()) DashboardEmpty("No tasks need attention today.")
+                    todayTasks.forEach { task -> TaskCard(task, onStatus = if (task.canEdit) ({ vm.updateTaskStatus(task.id, if (task.status == "COMPLETED") "PENDING" else "COMPLETED") }) else null, onDelete = if (task.canDelete) ({ vm.deleteTask(task.id) }) else null) }
+                }
+                DashboardPanel("Next deadlines", "Open work due within the next seven days.") {
+                    val deadlines = taskSummary.upcomingDeadlines.orEmpty()
+                    if (deadlines.isEmpty()) DashboardEmpty("No upcoming deadlines this week.")
+                    deadlines.forEach { DashboardDeadlineCard(it) }
+                }
+            }
+            val goals = overview.goals.orEmpty()
+            if (goals.isNotEmpty()) DashboardPanel("Goal progress", "Active goals and their current progress.") {
+                goals.forEach { DashboardGoalCard(it) }
+            } else DashboardPanel("Goal progress", "Active goals and their current progress.") { DashboardEmpty("No active goals yet.") }
+            if (habitsView) DashboardPanel("Habit progress", "This week's completed check-ins against each target.") {
+                if (overview.habits.isEmpty()) DashboardEmpty("No active habits to track yet.")
+                overview.habits.forEach { habit ->
+                    val today = runCatching { LocalDate.parse(habit.todayDate) }.getOrDefault(runCatching { LocalDate.parse(overview.date) }.getOrDefault(accountToday(state.timezone)))
+                    val actions = habitActions(habit, today)
+                    HabitCard(habit, today, if (actions.canComplete || actions.canUndo) ({ vm.toggleHabit(habit.id, today.toString(), "Today") }) else null, null, null, null, null, compact = true)
+                }
+            }
+            val weeklyTrend = overview.weeklyTrend.orEmpty()
+            if (insightsView && weeklyTrend.isNotEmpty()) {
+                WeeklyTrendCard("Tasks completed", weeklyTrend.map { it.label to it.completedTasks }, "${weeklyTrend.sumOf { it.completedTasks }} this week", "tasks")
+                if (focusView) WeeklyTrendCard("Focus time", weeklyTrend.map { it.label to it.focusMinutes }, "${overview.focusMinutes} min today", "minutes")
+            }
+        }
+    }
+}
+
+@Composable private fun DashboardGreeting(displayName: String, date: String) {
+    val greeting = when (LocalTime.now().hour) { in 5..11 -> "Good morning"; in 12..16 -> "Good afternoon"; else -> "Good evening" }
+    val firstName = displayName.trim().substringBefore(' ').ifBlank { "there" }
+    val dateLabel = runCatching { LocalDate.parse(date).format(DateTimeFormatter.ofPattern("EEEE, MMM d", java.util.Locale.getDefault())) }.getOrDefault(date)
+    val colors = MaterialTheme.colorScheme
+    Card(shape = RoundedCornerShape(26.dp), elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)) {
+        Row(Modifier.fillMaxWidth().background(Brush.horizontalGradient(listOf(colors.primary, colors.secondary))).padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Text("TANDEM · TODAY", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, letterSpacing = 1.1.sp, color = colors.onPrimary.copy(alpha = .84f))
+                Text("$greeting, $firstName", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = colors.onPrimary)
+                Text(dateLabel, style = MaterialTheme.typography.bodyMedium, color = colors.onPrimary.copy(alpha = .86f))
+            }
+            Box(Modifier.size(62.dp).clip(RoundedCornerShape(20.dp)).background(Color(0xFF08265E)), contentAlignment = Alignment.Center) {
+                Image(painterResource(R.drawable.tandem_launcher_foreground), contentDescription = "TANDEM collaboration", modifier = Modifier.size(62.dp))
+            }
+        }
+    }
+}
+
+@Composable private fun DashboardPanel(title: String, subtitle: String, content: @Composable ColumnScope.() -> Unit) {
+    Card(shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = .55f)),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)) {
+        Column(Modifier.fillMaxWidth().padding(LocalTandemSpacing.current.cardPadding), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            content()
+        }
+    }
+}
+
+@Composable private fun TandemCard(
+    modifier: Modifier = Modifier,
+    containerColor: Color = MaterialTheme.colorScheme.surfaceContainerLow,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    Card(
+        modifier = modifier.then(if (LocalTandemAppearance.current.reduceMotion) Modifier else Modifier.animateContentSize(tween(150))),
+        shape = MaterialTheme.shapes.medium,
+        colors = CardDefaults.cardColors(containerColor = containerColor),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = .58f)),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+        content = content
+    )
+}
+
+@Composable private fun ModuleSummaryStrip(title: String, stats: List<Pair<String, String>>) {
+    if (stats.isEmpty()) return
+    TandemCard(Modifier.fillMaxWidth()) {
+        Column(Modifier.fillMaxWidth().padding(LocalTandemSpacing.current.cardPadding), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(title, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.SemiBold)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                stats.forEachIndexed { index, (label, value) ->
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(value, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                        Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
+                    }
+                    if (index < stats.lastIndex) VerticalDivider(Modifier.height(34.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                }
+            }
+        }
+    }
+}
+
+@Composable private fun DashboardMetricsCard(data: OverviewDto, taskView: Boolean, notificationView: Boolean) {
+    val summary = data.taskSummary ?: DashboardTaskSummary()
+    Card(shape = RoundedCornerShape(26.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer), elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)) {
+        Column(Modifier.fillMaxWidth().padding(LocalTandemSpacing.current.cardPadding), verticalArrangement = Arrangement.spacedBy(15.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("DAILY PULSE", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onPrimaryContainer, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
+                    Text(if (taskView) "A steady day adds up." else "Your day at a glance.", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onPrimaryContainer, fontWeight = FontWeight.Bold)
+                }
+                Icon(Icons.Default.AutoGraph, null, modifier = Modifier.size(27.dp), tint = MaterialTheme.colorScheme.primary)
+            }
+            if (taskView) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(17.dp)) {
+                Box(Modifier.size(104.dp), contentAlignment = Alignment.Center) {
+                    val trackColor = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = .18f)
+                    val progressColor = MaterialTheme.colorScheme.primary
+                    androidx.compose.foundation.Canvas(Modifier.fillMaxSize().semantics { contentDescription = "${summary.dueTodayCompletionPercent.coerceIn(0, 100)} percent of today's due tasks completed" }) {
+                        val stroke = 11.dp.toPx()
+                        drawArc(trackColor, -90f, 360f, false, style = androidx.compose.ui.graphics.drawscope.Stroke(stroke, cap = androidx.compose.ui.graphics.StrokeCap.Round))
+                        drawArc(progressColor, -90f, 360f * completionFraction(summary), false, style = androidx.compose.ui.graphics.drawscope.Stroke(stroke, cap = androidx.compose.ui.graphics.StrokeCap.Round))
+                    }
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text("${summary.dueTodayCompletionPercent.coerceIn(0, 100)}%", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                        Text(if (summary.dueToday == 0L) "clear" else "complete", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                    }
+                }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(if (summary.dueToday == 0L) "No tasks due today" else "${summary.completedDueToday} of ${summary.dueToday} due tasks", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                    LinearProgressIndicator(progress = { completionFraction(summary) }, modifier = Modifier.fillMaxWidth().height(8.dp).clip(CircleShape), color = MaterialTheme.colorScheme.primary, trackColor = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = .16f))
+                    Text("${summary.pending} pending · ${summary.inProgress} in progress · ${summary.overdue} overdue", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                }
+            }
+            if (taskView) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                DashboardCountTile("All", summary.total, Modifier.weight(1f))
+                DashboardCountTile("Done", summary.completed, Modifier.weight(1f))
+                DashboardCountTile("Late", summary.overdue, Modifier.weight(1f), warning = summary.overdue > 0)
+            }
+            if (notificationView) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                Icon(Icons.Default.NotificationsActive, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                Text("${data.unreadNotifications} unread notifications", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onPrimaryContainer)
+            }
+        }
+    }
+}
+
+@Composable private fun DashboardCountTile(label: String, value: Long, modifier: Modifier = Modifier, warning: Boolean = false) {
+    Column(modifier.clip(RoundedCornerShape(13.dp)).background(if (warning) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surface.copy(alpha = .68f)).padding(horizontal = 10.dp, vertical = 8.dp)) {
+        Text(value.toString(), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = if (warning) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
+        Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable private fun DashboardFocusSummary(data: OverviewDto, canStart: Boolean, onStart: () -> Unit) {
+    val current = data.currentFocus
+    TandemCard(Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth().padding(LocalTandemSpacing.current.cardPadding), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(13.dp)) {
+            Box(Modifier.size(48.dp).clip(RoundedCornerShape(15.dp)).background(MaterialTheme.colorScheme.secondaryContainer), contentAlignment = Alignment.Center) {
+                Icon(Icons.Default.CenterFocusStrong, null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(25.dp))
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text("TODAY'S FOCUS", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Bold, letterSpacing = .8.sp)
+                Text(current?.taskTitle ?: current?.type?.replace('_', ' ')?.lowercase()?.replaceFirstChar { it.uppercase() } ?: "${data.focusMinutes} minutes focused", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                Text(if (current != null) "Session in progress · ${formatFocusClock(focusClock(current, Instant.now()).elapsedSeconds)} elapsed" else "${data.focusMinutes} min · ${if (data.focusMinutes == 0L) "Ready when you are" else "Keep your momentum"}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (canStart && current == null) FilledIconButton(onClick = onStart) { Icon(Icons.Default.PlayArrow, "Start a focus session") }
+            else if (current != null) Icon(Icons.Default.Timelapse, null, tint = MaterialTheme.colorScheme.primary)
+        }
+    }
+}
+
+@Composable private fun DashboardClassCard(routine: RoutineDto) {
+    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer), shape = RoundedCornerShape(16.dp)) {
+        ListItem(
+            leadingContent = { Icon(Icons.Default.School, null, tint = MaterialTheme.colorScheme.secondary) },
+            headlineContent = { Text(routine.subject, fontWeight = FontWeight.SemiBold) },
+            supportingContent = { Text("${displayTime(routine.start)}–${displayTime(routine.end)}${routine.room?.let { " · $it" } ?: ""}${routine.instructor?.let { " · $it" } ?: ""} · ${routine.ownerName}") },
+            colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
+        )
+    }
+}
+
+@Composable private fun DashboardDeadlineCard(task: TaskDto) {
+    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant), shape = RoundedCornerShape(14.dp)) {
+        ListItem(
+            leadingContent = { Icon(Icons.Default.Event, null, tint = MaterialTheme.colorScheme.primary) },
+            headlineContent = { Text(task.title, fontWeight = FontWeight.SemiBold) },
+            supportingContent = { Text("${task.deadline ?: "No date"} · ${task.priority} · ${task.status.replace('_', ' ').lowercase().replaceFirstChar { it.uppercase() }} · ${task.ownerName}") },
+            colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+        )
+    }
+}
+
+@Composable private fun DashboardGoalCard(goal: DashboardGoalDto) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(goal.title, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            Text("${goal.progress.coerceIn(0, 100)}%", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+        }
+        LinearProgressIndicator(progress = { goal.progress.coerceIn(0, 100) / 100f }, modifier = Modifier.fillMaxWidth().height(7.dp).clip(CircleShape))
+        Text("${goal.ownerName}${goal.targetDate?.let { " · target $it" } ?: ""}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable private fun WeeklyTrendCard(title: String, values: List<Pair<String, Long>>, total: String, unit: String) {
+    DashboardPanel(title, "Monday through Sunday · $total") {
+        if (values.isEmpty()) DashboardEmpty("No trend data for this week yet.") else {
+            val maxValue = values.maxOfOrNull { it.second } ?: 0L
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.Bottom) {
+                values.forEach { (label, value) ->
+                    Column(Modifier.weight(1f).semantics { contentDescription = "$label: $value $unit" }, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(value.toString(), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Box(Modifier.fillMaxWidth().height(76.dp), contentAlignment = Alignment.BottomCenter) {
+                            Box(Modifier.fillMaxWidth(.58f).height(76.dp * trendFraction(value, maxValue)).clip(RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp)).background(MaterialTheme.colorScheme.primary))
+                        }
+                        Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable private fun DashboardEmpty(message: String) {
+    Text(message, Modifier.fillMaxWidth().padding(vertical = 8.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+@Composable private fun TasksScreen(state: AppState, vm: AppViewModel, onAdd: () -> Unit, onEdit: (TaskDto) -> Unit, canCreate: Boolean) = PageColumn {
+    var query by rememberSaveable(state.taskQuery) { mutableStateOf(state.taskQuery) }
+    val pageToday = accountToday(state.timezone)
+    val pageOpen = state.tasks.count { it.status != "COMPLETED" }
+    val pageDone = state.tasks.size - pageOpen
+    val pageOverdue = state.tasks.count { task -> task.status != "COMPLETED" && task.deadline?.take(10)?.let { runCatching { LocalDate.parse(it).isBefore(pageToday) }.getOrDefault(false) } == true }
+    var details by remember { mutableStateOf<TaskDto?>(null) }
+    TandemCard(Modifier.fillMaxWidth(), MaterialTheme.colorScheme.primaryContainer) {
+        Column(Modifier.fillMaxWidth().padding(LocalTandemSpacing.current.cardPadding), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Box(Modifier.size(48.dp).clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surface.copy(alpha = .82f)), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Default.TaskAlt, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(25.dp))
+                }
+                Column(Modifier.weight(1f)) {
+                    Text("YOUR WORKBOARD", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onPrimaryContainer, letterSpacing = 1.sp, fontWeight = FontWeight.Bold)
+                    Text("Tasks & Projects", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onPrimaryContainer, fontWeight = FontWeight.Bold)
+                }
+                if (canCreate) FilledTonalButton(onClick = onAdd) { Icon(Icons.Default.Add, null); Text("New") }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TaskOverviewStat("Open", pageOpen, Modifier.weight(1f))
+                TaskOverviewStat("Done", pageDone, Modifier.weight(1f))
+                TaskOverviewStat("Overdue", pageOverdue, Modifier.weight(1f), highlight = pageOverdue > 0)
+            }
+        }
+    }
+    TandemCard(Modifier.fillMaxWidth()) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), label = { Text("Find a task or project") }, leadingIcon = { Icon(Icons.Default.Search, null) }, trailingIcon = { if (query.isNotBlank()) IconButton(onClick = { query = ""; vm.taskSearch("") }) { Icon(Icons.Default.Close, "Clear search") } }, singleLine = true)
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                listOf("All" to null, "Open" to "PENDING", "In progress" to "IN_PROGRESS", "Completed" to "COMPLETED").forEach { (label, value) ->
+                    FilterChip(selected = state.taskStatus == value, onClick = { vm.taskFilter(value) }, label = { Text(label) }, leadingIcon = if (state.taskStatus == value) ({ Icon(Icons.Default.Check, null, Modifier.size(16.dp)) }) else null)
+                }
+                FilledTonalButton(onClick = { vm.taskSearch(query) }) { Text("Search") }
+            }
+        }
+    }
+    if (state.tasks.isEmpty()) EmptyCard("No tasks yet. Add the first task to this workspace.")
+    else {
+        Text("PROJECT GROUPS · ${state.tasks.size} loaded", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+        state.tasks.groupBy { it.category.ifBlank { "Unassigned" } }.toSortedMap().forEach { (project, tasks) ->
+            Row(Modifier.fillMaxWidth().padding(top = 3.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(Icons.Default.FolderOpen, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(19.dp))
+                Text(project, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                AssistChip(onClick = {}, label = { Text("${tasks.size}") })
+            }
+            tasks.forEach { task -> TaskCard(task,
+                onStatus = if (task.canEdit) ({ vm.updateTaskStatus(task.id, if (task.status == "COMPLETED") "PENDING" else "COMPLETED") }) else null,
+                onDelete = if (task.canDelete) ({ vm.deleteTask(task.id) }) else null,
+                onEdit = if (task.canEdit) ({ onEdit(task) }) else null,
+                onDetails = { details = task })
+            }
+        }
+    }
+    details?.let { task ->
+        TaskDetailsDialog(task, onDismiss = { details = null }, onEdit = if (task.canEdit) { { details = null; onEdit(task) } } else null,
+            onComplete = if (task.canEdit) ({ vm.updateTaskStatus(task.id, if (task.status == "COMPLETED") "PENDING" else "COMPLETED"); details = null }) else null)
+    }
+    if (state.taskTotalPages > 1) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center, modifier = Modifier.fillMaxWidth()) { TextButton(onClick = { vm.taskPage(state.taskPage - 1) }, enabled = state.taskPage > 0) { Text("Previous") }; Text("${state.taskPage + 1} / ${state.taskTotalPages}"); TextButton(onClick = { vm.taskPage(state.taskPage + 1) }, enabled = state.taskPage + 1 < state.taskTotalPages) { Text("Next") } }
+}
+
+@Composable private fun TaskOverviewStat(label: String, value: Int, modifier: Modifier = Modifier, highlight: Boolean = false) {
+    Column(modifier.clip(RoundedCornerShape(14.dp)).background(if (highlight) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surface.copy(alpha = .72f)).padding(horizontal = 10.dp, vertical = 9.dp), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+        Text(value.toString(), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = if (highlight) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
+        Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable private fun PlannerModeHeader(
+    calendarMode: Boolean, selected: LocalDate, today: LocalDate, itemCount: Int, classCount: Int,
+    onPrevious: () -> Unit, onToday: () -> Unit, onNext: () -> Unit, onAdd: (() -> Unit)?
+) {
+    val background = if (calendarMode) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.primaryContainer
+    val foreground = if (calendarMode) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onPrimaryContainer
+    TandemCard(Modifier.fillMaxWidth(), background) {
+        Column(Modifier.fillMaxWidth().padding(LocalTandemSpacing.current.cardPadding), verticalArrangement = Arrangement.spacedBy(11.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                Box(Modifier.size(40.dp).clip(RoundedCornerShape(13.dp)).background(MaterialTheme.colorScheme.surface.copy(alpha = .76f)), contentAlignment = Alignment.Center) {
+                    Icon(if (calendarMode) Icons.Default.CalendarMonth else Icons.Default.Schedule, null, tint = MaterialTheme.colorScheme.primary)
+                }
+                Column(Modifier.weight(1f)) {
+                    Text(if (calendarMode) "MONTH AT A GLANCE" else "YOUR DAILY PLAN", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, color = foreground.copy(alpha = .78f))
+                    Text(if (calendarMode) selected.format(DateTimeFormatter.ofPattern("MMMM yyyy")) else selected.format(DateTimeFormatter.ofPattern("EEEE, MMM d")), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = foreground)
+                }
+                if (calendarMode) AssistChip(onClick = {}, label = { Text("$itemCount plans") })
+                else onAdd?.let { FilledTonalButton(onClick = it) { Icon(Icons.Default.Add, null); Text("Plan") } }
+            }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                IconButton(onClick = onPrevious, modifier = Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.surface.copy(alpha = .65f))) { Icon(Icons.Default.ChevronLeft, "Previous ${if (calendarMode) "month" else "day"}") }
+                TextButton(onClick = onToday, modifier = Modifier.weight(1f)) { Text(if (selected == today) "Today" else "Go to today") }
+                if (!calendarMode) Text("$itemCount plans · $classCount classes", style = MaterialTheme.typography.labelMedium, color = foreground.copy(alpha = .85f))
+                IconButton(onClick = onNext, modifier = Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.surface.copy(alpha = .65f))) { Icon(Icons.Default.ChevronRight, "Next ${if (calendarMode) "month" else "day"}") }
+            }
+        }
+    }
+}
+
+@Composable private fun PlannerScreen(state: AppState, vm: AppViewModel, onAdd: () -> Unit, onAddAt: (LocalDate, LocalTime) -> Unit, onEdit: (PlannerDto) -> Unit, onEditRoutine: (RoutineDto) -> Unit, canCreate: Boolean, calendarMode: Boolean = false, onOpenPlanner: ((String) -> Unit)? = null) = PageColumn {
+    val context = rememberTandemDialogContext()
+    val selected = runCatching { LocalDate.parse(if (calendarMode) state.calendarDate else state.plannerDate) }.getOrDefault(accountToday(state.timezone))
+    val today = accountToday(state.timezone)
+    val visiblePlannerRows = if (calendarMode) state.calendarPlanner else state.planner
+    val visibleAccountability = if (calendarMode) state.calendarAccountability else state.accountability
+    val blocks = remember(selected, visiblePlannerRows, state.routines) { plannerBlocks(selected, visiblePlannerRows, state.routines) }
+    val range = remember(selected, calendarMode) { plannerDateRange(selected, if (calendarMode) "MONTH" else "DAY") }
+    val selectedMonth = remember(selected.year, selected.monthValue) { java.time.YearMonth.from(selected) }
+    val monthSchedule = remember(selectedMonth, state.calendarPlanner, state.routines) {
+        plannerMonthSchedule(selectedMonth.atDay(1), state.calendarPlanner, state.routines)
+    }
+    val plannerLoad = plannerLoadState(state.loading, state.error, visiblePlannerRows.isNotEmpty() || state.routines.isNotEmpty())
+    var pendingDelete by remember { mutableStateOf<PlannerBlock?>(null) }
+    var selectedDetails by remember { mutableStateOf<PlannerBlock?>(null) }
+    var currentMinute by remember { mutableIntStateOf(LocalTime.now(runCatching { java.time.ZoneId.of(state.timezone) }.getOrDefault(java.time.ZoneId.systemDefault())).toSecondOfDay() / 60) }
+    LaunchedEffect(state.timezone) {
+        while (true) {
+            currentMinute = LocalTime.now(runCatching { java.time.ZoneId.of(state.timezone) }.getOrDefault(java.time.ZoneId.systemDefault())).toSecondOfDay() / 60
+            delay(60_000)
+        }
+    }
+    val navigationMode = if (calendarMode) "MONTH" else "DAY"
+    PlannerModeHeader(
+        calendarMode = calendarMode, selected = selected, today = today,
+        itemCount = if (calendarMode) monthSchedule.values.sumOf { it.size } else blocks.size,
+        classCount = if (calendarMode) monthSchedule.values.sumOf { day -> day.count { it.routine } } else blocks.count { it.routine },
+        onPrevious = { val target = plannerMove(selected, navigationMode, -1).toString(); if (calendarMode) vm.calendarMonth(target) else vm.plannerWindow(target, "DAY") },
+        onToday = { if (calendarMode) vm.calendarMonth(today.toString()) else vm.plannerWindow(today.toString(), "DAY") },
+        onNext = { val target = plannerMove(selected, navigationMode, 1).toString(); if (calendarMode) vm.calendarMonth(target) else vm.plannerWindow(target, "DAY") },
+        onAdd = if (canCreate) onAdd else null
+    )
+    val accountabilityToday = visibleAccountability.filter { it.date == selected.toString() }
+    if (accountabilityToday.isNotEmpty()) {
+        Text("Work accountability", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        accountabilityToday.forEach { item ->
+            var showHistory by remember(item.id) { mutableStateOf(false) }
+            TandemCard(Modifier.fillMaxWidth()) { Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) { Text(item.title, Modifier.weight(1f), fontWeight = FontWeight.SemiBold); AssistChip(onClick = {}, label = { Text(item.state.replace('_', ' ').lowercase().replaceFirstChar { it.uppercase() }) }) }
+                Text("${item.start ?: ""} – ${item.end ?: ""} · ${item.category}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (item.timedOut) Text("Automatic timeout recorded; a response now will be kept as late history.", style = MaterialTheme.typography.bodySmall)
+                TextButton(onClick = { showHistory = !showHistory; if (showHistory && state.accountabilityEvents[item.id] == null) vm.loadAccountabilityEvents(item.id) }) { Text(if (showHistory) "Hide history" else "Event history") }
+                if (showHistory) state.accountabilityEvents[item.id].orEmpty().forEach { event -> Text("${event.type.replace('_', ' ')} · ${event.occurredAt}${event.actor?.let { " · $it" } ?: ""}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (item.state == "SCHEDULED" || item.state == "IN_PROGRESS") TextButton(onClick = { vm.respondAccountability(item.id, "COMPLETED") }) { Text("Completed") }
+                    if (item.state == "AWAITING_RESPONSE" || item.state == "INCOMPLETE") {
+                        TextButton(onClick = { vm.respondAccountability(item.id, "INCOMPLETE") }) { Text("Incomplete") }
+                        TextButton(onClick = { vm.respondAccountability(item.id, "PARTIALLY_COMPLETED") }) { Text("Partial") }
+                    }
+                    if (item.state == "SCHEDULED") TextButton(onClick = { vm.cancelAccountability(item.id) }) { Text("Cancel") }
+                }
+            } }
+        }
+    }
+    if (plannerLoad == PlannerLoadState.LOADING) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) { CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp); Spacer(Modifier.width(8.dp)); Text("Loading your schedule…", style = MaterialTheme.typography.bodySmall) }
+    if (plannerLoad == PlannerLoadState.ERROR) TandemCard(Modifier.fillMaxWidth()) { Column(Modifier.fillMaxWidth().padding(14.dp), horizontalAlignment = Alignment.CenterHorizontally) { Text("Planner data could not be loaded."); OutlinedButton(onClick = { if (calendarMode) vm.refresh("Calendar") else vm.refresh("Planner") }) { Icon(Icons.Default.Refresh, null); Text("Retry") } } }
+    if (calendarMode) {
+        val days = monthSchedule.keys.toList()
+        TandemCard(Modifier.fillMaxWidth()) {
+            Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp)) { listOf("M", "T", "W", "T", "F", "S", "S").forEach { Text(it, Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.Center, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant) } }
+                days.chunked(7).forEach { week ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp)) { week.forEach { date ->
+                        val dayItems = monthSchedule[date].orEmpty()
+                        val isSelected = date == selected
+                        val inMonth = date.month == selected.month
+                        Surface(onClick = { vm.calendarMonth(date.toString()) }, modifier = Modifier.weight(1f).height(58.dp), shape = RoundedCornerShape(14.dp),
+                            color = when { isSelected -> MaterialTheme.colorScheme.primary; date == today -> MaterialTheme.colorScheme.secondaryContainer; !inMonth -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .24f); else -> MaterialTheme.colorScheme.surfaceContainerLow }) {
+                            Column(Modifier.padding(vertical = 6.dp, horizontal = 2.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(date.dayOfMonth.toString(), fontWeight = if (isSelected || date == today) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (isSelected) MaterialTheme.colorScheme.onPrimary else if (!inMonth) MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .65f) else MaterialTheme.colorScheme.onSurface)
+                                if (dayItems.isEmpty()) Spacer(Modifier.height(5.dp)) else Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    dayItems.take(3).forEach { item ->
+                                        val indicator = when { isSelected -> MaterialTheme.colorScheme.onPrimary; item.overdue -> MaterialTheme.colorScheme.error; item.status == "COMPLETED" -> MaterialTheme.colorScheme.tertiary; item.routine -> MaterialTheme.colorScheme.secondary; else -> MaterialTheme.colorScheme.primary }
+                                        Box(Modifier.size(4.dp).clip(CircleShape).background(indicator))
+                                    }
+                                }
+                            }
+                        }
+                    } } }
+            }
+        }
+        TandemCard(Modifier.fillMaxWidth(), MaterialTheme.colorScheme.surfaceContainerHigh) {
+            Row(Modifier.fillMaxWidth().padding(LocalTandemSpacing.current.cardPadding), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(Modifier.weight(1f)) {
+                    Text(selected.format(DateTimeFormatter.ofPattern("EEEE, MMM d")), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text("${blocks.size} plan${if (blocks.size == 1) "" else "s"} · ${blocks.count { it.routine }} recurring class${if (blocks.count { it.routine } == 1) "" else "es"}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                if (canCreate) Button(onClick = onAdd) { Icon(Icons.Default.Add, null); Text("Add plan") }
+            }
+        }
+        if (onOpenPlanner != null) OutlinedButton(onClick = { onOpenPlanner(selected.toString()) }, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.Schedule, null); Spacer(Modifier.width(8.dp)); Text("Open this day in Planner") }
+        SectionTitle("Your plans")
+        val selectedBlocks = blocks.sortedWith(compareBy<PlannerBlock>({ !it.allDay }, { it.start ?: LocalTime.MIN }, { it.title }))
+        if (selectedBlocks.isEmpty()) EmptyCard("Nothing scheduled for this date.")
+        else selectedBlocks.forEach { block ->
+            PlannerBlockCard(block, onClick = { selectedDetails = block }, onEdit = if (block.routine) { if (block.canEdit) ({ block.routineSource?.let(onEditRoutine) }) else null } else if (block.canEdit) ({ block.source?.let(onEdit) }) else null, onStatus = if (!block.routine && block.canEdit) ({ block.source?.let { vm.updatePlannerStatus(it.id, it.date, if (it.status == "COMPLETED") "PENDING" else "COMPLETED") } }) else null, onDelete = if (block.canDelete) ({ pendingDelete = block }) else null)
+        }
+    } else {
+        TandemCard(Modifier.fillMaxWidth()) { Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) { Icon(Icons.Default.AutoAwesome, null, tint = MaterialTheme.colorScheme.primary); Spacer(Modifier.width(8.dp)); Text("Smart planning suggestions", fontWeight = FontWeight.SemiBold) }
+            Text("Rule-based suggestions use task priority, deadlines, and open work windows. Nothing is scheduled until you approve it.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (state.plannerSuggestions.isEmpty()) Text("No open task fits a suggested slot on this date.", style = MaterialTheme.typography.bodySmall)
+            state.plannerSuggestions.forEach { suggestion ->
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(Modifier.weight(1f)) { Text(suggestion.title, fontWeight = FontWeight.Medium); Text("${displayTime(suggestion.start)}–${displayTime(suggestion.end)} · ${suggestion.reason}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    if (canCreate) TextButton(onClick = { vm.approvePlannerSuggestion(suggestion) }) { Text("Add") }
+                }
+            }
+        } }
+        val allDay = blocks.filter { it.allDay }
+        if (allDay.isNotEmpty()) {
+            SectionTitle("All day")
+            allDay.forEach { PlannerBlockCard(it, onClick = { selectedDetails = it }, onEdit = if (it.routine) null else if (it.canEdit) ({ it.source?.let(onEdit) }) else null, onStatus = if (!it.routine && it.canEdit) ({ it.source?.let { row -> vm.updatePlannerStatus(row.id, row.date, if (row.status == "COMPLETED") "PENDING" else "COMPLETED") } }) else null, onDelete = if (it.canDelete) ({ pendingDelete = it }) else null) }
+        }
+        if (blocks.none { !it.allDay }) EmptyCard(if (allDay.isEmpty()) "Nothing scheduled for this day. Tap a time slot below to add an activity." else "No timed activities. Tap a time slot to add one.")
+        else SectionTitle("24-hour timeline · ${blocks.count { !it.allDay }} activities")
+        TandemCard(Modifier.fillMaxWidth()) {
+            Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.Schedule, null, tint = MaterialTheme.colorScheme.primary)
+                    Spacer(Modifier.width(8.dp))
+                    Column(Modifier.weight(1f)) { Text("DAY TIMELINE", style = MaterialTheme.typography.labelSmall, letterSpacing = 1.sp, fontWeight = FontWeight.Bold); Text("24 hours · half-hour slots", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    AssistChip(onClick = {}, label = { Text("${blocks.count { !it.allDay }} plans") })
+                }
+                PlannerTimeline(blocks.filter { !it.allDay }, selected, today, currentMinute, canCreate, onCreateAt = onAddAt, onSelect = { selectedDetails = it })
+            }
+        }
+        blocks.filter { !it.allDay }.forEach { block -> PlannerBlockCard(block, onClick = { selectedDetails = block }, onEdit = if (block.routine) { if (block.canEdit) ({ block.routineSource?.let(onEditRoutine) }) else null } else if (block.canEdit) ({ block.source?.let(onEdit) }) else null, onStatus = if (!block.routine && block.canEdit) ({ block.source?.let { row -> vm.updatePlannerStatus(row.id, row.date, if (row.status == "COMPLETED") "PENDING" else "COMPLETED") } }) else null, onDelete = if (block.canDelete) ({ pendingDelete = block }) else null, onDuplicate = if (!block.routine && canCreate) ({ block.source?.let { row ->
+            DatePickerDialog(context, { _, year, month, day -> vm.duplicatePlanner(row, LocalDate.of(year, month + 1, day).toString()) }, selected.year, selected.monthValue - 1, selected.dayOfMonth).show()
+        } }) else null) }
+        if (canCreate) Text("Tap any half-hour slot to prefill a new activity.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    pendingDelete?.let { block -> AlertDialog(onDismissRequest = { pendingDelete = null }, title = { Text(if (block.routine) "Delete weekly class?" else "Permanently delete activity?") }, text = { Text(if (block.routine) "${block.title} will be removed from the weekly routine." else "${block.title} will be permanently removed. This action cannot be undone.") }, confirmButton = { TextButton(onClick = { if (block.routine) vm.deleteRoutineFromPlanner(block.id) else vm.deletePlanner(block.id); pendingDelete = null }) { Text("Delete", color = MaterialTheme.colorScheme.error) } }, dismissButton = { TextButton(onClick = { pendingDelete = null }) { Text("Cancel") } }) }
+    selectedDetails?.let { block -> AlertDialog(onDismissRequest = { selectedDetails = null }, title = { Text(block.title) }, text = { Column(verticalArrangement = Arrangement.spacedBy(6.dp)) { Text("${block.date.format(DateTimeFormatter.ofPattern("EEEE, MMM d"))} · ${if (block.allDay) "All day" else "${displayTime(block.start?.toString())}–${displayTime(block.end?.toString())}"}"); Text("${block.ownerName} · ${block.category}"); Text(block.status.replace('_', ' ')); block.description?.takeIf(String::isNotBlank)?.let { Text(it) }; block.source?.let { row -> Text("${row.recurrence.lowercase().replaceFirstChar { it.uppercase() }}${row.recurrenceUntil?.let { " · until $it" } ?: ""}"); row.taskId?.let { Text("Linked task #$it") }; row.goalId?.let { Text("Linked goal #$it") }; if (row.reminderMinutes >= 0) Text(if (row.reminderMinutes == 0) "Reminder at start" else "Reminder ${row.reminderMinutes} min before"); Text("Recurring activity edits apply to the series. Completion status is tracked for this date.", style = MaterialTheme.typography.bodySmall) }; block.routineSource?.let { it.room?.let { room -> Text("Room $room") }; it.instructor?.let { teacher -> Text("Instructor $teacher") } } } }, confirmButton = { TextButton(onClick = { selectedDetails = null }) { Text("Done") } }) }
+}
+
+@Composable private fun HabitsScreen(state: AppState, vm: AppViewModel, onAddHabit: () -> Unit, onAddRoutine: () -> Unit, onEditRoutine: (RoutineDto) -> Unit, canCreate: Boolean, onEditHabit: (HabitDto) -> Unit) = PageColumn {
+    var pendingRoutineDelete by remember { mutableStateOf<RoutineDto?>(null) }
+    var pendingHabitDelete by remember { mutableStateOf<HabitDto?>(null) }
+    Row(verticalAlignment = Alignment.CenterVertically) { ModuleHeading("Habits & Routines", "Build consistency with routines and small daily wins.", Modifier.weight(1f)); if (canCreate) FilledTonalButton(onClick = onAddHabit) { Icon(Icons.Default.Add, null); Text("Habit") } }
+    Text("Build consistency and keep your weekly schedule visible.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    val habitToday = accountToday(state.timezone)
+    val activeHabits = state.habits.filterNot { it.paused || it.archived }
+    val routineToday = state.routines.count { it.weekday.equals(habitToday.dayOfWeek.name, ignoreCase = true) }
+    ModuleSummaryStrip("Today · ${habitToday.format(DateTimeFormatter.ofPattern("EEE, MMM d"))}", listOf(
+        "Active habits" to activeHabits.size.toString(),
+        "Checked in" to activeHabits.count { habitToday.toString() in it.completedDays }.toString(),
+        "Classes" to routineToday.toString()
+    ))
+    if (state.habits.isEmpty()) when (habitLoadState(state.loading, state.error, false)) {
+        HabitLoadState.LOADING -> { LinearProgressIndicator(Modifier.fillMaxWidth()); EmptyCard("Loading your habits…") }
+        HabitLoadState.ERROR -> EmptyCard("Your habits could not be loaded. Check the error message above and retry.")
+        else -> EmptyCard("Choose one small habit to begin. Your completion history stays saved when you pause or archive it.")
+    }
+    else state.habits.forEach { habit ->
+        val today = runCatching { LocalDate.parse(habit.todayDate) }.getOrDefault(accountToday(state.timezone))
+        val actions = habitActions(habit, today)
+        HabitCard(habit, today,
+            onToggle = if (actions.canComplete || actions.canUndo) ({ vm.toggleHabit(habit.id, today.toString()) }) else null,
+            onEdit = if (actions.canEdit) ({ onEditHabit(habit) }) else null,
+            onPause = if (actions.canPause) ({ vm.pauseHabit(habit.id, !habit.paused) }) else null,
+            onArchive = if (actions.canArchive) ({ vm.archiveHabit(habit.id, !habit.archived) }) else null,
+            onDelete = if (actions.canDelete) ({ pendingHabitDelete = habit }) else null)
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) { SectionTitle("Weekly routine"); Spacer(Modifier.weight(1f)); if (canCreate) TextButton(onClick = onAddRoutine) { Icon(Icons.Default.Add, null); Text("Add class") } }
+    if (state.routines.isEmpty()) when (habitLoadState(state.loading, state.error, false)) {
+        HabitLoadState.LOADING -> { LinearProgressIndicator(Modifier.fillMaxWidth()); EmptyCard("Loading your weekly routine…") }
+        HabitLoadState.ERROR -> EmptyCard("Your weekly routine could not be loaded. Check the error message above and retry.")
+        else -> EmptyCard("No classes in the weekly routine yet.")
+    }
+    else routineOwnerSummaries(state.routines).forEach { owner ->
+        TandemCard(Modifier.fillMaxWidth()) {
+            Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) { Text(owner.ownerName, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold); Text("${owner.activeDays} days · ${owner.weeklyMinutes / 60}h ${owner.weeklyMinutes % 60}m", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium) }
+                Row(Modifier.fillMaxWidth().height(88.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.Bottom) {
+                    val maxMinutes = owner.days.maxOfOrNull { it.minutes }?.coerceAtLeast(1) ?: 1
+                    owner.days.forEach { day ->
+                        Column(Modifier.weight(1f).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Bottom) {
+                            Box(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(5.dp)).background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.BottomCenter) {
+                                Box(Modifier.fillMaxWidth().fillMaxHeight((day.minutes.toFloat() / maxMinutes).coerceIn(0.04f, 1f)).clip(RoundedCornerShape(5.dp)).background(MaterialTheme.colorScheme.primary))
+                            }
+                            Text(day.day.name.take(1), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+                owner.days.filter { it.routines.isNotEmpty() }.forEach { day ->
+                    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Text("${day.day.name.lowercase().replaceFirstChar { it.uppercase() }} · ${day.minutes / 60}h ${day.minutes % 60}m", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                        day.routines.forEach { routine ->
+                            ListItem(
+                                leadingContent = { Icon(Icons.Default.School, null, tint = MaterialTheme.colorScheme.primary) },
+                                headlineContent = { Text(routine.subject, fontWeight = FontWeight.SemiBold) },
+                                supportingContent = { Text("${displayTime(routine.start)}–${displayTime(routine.end)}${routine.room?.let { " · $it" } ?: ""}${routine.instructor?.let { " · $it" } ?: ""}") },
+                                trailingContent = { Row { if (routine.canEdit) IconButton(onClick = { onEditRoutine(routine) }) { Icon(Icons.Default.Edit, "Edit class") }; if (routine.canDelete) IconButton(onClick = { pendingRoutineDelete = routine }) { Icon(Icons.Default.DeleteOutline, "Delete class") } } }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+    pendingRoutineDelete?.let { routine -> AlertDialog(onDismissRequest = { pendingRoutineDelete = null }, title = { Text("Permanently delete class?") }, text = { Text("${routine.subject} will be permanently removed from the weekly routine. This action cannot be undone.") }, confirmButton = { TextButton(onClick = { vm.deleteRoutine(routine.id); pendingRoutineDelete = null }) { Text("Delete permanently", color = MaterialTheme.colorScheme.error) } }, dismissButton = { TextButton(onClick = { pendingRoutineDelete = null }) { Text("Cancel") } }) }
+    pendingHabitDelete?.let { habit -> AlertDialog(onDismissRequest = { pendingHabitDelete = null }, title = { Text("Permanently delete habit?") }, text = { Text("${habit.name} and its completion history will be permanently removed. This cannot be undone.") }, confirmButton = { TextButton(onClick = { vm.deleteHabit(habit.id); pendingHabitDelete = null }) { Text("Delete permanently", color = MaterialTheme.colorScheme.error) } }, dismissButton = { TextButton(onClick = { pendingHabitDelete = null }) { Text("Cancel") } }) }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable private fun FocusScreen(state: AppState, vm: AppViewModel, canCreate: Boolean, canEdit: Boolean,
+    loading: Boolean, error: String?, distractionFree: Boolean, onToggleDistractionFree: () -> Unit, requestNotificationPermission: () -> Unit) = PageColumn {
+    val summary = state.focus
+    val current = summary?.current
+    var now by remember { mutableStateOf(Instant.now()) }
+    var type by rememberSaveable { mutableStateOf("FOCUS") }
+    var customMinutes by rememberSaveable { mutableStateOf("25") }
+    var selectedTask by rememberSaveable { mutableStateOf<Long?>(null) }
+    var intention by rememberSaveable { mutableStateOf("") }
+    var showInterruption by remember { mutableStateOf(false) }
+    var showReset by remember { mutableStateOf(false) }
+    var interruptionCategory by rememberSaveable { mutableStateOf("Distraction") }
+    var interruptionMinutes by rememberSaveable { mutableStateOf("0") }
+    var interruptionNotes by rememberSaveable { mutableStateOf("") }
+    val finished = remember { mutableSetOf<Long>() }
+    val context = LocalContext.current
+    val timerNotificationsEnabled = NotificationManagerCompat.from(context).areNotificationsEnabled()
+
+    LaunchedEffect(current?.id, current?.startedAt, current?.pausedAt, current?.pausedSeconds, current?.plannedSeconds) {
+        while (current != null) {
+            now = Instant.now()
+            val clock = focusClock(current, now)
+            if (clock.due && current.id !in finished && canEdit) {
+                finished.add(current.id)
+                vm.finishFocus(current.id)
+                break
+            }
+            delay(1000)
+        }
+    }
+
+    TandemCard(Modifier.fillMaxWidth(), MaterialTheme.colorScheme.primaryContainer) {
+        Row(Modifier.fillMaxWidth().padding(LocalTandemSpacing.current.cardPadding), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(13.dp)) {
+            Box(Modifier.size(48.dp).clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surface.copy(alpha = .8f)), contentAlignment = Alignment.Center) { Icon(Icons.Default.CenterFocusStrong, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(26.dp)) }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text("FOCUS ROOM", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onPrimaryContainer, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                Text("Focus", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onPrimaryContainer, fontWeight = FontWeight.Bold)
+                Text("Protect your attention, one session at a time.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
+            }
+            if (current != null) IconButton(onClick = onToggleDistractionFree) { Icon(if (distractionFree) Icons.Default.FullscreenExit else Icons.Default.Fullscreen, if (distractionFree) "Exit focus mode" else "Enter distraction-free focus") }
+        }
+    }
+    if (loading && summary == null) { LinearProgressIndicator(Modifier.fillMaxWidth()); EmptyCard("Loading your focus session…") }
+    else if (error != null && summary == null) { EmptyCard(error); OutlinedButton(onClick = { vm.refresh("Focus") }, Modifier.fillMaxWidth()) { Icon(Icons.Default.Refresh, null); Text("Try again") } }
+    else if (summary == null) { EmptyCard("Focus history is unavailable. Refresh to try again."); OutlinedButton(onClick = { vm.refresh("Focus") }, Modifier.fillMaxWidth()) { Text("Refresh") } }
+    else if (current == null) {
+        TandemCard { Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("Start a session", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            Text("Choose a focus block or break. Your session is saved to your account.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            OptionRow("Session type", type, listOf("FOCUS", "SHORT_BREAK", "LONG_BREAK", "STOPWATCH")) { type = it; customMinutes = when (it) { "SHORT_BREAK" -> "5"; "LONG_BREAK" -> "15"; "STOPWATCH" -> "0"; else -> "25" } }
+            if (type != "STOPWATCH") {
+                Text("Quick durations", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val presets = when (type) { "SHORT_BREAK" -> listOf(5, 10); "LONG_BREAK" -> listOf(15, 30); else -> listOf(25, 50) }
+                    presets.forEach { minutes -> FilterChip(selected = customMinutes == minutes.toString(), onClick = { customMinutes = minutes.toString() }, label = { Text("$minutes min") }) }
+                }
+                OutlinedTextField(customMinutes, { raw -> customMinutes = raw.filter(Char::isDigit).take(3) }, Modifier.fillMaxWidth(), label = { Text("Custom duration (1–240 minutes)") }, suffix = { Text("min") }, singleLine = true)
+            } else Text("Stopwatch counts upward until you finish the session.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (state.focusTasks.isNotEmpty()) {
+                var taskExpanded by remember { mutableStateOf(false) }
+                ExposedDropdownMenuBox(expanded = taskExpanded, onExpandedChange = { taskExpanded = it }) {
+                    OutlinedTextField(state.focusTasks.firstOrNull { it.id == selectedTask }?.title ?: "No linked task", {}, Modifier.menuAnchor().fillMaxWidth(), readOnly = true, label = { Text("Task (optional)") }, trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(taskExpanded) })
+                    ExposedDropdownMenu(expanded = taskExpanded, onDismissRequest = { taskExpanded = false }) {
+                        DropdownMenuItem(text = { Text("No linked task") }, onClick = { selectedTask = null; taskExpanded = false })
+                        state.focusTasks.forEach { task -> DropdownMenuItem(text = { Text(task.title, maxLines = 1) }, onClick = { selectedTask = task.id; taskExpanded = false }) }
+                    }
+                }
+            }
+            OutlinedTextField(intention, { intention = it.take(500) }, Modifier.fillMaxWidth(), label = { Text("Intention or notes (optional)") }, minLines = 2, maxLines = 4)
+            val seconds = if (type == "STOPWATCH") 0 else (customMinutes.toIntOrNull()?.takeIf { it in 1..240 } ?: 0) * 60
+            Button(onClick = { vm.startFocus(type, seconds, selectedTask, intention.trim().ifBlank { null }) }, enabled = canCreate && validFocusDuration(type, seconds) && !loading, modifier = Modifier.fillMaxWidth()) {
+                Icon(Icons.Default.PlayArrow, null); Text(if (type == "STOPWATCH") "Start stopwatch" else "Start ${customMinutes.ifBlank { "0" }} minute session")
+            }
+            if (!canCreate) Text("You need Create permission to start a session.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+        } }
+    } else {
+        val clock = focusClock(current, now)
+        val isStopwatch = current.type == "STOPWATCH" || current.plannedSeconds <= 0
+        val shown = if (isStopwatch || current.pausedAt != null) clock.elapsedSeconds else clock.remainingSeconds ?: clock.elapsedSeconds
+        if (!timerNotificationsEnabled && !isStopwatch) Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
+            Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Timer notifications are disabled. Android may not alert you while TANDEM is in the background.", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                TextButton(onClick = { runCatching { context.startActivity(android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName)) } }) { Text("Settings") }
+            }
+        }
+        TandemCard(containerColor = MaterialTheme.colorScheme.primaryContainer) {
+            Column(Modifier.fillMaxWidth().padding(LocalTandemSpacing.current.cardPadding), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(13.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(if (current.type == "FOCUS") "FOCUS SESSION" else "${current.type.replace('_', ' ')} SESSION", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                        Text(if (current.pausedAt != null) "Paused" else "In progress", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = .8f))
+                    }
+                    AssistChip(onClick = {}, label = { Text(if (isStopwatch) "Stopwatch" else "${current.plannedSeconds / 60} min") }, leadingIcon = { Icon(Icons.Default.Timer, null) })
+                }
+                Box(Modifier.size(244.dp).semantics { contentDescription = if (isStopwatch) "Elapsed time ${formatFocusClock(shown)}" else "${formatFocusClock(clock.remainingSeconds ?: 0)} remaining" }, contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(progress = { if (isStopwatch) (clock.elapsedSeconds % 3600 / 3600f) else clock.progress }, modifier = Modifier.fillMaxSize(), strokeWidth = 13.dp, trackColor = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = .14f))
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(formatFocusClock(shown), style = MaterialTheme.typography.displayMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer, maxLines = 1)
+                        Text(if (current.pausedAt != null) "Paused" else if (isStopwatch) "Elapsed" else "Remaining", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = .8f))
+                        if (!isStopwatch) Text("${(clock.progress * 100).toInt()}% complete", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                    }
+                }
+                Text(if (current.pausedAt != null) "Session paused" else "Stay with this session", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                current.taskTitle?.takeIf(String::isNotBlank)?.let { AssistChip(onClick = {}, label = { Text(it, maxLines = 1) }, leadingIcon = { Icon(Icons.Default.TaskAlt, null) }) }
+                current.notes?.takeIf(String::isNotBlank)?.let { Text(it, Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.surface.copy(alpha = .68f)).padding(12.dp), style = MaterialTheme.typography.bodyMedium) }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) { AssistChip(onClick = {}, label = { Text("${current.interruptionCount} interruption${if (current.interruptionCount == 1) "" else "s"}") }, leadingIcon = { Icon(Icons.Default.Bolt, null) }) }
+                if (canEdit) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = { vm.toggleFocusPause(current.id, current.pausedAt != null) }, Modifier.weight(1f), enabled = !loading) { Icon(if (current.pausedAt == null) Icons.Default.Pause else Icons.Default.PlayArrow, null); Text(if (current.pausedAt == null) "Pause" else "Resume") }
+                        OutlinedButton(onClick = { showReset = true }, Modifier.weight(1f), enabled = !loading) { Icon(Icons.Default.RestartAlt, null); Text("Reset") }
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = { showInterruption = true }, Modifier.weight(1f), enabled = !loading) { Icon(Icons.Default.ReportProblem, null); Text("Log interruption") }
+                        Button(onClick = { vm.finishFocus(current.id) }, Modifier.weight(1f), enabled = !loading) { Icon(Icons.Default.Stop, null); Text("Finish") }
+                    }
+                }
+            }
+        }
+    }
+
+    val todaySeconds = (summary?.todayFocusedSeconds ?: 0L) + if (current?.type == "FOCUS") focusClock(current, now).elapsedSeconds else 0L
+    SectionTitle("Focus insights")
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        MetricCard("Today", "${todaySeconds / 60} min", Modifier.weight(1f))
+        MetricCard("All time", "${(summary?.totalFocusedSeconds ?: 0L) / 60} min", Modifier.weight(1f))
+    }
+    MetricCard("Recent sessions", "${summary?.recent?.size ?: 0}", Modifier.fillMaxWidth())
+    SectionTitle("Session history")
+    if (summary?.recent.isNullOrEmpty()) EmptyCard("Completed and interrupted sessions will appear here.")
+    else summary!!.recent.take(20).forEach { item ->
+        TandemCard { ListItem(leadingContent = { Icon(if (item.type == "FOCUS") Icons.Default.CenterFocusStrong else Icons.Default.Coffee, null, tint = MaterialTheme.colorScheme.primary) },
+            headlineContent = { Text(item.type.replace('_', ' '), fontWeight = FontWeight.SemiBold) },
+            supportingContent = { Text("${item.ownerName} · ${formatFocusClock(item.elapsedSeconds.toLong())} · ${item.startedAt.replace('T', ' ').take(16)}${item.completedAt?.let { " · Completed" } ?: " · Interrupted"}${item.taskTitle?.let { "\nTask · $it" } ?: ""}${item.notes?.let { "\n$it" } ?: ""}${if (item.interruptionCount > 0) " · ${item.interruptionCount} interruption(s)" else ""}") }) }
+    }
+    if (!summary?.interruptions.isNullOrEmpty()) {
+        SectionTitle("Recent interruptions")
+        summary!!.interruptions.take(10).forEach { entry -> TandemCard { ListItem(headlineContent = { Text(entry.category) }, supportingContent = { Text("${entry.durationMinutes} min · ${entry.occurredAt.replace('T', ' ').take(16)}${entry.notes?.let { "\n$it" } ?: ""}") }) } }
+    }
+
+    var showAlarmSettings by rememberSaveable { mutableStateOf(false) }
+    TandemCard(Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth().padding(LocalTandemSpacing.current.cardPadding), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Icon(Icons.Default.NotificationsActive, null, tint = MaterialTheme.colorScheme.primary)
+            Column(Modifier.weight(1f)) { Text("Completion alarm", fontWeight = FontWeight.SemiBold); Text("Choose and preview your Focus sound", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            TextButton(onClick = { showAlarmSettings = !showAlarmSettings }) { Text(if (showAlarmSettings) "Hide" else "Sounds") }
+        }
+    }
+    if (showAlarmSettings) FocusAlarmSettings(requestNotificationPermission)
+
+    if (showReset && current != null) AlertDialog(onDismissRequest = { showReset = false }, title = { Text("Reset this timer?") }, text = { Text("The session will keep its notes and task, and its timer will start again now.") }, confirmButton = { Button(onClick = { vm.resetFocus(current.id); showReset = false }) { Text("Reset timer") } }, dismissButton = { TextButton(onClick = { showReset = false }) { Text("Cancel") } })
+    if (showInterruption && current != null) AlertDialog(onDismissRequest = { showInterruption = false }, title = { Text("Log interruption") }, text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedTextField(interruptionCategory, { interruptionCategory = it.take(60) }, label = { Text("What interrupted you?") }, singleLine = true)
+        OutlinedTextField(interruptionMinutes, { interruptionMinutes = it.filter(Char::isDigit).take(4) }, label = { Text("Minutes") }, singleLine = true)
+        OutlinedTextField(interruptionNotes, { interruptionNotes = it.take(500) }, label = { Text("Notes (optional)") }, minLines = 2)
+    } }, confirmButton = { Button(onClick = { vm.recordFocusInterruption(current.id, interruptionCategory, interruptionMinutes.toIntOrNull() ?: 0, interruptionNotes.trim().ifBlank { null }); showInterruption = false }, enabled = interruptionCategory.isNotBlank() && (interruptionMinutes.toIntOrNull() ?: 0) <= 1440) { Text("Save") } }, dismissButton = { TextButton(onClick = { showInterruption = false }) { Text("Cancel") } })
+}
+
+@Composable private fun InsightsScreen(state: AppState, vm: AppViewModel) = PageColumn {
+    val context = rememberTandemDialogContext()
+    ModuleHeading("Insights", "Trends and progress from your visible activity.")
+    Text("Recorded activity and current progress, using ${state.timezone ?: "your account timezone"}.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+    val today = insightDateRange("today", Instant.now(), state.timezone)?.to ?: LocalDate.now()
+    var customFrom by rememberSaveable(state.timezone) { mutableStateOf(state.insightFrom ?: today.minusDays(6).toString()) }
+    var customTo by rememberSaveable(state.timezone) { mutableStateOf(state.insightTo ?: today.toString()) }
+    val customValid = insightDateRange("custom", Instant.now(), state.timezone, customFrom, customTo) != null
+    TandemCard { Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("Date range", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("today" to "Today", "last7" to "7 days", "last30" to "30 days", "custom" to "Custom").forEach { (key, label) ->
+                FilterChip(selected = state.insightRange == key, onClick = {
+                    if (key == "custom") vm.selectInsightRange("custom", customFrom, customTo)
+                    else vm.selectInsightRange(key)
+                }, label = { Text(label) })
+            }
+        }
+        if (state.insightRange == "custom") {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { val current = runCatching { LocalDate.parse(customFrom) }.getOrDefault(today.minusDays(6)); DatePickerDialog(context, { _, y, m, d -> customFrom = LocalDate.of(y, m + 1, d).toString() }, current.year, current.monthValue - 1, current.dayOfMonth).show() }, Modifier.weight(1f)) { Text("From · $customFrom", maxLines = 1) }
+                OutlinedButton(onClick = { val current = runCatching { LocalDate.parse(customTo) }.getOrDefault(today); DatePickerDialog(context, { _, y, m, d -> customTo = LocalDate.of(y, m + 1, d).toString() }, current.year, current.monthValue - 1, current.dayOfMonth).show() }, Modifier.weight(1f)) { Text("To · $customTo", maxLines = 1) }
+            }
+            Button(onClick = { vm.selectInsightRange("custom", customFrom, customTo) }, enabled = customValid && !state.loading, modifier = Modifier.fillMaxWidth()) { Text("Apply custom range") }
+        }
+    } }
+
+    val data = state.insight
+    if (data == null && state.loading) { LinearProgressIndicator(Modifier.fillMaxWidth()); EmptyCard("Loading your insights…") }
+    else if (data == null && state.error != null) { EmptyCard("Insights could not be loaded."); OutlinedButton(onClick = { vm.refresh("Insights") }, Modifier.fillMaxWidth()) { Icon(Icons.Default.Refresh, null); Text("Retry") } }
+    else if (data == null) { EmptyCard("No analytics are available yet."); OutlinedButton(onClick = { vm.refresh("Insights") }, Modifier.fillMaxWidth()) { Text("Refresh") } }
+    else {
+        ModuleSummaryStrip("Selected period · ${insightDateLabel(data.from)} – ${insightDateLabel(data.to)}", listOfNotNull(
+            data.completedTasks?.let { "Completed tasks" to it.toString() },
+            data.focusMinutes?.let { "Focus minutes" to it.toString() },
+            data.habitConsistencyPercent?.let { "Habit consistency" to "$it%" }
+        ).take(3))
+        Text("Selected period · ${insightDateLabel(data.from)} – ${insightDateLabel(data.to)} · ${data.timezone}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (data.taskTotal != null) {
+            SectionTitle("Tasks")
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                MetricCard("Current total", data.taskTotal.toString(), Modifier.weight(1f))
+                MetricCard("Completed", (data.completedTaskRecords ?: 0L).toString(), Modifier.weight(1f))
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                data.completionPercent?.let { MetricCard("Completion", "$it%", Modifier.weight(1f)) }
+                data.completedTasks?.let { MetricCard("Completed in range", it.toString(), Modifier.weight(1f)) }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                data.createdTasks?.let { MetricCard("Created in range", it.toString(), Modifier.weight(1f)) }
+                data.overdueTasks?.let { MetricCard("Overdue now", it.toString(), Modifier.weight(1f)) }
+            }
+            data.taskTrend?.let { InsightTaskChart(it) }
+            if (data.estimatedMinutes != null && data.actualMinutes != null) {
+                SectionTitle("Task estimates and tracked totals")
+                InsightTimeComparison(data.estimatedMinutes, data.actualMinutes)
+                Text("These are current task record totals; the selected range applies to the activity chart above.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        if (data.activeGoals != null) {
+            SectionTitle("Goals")
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                MetricCard("Active goals", data.activeGoals.toString(), Modifier.weight(1f))
+                data.goalProgress?.let { MetricCard("Average progress", "$it%", Modifier.weight(1f)) }
+            }
+            data.goalProgress?.let { ProgressCard("Current goal progress", it, 100) }
+            if (data.activeGoals == 0L) EmptyCard("There are no active goals in the visible data.")
+        }
+        if (data.focusMinutes != null) {
+            SectionTitle("Focus")
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                MetricCard("Focus time", "${data.focusMinutes} min", Modifier.weight(1f))
+                data.focusSessions?.let { MetricCard("Sessions", it.toString(), Modifier.weight(1f)) }
+            }
+            data.focusTrend?.let { InsightFocusChart(it) }
+        }
+        if (data.activeHabits != null) {
+            SectionTitle("Habits")
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                MetricCard("Visible habits", data.activeHabits.toString(), Modifier.weight(1f))
+                data.habitCompletions?.let { MetricCard("Check-ins in range", it.toString(), Modifier.weight(1f)) }
+            }
+            data.habitConsistencyPercent?.let { ProgressCard("Daily / selected-day consistency", it, 100) }
+            data.habitTrend?.let { InsightHabitChart(it) }
+            if (data.habitConsistencyPercent == null) Text("Consistency is unavailable when there are no scheduled daily or selected-day check-ins in this range.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        data.learningProgress?.let { progress ->
+            SectionTitle("Learning")
+            ProgressCard("Average topic progress", progress, 100)
+        }
+        if (data.interruptions != null) {
+            SectionTitle("Interruptions")
+            MetricCard("Logged in range", data.interruptions.toString(), Modifier.fillMaxWidth())
+            val types = data.distractionTypes.orEmpty().entries.sortedByDescending { it.value }
+            if (types.isEmpty()) EmptyCard("No interruptions were logged in this period.")
+            else types.forEach { (category, count) ->
+                TandemCard { Column(Modifier.fillMaxWidth().padding(14.dp)) {
+                    Row { Text(category, Modifier.weight(1f), fontWeight = FontWeight.SemiBold); Text(count.toString()) }
+                    LinearProgressIndicator(progress = { chartBarFraction(count, types.maxOf { it.value }) }, Modifier.fillMaxWidth().padding(top = 8.dp))
+                } }
+            }
+        }
+    }
+}
+
+@Composable private fun InsightTaskChart(buckets: List<InsightTaskBucketDto>) {
+    SectionTitle("Task activity")
+    if (buckets.isEmpty()) { EmptyCard("No task activity in this period."); return }
+    TandemCard { Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Created and completed by day or week", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        val maxValue = buckets.maxOfOrNull { maxOf(it.created, it.completed) } ?: 0L
+        val gridColor = MaterialTheme.colorScheme.outlineVariant
+        val createdColor = MaterialTheme.colorScheme.tertiary
+        val completedColor = MaterialTheme.colorScheme.primary
+        Canvas(Modifier.fillMaxWidth().height(132.dp).semantics { contentDescription = "Task activity chart, created and completed tasks" }) {
+            val plotHeight = size.height - 8.dp.toPx(); val step = size.width / buckets.size.coerceAtLeast(1); val barWidth = (step * .26f).coerceAtLeast(2.dp.toPx())
+            for (line in 0..3) { val y = plotHeight - plotHeight * line / 3f; drawLine(gridColor, androidx.compose.ui.geometry.Offset(0f, y), androidx.compose.ui.geometry.Offset(size.width, y), 1.dp.toPx()) }
+            buckets.forEachIndexed { index, item ->
+                val center = step * (index + .5f); val createdHeight = plotHeight * chartBarFraction(item.created, maxValue); val completedHeight = plotHeight * chartBarFraction(item.completed, maxValue)
+                drawRect(createdColor, androidx.compose.ui.geometry.Offset(center - barWidth - 1.dp.toPx(), plotHeight - createdHeight), androidx.compose.ui.geometry.Size(barWidth, createdHeight))
+                drawRect(completedColor, androidx.compose.ui.geometry.Offset(center + 1.dp.toPx(), plotHeight - completedHeight), androidx.compose.ui.geometry.Size(barWidth, completedHeight))
+            }
+        }
+        InsightBucketLabels(buckets.map { InsightTaskBucketDto(it.start, it.end, 0, 0) })
+        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) { InsightLegend(MaterialTheme.colorScheme.tertiary, "Created"); InsightLegend(MaterialTheme.colorScheme.primary, "Completed") }
+    } }
+}
+
+@Composable private fun InsightFocusChart(buckets: List<InsightFocusBucketDto>) {
+    SectionTitle("Focus trend")
+    if (buckets.isEmpty()) { EmptyCard("No completed focus sessions in this period."); return }
+    TandemCard { Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Focus minutes by day or week", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        val maxValue = buckets.maxOfOrNull { it.focusMinutes } ?: 0L
+        val gridColor = MaterialTheme.colorScheme.outlineVariant
+        val barColor = MaterialTheme.colorScheme.secondary
+        Canvas(Modifier.fillMaxWidth().height(132.dp).semantics { contentDescription = "Focus minutes trend chart" }) {
+            val plotHeight = size.height - 8.dp.toPx(); val step = size.width / buckets.size.coerceAtLeast(1); val barWidth = (step * .55f).coerceAtLeast(3.dp.toPx())
+            for (line in 0..3) { val y = plotHeight - plotHeight * line / 3f; drawLine(gridColor, androidx.compose.ui.geometry.Offset(0f, y), androidx.compose.ui.geometry.Offset(size.width, y), 1.dp.toPx()) }
+            buckets.forEachIndexed { index, item -> val h = plotHeight * chartBarFraction(item.focusMinutes, maxValue); val left = step * index + (step - barWidth) / 2; drawRect(barColor, androidx.compose.ui.geometry.Offset(left, plotHeight - h), androidx.compose.ui.geometry.Size(barWidth, h)) }
+        }
+        InsightBucketLabels(buckets.map { InsightTaskBucketDto(it.start, it.end, 0, 0) })
+    } }
+}
+
+@Composable private fun InsightHabitChart(points: List<InsightHabitPointDto>) {
+    if (points.isEmpty()) return
+    TandemCard { Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Habit check-ins by date", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        val maxValue = points.maxOfOrNull { it.completions } ?: 0L
+        val gridColor = MaterialTheme.colorScheme.outlineVariant
+        val barColor = MaterialTheme.colorScheme.tertiary
+        Canvas(Modifier.fillMaxWidth().height(110.dp).semantics { contentDescription = "Habit check-ins trend chart" }) {
+            val plotHeight = size.height - 8.dp.toPx(); val step = size.width / points.size.coerceAtLeast(1); val barWidth = (step * .55f).coerceAtLeast(2.dp.toPx())
+            for (line in 0..2) { val y = plotHeight - plotHeight * line / 2f; drawLine(gridColor, androidx.compose.ui.geometry.Offset(0f, y), androidx.compose.ui.geometry.Offset(size.width, y), 1.dp.toPx()) }
+            points.forEachIndexed { index, item -> val h = plotHeight * chartBarFraction(item.completions, maxValue); val left = step * index + (step - barWidth) / 2; drawRect(barColor, androidx.compose.ui.geometry.Offset(left, plotHeight - h), androidx.compose.ui.geometry.Size(barWidth, h)) }
+        }
+        InsightBucketLabels(points.map { InsightTaskBucketDto(it.date, it.date, 0, 0) })
+    } }
+}
+
+@Composable private fun InsightBucketLabels(buckets: List<InsightTaskBucketDto>) {
+    val stride = insightLabelStride(buckets.size)
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        buckets.forEachIndexed { index, bucket -> if (index % stride == 0 || index == buckets.lastIndex) Text(insightTrendLabel(bucket, buckets.size), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+    }
+}
+
+@Composable private fun InsightLegend(color: Color, label: String) { Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) { Box(Modifier.size(10.dp).clip(RoundedCornerShape(3.dp)).background(color)); Text(label, style = MaterialTheme.typography.labelSmall) } }
+
+@Composable private fun InsightTimeComparison(estimated: Int, actual: Int) {
+    val max = maxOf(estimated, actual, 1)
+    TandemCard { Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("Estimated · ${estimated / 60}h ${estimated % 60}m", style = MaterialTheme.typography.bodyMedium)
+        LinearProgressIndicator(progress = { estimated.toFloat() / max }, Modifier.fillMaxWidth())
+        Text("Tracked · ${actual / 60}h ${actual % 60}m", style = MaterialTheme.typography.bodyMedium)
+        LinearProgressIndicator(progress = { actual.toFloat() / max }, Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.tertiary)
+    } }
+}
+
+private fun insightDateLabel(value: String): String = runCatching { LocalDate.parse(value).format(DateTimeFormatter.ofPattern("MMM d, yyyy", java.util.Locale.getDefault())) }.getOrDefault(value)
+
+@Composable private fun NotificationsScreen(state: AppState, vm: AppViewModel, requestPermission: () -> Unit, onOpen: (NoticeDto) -> Unit) = PageColumn {
+    val context = LocalContext.current
+    val notificationsEnabled = NotificationManagerCompat.from(context).areNotificationsEnabled()
+    var snoozeTarget by remember { mutableStateOf<NoticeDto?>(null) }
+    var snoozeMenu by remember { mutableStateOf(false) }
+    ModuleHeading("Notifications", "Reminders and updates for your workspace.")
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text("${state.notificationUnread} unread", Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (state.notificationUnread > 0 && state.moduleAccess["NOTIFICATIONS"]?.edit == true) TextButton(onClick = vm::markAllNotificationsRead, enabled = !state.loading) { Icon(Icons.Default.DoneAll, null); Text("Mark all read") }
+    }
+    ModuleSummaryStrip("Inbox", listOf(
+        "Unread total" to state.notificationUnread.toString(),
+        "Loaded here" to state.notifications.size.toString(),
+        "Filter" to state.notificationReadFilter.lowercase().replaceFirstChar { it.uppercase() }
+    ))
+    if (!notificationsEnabled) Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
+        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Device notifications are off", fontWeight = FontWeight.SemiBold)
+            Text("You can still review notifications here. Android will not show reminder alerts until permission is enabled.", style = MaterialTheme.typography.bodySmall)
+            Button(onClick = requestPermission) { Icon(Icons.Default.NotificationsActive, null); Text("Enable device notifications") }
+        }
+    }
+    TandemCard { Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Filter", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf("ALL" to "All", "UNREAD" to "Unread", "READ" to "Read").forEach { (key, label) ->
+                FilterChip(selected = state.notificationReadFilter == key, onClick = { vm.notificationFilters(readFilter = key) }, label = { Text(label) })
+            }
+        }
+        OptionRow("Category", notificationCategoryLabel(state.notificationTypeFilter), listOf("All categories", "Task reminders", "Task deadlines", "Task created", "Task status changes", "Goal deadlines", "Schedule reminders", "Habit reminders")) { label ->
+            vm.notificationFilters(type = notificationCategoryKey(label))
+        }
+    } }
+    if (state.loading && state.notifications.isEmpty()) { LinearProgressIndicator(Modifier.fillMaxWidth()); EmptyCard("Loading notifications…") }
+    else if (state.error != null && state.notifications.isEmpty()) {
+        EmptyCard("Notifications could not be loaded. Check your connection and try again.")
+        OutlinedButton(onClick = { vm.refresh("Notifications") }, Modifier.fillMaxWidth()) { Icon(Icons.Default.Refresh, null); Text("Retry") }
+    } else if (state.notifications.isEmpty()) {
+        EmptyCard(if (state.notificationReadFilter == "UNREAD") "You have no unread notifications." else "No notifications match these filters.")
+        OutlinedButton(onClick = { vm.refresh("Notifications") }, Modifier.fillMaxWidth()) { Icon(Icons.Default.Refresh, null); Text("Refresh") }
+    } else {
+        state.notifications.forEach { notice ->
+            Card(colors = CardDefaults.cardColors(containerColor = if (notice.read) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.primaryContainer.copy(alpha = .56f))) {
+                Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(if (notice.read) Icons.Default.NotificationsNone else Icons.Default.NotificationsActive, null, tint = if (notice.read) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary)
+                        Spacer(Modifier.width(8.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(notice.title, style = MaterialTheme.typography.titleSmall, fontWeight = if (notice.read) FontWeight.Medium else FontWeight.Bold)
+                            Text(notificationCategoryLabel(notice.type), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        if (!notice.read) AssistChip(onClick = {}, label = { Text("Unread") })
+                    }
+                    Text(notice.body, style = MaterialTheme.typography.bodyMedium)
+                    Text(notificationTimestamp(notice.createdAt, state.timezone), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        if (canOpenNotificationDestination(notice.link, state.role, state.moduleAccess)) TextButton(onClick = { onOpen(notice) }) { Icon(Icons.Default.OpenInNew, null); Text("Open") }
+                        if (!notice.read && state.moduleAccess["NOTIFICATIONS"]?.edit == true) TextButton(onClick = { vm.markRead(notice.id) }, enabled = !state.loading) { Icon(Icons.Default.MarkEmailRead, null); Text("Mark read") }
+                        if (state.moduleAccess["NOTIFICATIONS"]?.edit == true) Box {
+                            TextButton(onClick = { snoozeTarget = notice; snoozeMenu = true }, enabled = !state.loading) { Icon(Icons.Default.Snooze, null); Text("Snooze") }
+                            DropdownMenu(expanded = snoozeMenu && snoozeTarget?.id == notice.id, onDismissRequest = { snoozeMenu = false }) {
+                                listOf(1 to "1 hour", 8 to "8 hours", 24 to "Tomorrow").forEach { (hours, label) -> DropdownMenuItem(text = { Text(label) }, onClick = { vm.snoozeNotification(notice.id, hours); snoozeMenu = false; snoozeTarget = null }) }
+                            }
+                        }
+                        if (state.moduleAccess["NOTIFICATIONS"]?.delete == true) TextButton(onClick = { vm.dismissNotification(notice.id) }, enabled = !state.loading) { Icon(Icons.Default.Close, null); Text("Dismiss") }
+                    }
+                }
+            }
+        }
+        if (state.notificationTotalPages > 1) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            OutlinedButton(onClick = { vm.notificationPage(state.notificationPage - 1) }, enabled = state.notificationPage > 0 && !state.loading) { Text("Previous") }
+            Text("Page ${state.notificationPage + 1} of ${state.notificationTotalPages}", style = MaterialTheme.typography.labelMedium)
+            Button(onClick = { vm.notificationPage(state.notificationPage + 1) }, enabled = state.notificationPage + 1 < state.notificationTotalPages && !state.loading) { Text("Next") }
+        }
+    }
+}
+
+private fun notificationTimestamp(value: String, timezone: String?): String = runCatching {
+    java.time.Instant.parse(value).atZone(java.time.ZoneId.of(timezone ?: "UTC"))
+        .format(DateTimeFormatter.ofPattern("MMM d · h:mm a", java.util.Locale.getDefault()))
+}.getOrDefault(value)
+
+@Composable private fun AdminScreen(state: AppState, vm: AppViewModel) = PageColumn {
+    ModuleHeading("User Management", "Administrator controls for accounts and sharing.")
+    Text("Master administrator controls · ${state.users.size} accounts", color = MaterialTheme.colorScheme.onSurfaceVariant)
+    ModuleSummaryStrip("Account status", listOf(
+        "Accounts" to state.users.size.toString(),
+        "Active" to state.users.count { it.active }.toString(),
+        "Inactive" to state.users.count { !it.active }.toString()
+    ))
+    var query by rememberSaveable { mutableStateOf("") }
+    var filter by rememberSaveable { mutableStateOf(AdminUserFilter.ALL) }
+    var pendingStatus by remember { mutableStateOf<AdminUserDto?>(null) }
+    OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), label = { Text("Search name, email, or role") }, singleLine = true, leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) })
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        AdminUserFilter.values().forEach { option -> FilterChip(selected = filter == option, onClick = { filter = option }, label = { Text(option.name.lowercase().replaceFirstChar { it.uppercase() }) }) }
+    }
+    if (state.loading && state.users.isEmpty()) LinearProgressIndicator(Modifier.fillMaxWidth())
+    if (!state.error.isNullOrBlank()) Text(state.error, color = MaterialTheme.colorScheme.error)
+    state.adminNotice?.let { Text(it, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodyMedium) }
+    val visibleUsers = filterAdminUsers(state.users, query, filter)
+    if (visibleUsers.isEmpty()) EmptyCard(if (state.users.isEmpty()) "No accounts available." else "No accounts match this search and filter.")
+    visibleUsers.forEach { user ->
+        TandemCard {
+            ListItem(
+                leadingContent = { Avatar(user.displayName) },
+                headlineContent = { Text(user.displayName) },
+                supportingContent = { Column { Text(user.email); Text("${user.role} · ${user.timezone}", style = MaterialTheme.typography.bodySmall) } },
+                trailingContent = { if (user.role != "MASTER_ADMIN") TextButton(onClick = { pendingStatus = user }) { Text(if (user.active) "Deactivate" else "Activate") } else AssistChip(onClick = {}, label = { Text("Administrator") }) }
+            )
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.End) {
+                AssistChip(onClick = {}, label = { Text(if (user.active) "Active" else "Inactive") })
+            }
+        }
+    }
+    pendingStatus?.let { user ->
+        val nextActive = !user.active
+        AlertDialog(
+            onDismissRequest = { pendingStatus = null },
+            title = { Text(if (nextActive) "Activate account?" else "Deactivate account?") },
+            text = { Text("${user.displayName} (${user.email}) will ${if (nextActive) "be able to sign in" else "lose access to sign in"}.") },
+            confirmButton = { TextButton(onClick = { pendingStatus = null; vm.setUserActive(user.id, nextActive) }) { Text(if (nextActive) "Activate" else "Deactivate") } },
+            dismissButton = { TextButton(onClick = { pendingStatus = null }) { Text("Cancel") } }
+        )
+    }
+    if (state.role == "MASTER_ADMIN" && state.users.size >= 2) PermissionEditor(state, vm)
+}
+
+@Composable private fun PermissionEditor(state: AppState, vm: AppViewModel) {
+    val members = remember(state.users) { state.users.filter { it.role != "MASTER_ADMIN" } }
+    var owner by remember(state.users) { mutableStateOf(members.firstOrNull()?.id) }
+    var viewer by remember(state.users) { mutableStateOf(members.getOrNull(1)?.id ?: members.firstOrNull()?.id) }
+    SectionTitle("Cross-user access")
+    Text("Choose whose data is shared and which account receives access. View, Create, Edit, and Delete are independent.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+    AdminAccountSelector("Data owner · whose records", members, owner) { owner = it }
+    AdminAccountSelector("Viewer · receives access", members.filter { it.id != owner }, viewer?.takeIf { it != owner }) { viewer = it }
+    Button(onClick = { val o = owner; val v = viewer; if (o != null && v != null && o != v) vm.loadPermissions(o, v) }, enabled = owner != null && viewer != null && owner != viewer && !state.loading) { Text("Load effective access") }
+    if (state.loading && state.permissions.isEmpty()) LinearProgressIndicator(Modifier.fillMaxWidth())
+    if (state.permissions.isEmpty()) Text("Select two different member accounts and load access settings.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    if (state.permissions.isNotEmpty()) {
+        val edited = remember(state.permissions) { mutableStateListOf<PermissionDto>().apply { addAll(state.permissions) } }
+        Text("Effective permissions for ${state.users.firstOrNull { it.id == state.permissionViewer }?.displayName ?: "selected viewer"} on ${state.users.firstOrNull { it.id == state.permissionOwner }?.displayName ?: "selected owner's"} data")
+        state.permissions.forEachIndexed { index, p ->
+            TandemCard { Column(Modifier.padding(12.dp)) {
+                Text(p.label, fontWeight = FontWeight.Bold)
+                PermissionSwitch("View records", p.view) { edited[index] = updatePermission(edited[index], "View", it) }
+                PermissionSwitch("Create records", p.create) { edited[index] = updatePermission(edited[index], "Create", it) }
+                PermissionSwitch("Edit records", p.edit) { edited[index] = updatePermission(edited[index], "Edit", it) }
+                PermissionSwitch("Delete records", p.delete) { edited[index] = updatePermission(edited[index], "Delete", it) }
+                Text("Effective source: ${p.provenance}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            } }
+        }
+        Button(onClick = { vm.savePermissions(edited.filter { it.view }.map { it.module }, edited.filter { it.create }.map { it.module }, edited.filter { it.edit }.map { it.module }, edited.filter { it.delete }.map { it.module }) }, Modifier.fillMaxWidth(), enabled = !state.loading) { Text("Save access") }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable private fun AdminAccountSelector(label: String, accounts: List<AdminUserDto>, selectedId: Long?, onSelected: (Long) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    val selected = accounts.firstOrNull { it.id == selectedId }
+    ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = it }) {
+        OutlinedTextField(value = selected?.let { "${it.displayName} · ${it.email}" } ?: "Select account", onValueChange = {}, readOnly = true,
+            modifier = Modifier.fillMaxWidth().menuAnchor(), label = { Text(label) }, trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded) })
+        ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            accounts.forEach { account -> DropdownMenuItem(text = { Text("${account.displayName} · ${account.email}") }, onClick = { onSelected(account.id); expanded = false }) }
+        }
+    }
+}
+
+@Composable private fun PermissionSwitch(label: String, checked: Boolean, onChecked: (Boolean) -> Unit) { Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) { Text(label, Modifier.weight(1f)); Switch(checked, onChecked) } }
+
+@Composable private fun SettingsScreen(state: AppState, vm: AppViewModel, onRequestNotificationPermission: () -> Unit, onPassword: () -> Unit) = PageColumn {
+    ModuleHeading("Settings", "Personalize your account and app experience.")
+    val settings = state.settings
+    if (settings != null) {
+        var name by remember(settings.displayName) { mutableStateOf(settings.displayName) }; var timezone by remember(settings.timezone) { mutableStateOf(settings.timezone) }
+        var reminder by remember(settings.taskReminderMinutes) { mutableIntStateOf(settings.taskReminderMinutes) }
+        var accountabilityReminder by remember(settings.accountabilityEarlyReminderMinutes) { mutableIntStateOf(settings.accountabilityEarlyReminderMinutes) }
+        val deviceAppearance = state.deviceAppearance
+        var theme by remember(deviceAppearance.theme) { mutableStateOf(deviceAppearance.theme) }
+        var accent by remember(deviceAppearance.accent) { mutableStateOf(deviceAppearance.accent) }; var background by remember(deviceAppearance.background) { mutableStateOf(deviceAppearance.background) }
+        var compact by remember(deviceAppearance.compact) { mutableStateOf(deviceAppearance.compact) }; var reduceMotion by remember(deviceAppearance.reduceMotion) { mutableStateOf(deviceAppearance.reduceMotion) }
+        var quietStart by remember(settings.quietHoursStart) { mutableStateOf(settings.quietHoursStart?.take(5)) }; var quietEnd by remember(settings.quietHoursEnd) { mutableStateOf(settings.quietHoursEnd?.take(5)) }
+        TandemCard { Column(Modifier.padding(LocalTandemSpacing.current.cardPadding), verticalArrangement = Arrangement.spacedBy(LocalTandemSpacing.current.pageGap)) {
+            SectionTitle("Account")
+            Text(settings.email, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), label = { Text("Display name") })
+            OutlinedTextField(timezone, { timezone = it }, Modifier.fillMaxWidth(), label = { Text("Timezone (IANA)") })
+        } }
+        TandemCard { Column(Modifier.padding(LocalTandemSpacing.current.cardPadding), verticalArrangement = Arrangement.spacedBy(LocalTandemSpacing.current.pageGap)) {
+            SectionTitle("Appearance")
+            Text("Android appearance is saved on this device and does not change your web theme.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            OptionRow("Theme", theme, listOf("LIGHT", "DARK", "SYSTEM", "GRADIENT"), ::appearanceThemeLabel) { selected -> theme = selected; vm.updateAppearance(theme = selected) }
+            OptionRow("Color preset", accent, listOf("OCEAN", "SAGE", "VIOLET", "GRAPHITE"), ::appearanceOptionLabel) { selected -> accent = selected; vm.updateAppearance(accent = selected) }
+            OptionRow("Background", background, listOf("CLOUD", "DUSK", "PAPER"), ::appearanceOptionLabel) { selected -> background = selected; vm.updateAppearance(background = selected) }
+            PermissionSwitch("Compact layout", compact) { enabled -> compact = enabled; vm.updateAppearance(compact = enabled) }
+            PermissionSwitch("Reduce motion", reduceMotion) { enabled -> reduceMotion = enabled; vm.updateAppearance(reduceMotion = enabled) }
+        } }
+        TandemCard { Column(Modifier.padding(LocalTandemSpacing.current.cardPadding), verticalArrangement = Arrangement.spacedBy(LocalTandemSpacing.current.pageGap)) {
+            SectionTitle("Notifications & reminders")
+            Text("Reminder interval: ${if (reminder == 0) "Off" else "$reminder minutes"}")
+            Slider(value = reminder.toFloat(), onValueChange = { reminder = listOf(0,30,60,120,240,480).minBy { v -> kotlin.math.abs(v - it.toInt()) } }, valueRange = 0f..480f, steps = 4)
+            Text("Work reminder: ${if (accountabilityReminder == 0) "Off" else "$accountabilityReminder minutes before start"}")
+            Slider(value = accountabilityReminder.toFloat(), onValueChange = { accountabilityReminder = ((it / 5f).toInt() * 5).coerceIn(0,60) }, valueRange = 0f..60f, steps = 11)
+            Text("Quiet hours", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                QuietTimeButton("From", quietStart, { value -> quietStart = value }, Modifier.weight(1f))
+                QuietTimeButton("Until", quietEnd, { value -> quietEnd = value }, Modifier.weight(1f))
+            }
+            if (quietStart != null || quietEnd != null) TextButton(onClick = { quietStart = null; quietEnd = null }) { Text("Turn quiet hours off") }
+        } }
+        NotificationSoundSettings()
+        FocusAlarmSettings(onRequestNotificationPermission)
+        Button(onClick = { vm.saveSettings(settings.copy(displayName = name, timezone = timezone, taskReminderMinutes = reminder, accountabilityEarlyReminderMinutes = accountabilityReminder, quietHoursStart = quietStart, quietHoursEnd = quietEnd)) }, enabled = (quietStart == null) == (quietEnd == null) && (quietStart == null || quietStart != quietEnd), modifier = Modifier.fillMaxWidth()) { Text("Save account preferences") }
+        OutlinedButton(onClick = onPassword, Modifier.fillMaxWidth()) { Text("Change password") }
+    }
+    TandemCard(Modifier.fillMaxWidth()) {
+        Column(
+            Modifier.fillMaxWidth().padding(LocalTandemSpacing.current.cardPadding),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            SectionTitle("About TANDEM")
+            Text("TANDEM", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            Text(
+                "Your goals. Your progress. Together.",
+                style = MaterialTheme.typography.bodyMedium,
+                fontStyle = FontStyle.Italic,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(Modifier.height(4.dp))
+            Text("Developed by", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Md. Rokon Yeamony Shafin", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        }
+    }
+    SectionTitle("Device sessions")
+    if (state.sessions.isEmpty()) EmptyCard("No active devices found.") else state.sessions.forEach { session -> TandemCard { ListItem(headlineContent = { Text(session.deviceName) }, supportingContent = { Text("${session.platform} · last active ${session.lastUsedAt}") }, trailingContent = { if (!session.current) TextButton(onClick = { vm.revokeSession(session.sessionId) }) { Text("Revoke") } else AssistChip(onClick = {}, label = { Text("This device") }) }) } }
+}
+
+private fun appearanceOptionLabel(value: String?): String = value.orEmpty().lowercase().replace('_', ' ').replaceFirstChar { it.uppercase() }
+
+@Composable private fun SoundOptionRow(label: String, selected: Boolean, onSelect: () -> Unit, onPreview: () -> Unit, previewing: Boolean = false) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        RadioButton(selected = selected, onClick = onSelect)
+        Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+        TextButton(onClick = onPreview) { Text(if (previewing) "Stop" else "Preview") }
+    }
+}
+
+@Composable private fun NotificationSoundSettings() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var selection by remember { mutableStateOf(com.tandem.mobile.notifications.NotificationSoundStore.read(context)) }
+    var previewPlayer by remember { mutableStateOf<MediaPlayer?>(null) }
+    var previewing by remember { mutableStateOf<String?>(null) }
+    var message by remember { mutableStateOf<String?>(null) }
+    fun stopPreview() { previewPlayer?.runCatching { stop(); release() }; previewPlayer = null; previewing = null }
+    fun preview(choice: com.tandem.mobile.notifications.NotificationSoundChoice, choiceName: String) {
+        if (previewing == choiceName) { stopPreview(); return }
+        stopPreview()
+        val selected = selection.copy(choice = choice, name = choice.label)
+        val player = runCatching { com.tandem.mobile.notifications.NotificationSoundStore.createPlayer(context, selected) }.getOrNull()
+        if (player == null) { message = "This sound is unavailable on the device."; return }
+        previewPlayer = player; previewing = choiceName; message = null
+        player.setOnCompletionListener { it.release(); previewPlayer = null; previewing = null }
+        player.start()
+    }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri != null) scope.launch {
+            stopPreview()
+            runCatching { withContext(Dispatchers.IO) { com.tandem.mobile.notifications.NotificationSoundStore.import(context, uri) } }
+                .onSuccess { selection = it; message = null }.onFailure { message = it.message ?: "That audio file could not be used." }
+        }
+    }
+    DisposableEffect(Unit) { onDispose { previewPlayer?.runCatching { stop(); release() } } }
+    TandemCard { Column(Modifier.fillMaxWidth().padding(LocalTandemSpacing.current.cardPadding), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        SectionTitle("Notification sound")
+        Text("Choose a sound for ordinary TANDEM reminders and updates. Focus completion alarms have separate sounds.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        com.tandem.mobile.notifications.NotificationSoundChoice.entries.filter { it.rawId != null }.forEach { choice ->
+            SoundOptionRow(choice.label, selection.choice == choice, {
+                stopPreview(); com.tandem.mobile.notifications.NotificationSoundStore.select(context, choice)
+                selection = com.tandem.mobile.notifications.NotificationSoundStore.read(context); message = null
+            }, { preview(choice, choice.name) }, previewing == choice.name)
+        }
+        SoundOptionRow("Silent", selection.choice == com.tandem.mobile.notifications.NotificationSoundChoice.SILENT, {
+            stopPreview(); com.tandem.mobile.notifications.NotificationSoundStore.select(context, com.tandem.mobile.notifications.NotificationSoundChoice.SILENT)
+            selection = com.tandem.mobile.notifications.NotificationSoundStore.read(context)
+        }, { message = "Silent mode has nothing to preview." })
+        if (selection.choice == com.tandem.mobile.notifications.NotificationSoundChoice.CUSTOM) {
+            SoundOptionRow(selection.name, true, {}, { preview(com.tandem.mobile.notifications.NotificationSoundChoice.CUSTOM, "CUSTOM") }, previewing == "CUSTOM")
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = { picker.launch(arrayOf("audio/mpeg", "audio/wav", "audio/ogg", "audio/mp4", "audio/*")) }, modifier = Modifier.weight(1f)) {
+                Text(if (selection.choice == com.tandem.mobile.notifications.NotificationSoundChoice.CUSTOM) "Replace audio" else "Choose custom audio")
+            }
+            if (selection.choice == com.tandem.mobile.notifications.NotificationSoundChoice.CUSTOM) TextButton(onClick = {
+                stopPreview(); com.tandem.mobile.notifications.NotificationSoundStore.select(context, com.tandem.mobile.notifications.NotificationSoundChoice.CHIME)
+                selection = com.tandem.mobile.notifications.NotificationSoundStore.read(context)
+            }) { Text("Remove") }
+        }
+        message?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+    } }
+}
+
+@Composable private fun FocusAlarmSettings(onRequestNotificationPermission: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var selection by remember { mutableStateOf(com.tandem.mobile.notifications.FocusSoundStore.read(context)) }
+    var previewPlayer by remember { mutableStateOf<MediaPlayer?>(null) }
+    var previewing by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf<String?>(null) }
+    val exactAccess = remember { mutableStateOf(com.tandem.mobile.notifications.FocusAlarmScheduler.hasExactAlarmAccess(context)) }
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri != null) {
+            previewPlayer?.runCatching { stop(); release() }; previewPlayer = null; previewing = false
+            scope.launch {
+                val imported = runCatching { withContext(Dispatchers.IO) { com.tandem.mobile.notifications.FocusSoundStore.import(context, uri) } }
+                imported.onSuccess { selection = it; message = null }.onFailure { message = it.message ?: "That audio file could not be used." }
+            }
+        }
+    }
+    DisposableEffect(previewPlayer) {
+        val activePlayer = previewPlayer
+        onDispose { activePlayer?.runCatching { stop(); release() } }
+    }
+    DisposableEffect(lifecycleOwner, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) exactAccess.value = com.tandem.mobile.notifications.FocusAlarmScheduler.hasExactAlarmAccess(context)
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    TandemCard { Column(Modifier.fillMaxWidth().padding(LocalTandemSpacing.current.cardPadding), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        SectionTitle("Focus completion alarm")
+        Text("The alarm uses an Android alarm and a foreground audio service. It repeats the selected sound until you dismiss its notification.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        val notificationsAllowed = Build.VERSION.SDK_INT < 33 || ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        if (!notificationsAllowed) {
+            Text("Android notifications are off. The alarm notification and its Dismiss control need notification permission.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            OutlinedButton(onClick = onRequestNotificationPermission, modifier = Modifier.fillMaxWidth()) { Text("Allow alarm notifications") }
+        }
+        Text("Selected sound · ${selection.name}", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+        listOf(
+            com.tandem.mobile.notifications.FocusSoundChoice.FOCUS_GENTLE,
+            com.tandem.mobile.notifications.FocusSoundChoice.FOCUS_WOODLAND,
+            com.tandem.mobile.notifications.FocusSoundChoice.FOCUS_RISING,
+            com.tandem.mobile.notifications.FocusSoundChoice.FOCUS_BRIGHT
+        ).forEach { choice ->
+            SoundOptionRow(choice.label, selection.choice == choice, {
+                previewPlayer?.runCatching { stop(); release() }; previewPlayer = null; previewing = false
+                com.tandem.mobile.notifications.FocusSoundStore.select(context, choice)
+                selection = com.tandem.mobile.notifications.FocusSoundStore.read(context); message = null
+            }, {
+                previewPlayer?.runCatching { stop(); release() }; previewPlayer = null; previewing = false
+                val player = runCatching { com.tandem.mobile.notifications.FocusSoundStore.createPlayer(context, selection.copy(choice = choice, name = choice.label)) }.getOrNull()
+                if (player == null) message = "This sound is unavailable on the device."
+                else { previewPlayer = player; previewing = true; player.setOnCompletionListener { it.release(); previewPlayer = null; previewing = false }; player.start(); message = null }
+            }, previewing && selection.choice == choice)
+        }
+        SoundOptionRow("Silent", selection.choice == com.tandem.mobile.notifications.FocusSoundChoice.SILENT, {
+            previewPlayer?.runCatching { stop(); release() }; previewPlayer = null; previewing = false
+            com.tandem.mobile.notifications.FocusSoundStore.select(context, com.tandem.mobile.notifications.FocusSoundChoice.SILENT)
+            selection = com.tandem.mobile.notifications.FocusSoundStore.read(context); message = null
+        }, { message = "Silent mode has nothing to preview." })
+        if (selection.choice == com.tandem.mobile.notifications.FocusSoundChoice.CUSTOM) {
+            SoundOptionRow(selection.name, true, {}, {
+                previewPlayer?.runCatching { stop(); release() }; previewPlayer = null; previewing = false
+                val player = runCatching { com.tandem.mobile.notifications.FocusSoundStore.createPlayer(context, selection) }.getOrNull()
+                if (player == null) message = "The custom sound is unavailable. Choose it again."
+                else { previewPlayer = player; previewing = true; player.setOnCompletionListener { it.release(); previewPlayer = null; previewing = false }; player.start(); message = null }
+            }, previewing)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = { picker.launch(arrayOf("audio/mpeg", "audio/wav", "audio/ogg", "audio/mp4", "audio/*")) }, modifier = Modifier.weight(1f)) { Text(if (selection.choice == com.tandem.mobile.notifications.FocusSoundChoice.CUSTOM) "Replace audio" else "Choose audio") }
+            if (selection.choice == com.tandem.mobile.notifications.FocusSoundChoice.CUSTOM) TextButton(onClick = {
+                previewPlayer?.runCatching { stop(); release() }; previewPlayer = null; previewing = false
+                com.tandem.mobile.notifications.FocusSoundStore.removeCustom(context)
+                selection = com.tandem.mobile.notifications.FocusSoundStore.read(context); message = null
+            }) { Text("Remove") }
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            Text(if (exactAccess.value) "Precise alarm access is enabled." else "Without precise alarm access, Android may delay Focus completion alerts while idle.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (!exactAccess.value) OutlinedButton(onClick = {
+                runCatching { context.startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:${context.packageName}"))) }
+            }, modifier = Modifier.fillMaxWidth()) { Text("Allow precise Focus alarms") }
+        }
+        Text(
+            "For background reliability, allow TANDEM background activity. On Redmi/Xiaomi, set Battery saver to No restrictions and enable Autostart. Android may defer work under battery restrictions; force-stopping the app disables its alarms and background jobs until TANDEM is opened again.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        OutlinedButton(onClick = {
+            runCatching { context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}"))) }
+        }, modifier = Modifier.fillMaxWidth()) { Text("Open TANDEM app settings") }
+        message?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+    } }
+}
+
+@Composable private fun OptionRow(label: String, value: String?, options: List<String>, labelFor: (String?) -> String = { it.orEmpty() }, onValue: (String) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    Row(verticalAlignment = Alignment.CenterVertically) { Text(label, Modifier.weight(1f)); Box { OutlinedButton(onClick = { expanded = true }) { Text(labelFor(value)) }; DropdownMenu(expanded, { expanded = false }) { options.forEach { option -> DropdownMenuItem(text = { Text(labelFor(option)) }, onClick = { onValue(option); expanded = false }) } } } }
+}
+@Composable private fun QuietTimeButton(label: String, value: String?, onValue: (String) -> Unit, modifier: Modifier = Modifier) {
+    val context = rememberTandemDialogContext()
+    OutlinedButton(onClick = {
+        val time = runCatching { LocalTime.parse(value ?: "22:00") }.getOrDefault(LocalTime.of(22, 0))
+        TimePickerDialog(context, { _, hour, minute -> onValue("%02d:%02d".format(hour, minute)) }, time.hour, time.minute, false).show()
+    }, modifier = modifier) { Text("$label: ${value ?: "Set time"}") }
+}
+
+@Composable private fun TaskCard(task: TaskDto, onStatus: (() -> Unit)?, onDelete: (() -> Unit)?, onEdit: (() -> Unit)? = null, onDetails: (() -> Unit)? = null) {
+    val completed = task.status == "COMPLETED"
+    val priorityColor = when (task.priority.uppercase()) {
+        "CRITICAL", "HIGH" -> MaterialTheme.colorScheme.error
+        "MEDIUM" -> MaterialTheme.colorScheme.tertiary
+        else -> MaterialTheme.colorScheme.secondary
+    }
+    TandemCard(Modifier.fillMaxWidth().then(if (onDetails != null) Modifier.clickable(onClick = onDetails) else Modifier)) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = LocalTandemSpacing.current.cardPadding, vertical = 13.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(11.dp)) {
+                if (onStatus != null) IconButton(onClick = onStatus, modifier = Modifier.size(42.dp)) {
+                    Icon(if (completed) Icons.Default.CheckCircle else Icons.Default.RadioButtonUnchecked,
+                        if (completed) "Reopen task" else "Complete task",
+                        tint = if (completed) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary)
+                } else Box(Modifier.size(5.dp).clip(CircleShape).background(priorityColor))
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(task.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
+                        maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                        textDecoration = if (completed) androidx.compose.ui.text.style.TextDecoration.LineThrough else null)
+                    Text("${task.category} · ${task.ownerName}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                }
+                Surface(shape = RoundedCornerShape(9.dp), color = priorityColor.copy(alpha = .12f)) {
+                    Text(task.priority.lowercase().replaceFirstChar { it.uppercase() }, Modifier.padding(horizontal = 9.dp, vertical = 6.dp), style = MaterialTheme.typography.labelSmall, color = priorityColor, fontWeight = FontWeight.SemiBold)
+                }
+            }
+            Row(Modifier.fillMaxWidth().padding(start = 50.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(if (task.deadline == null) Icons.Default.Schedule else Icons.Default.Event, null, modifier = Modifier.size(15.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.width(5.dp))
+                Text(task.deadline?.let { "Due ${it.take(10)}" } ?: "No due date", Modifier.weight(1f), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Surface(shape = CircleShape, color = if (completed) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.surfaceVariant) {
+                    Text(task.status.replace('_', ' ').lowercase().replaceFirstChar { it.uppercase() }, Modifier.padding(horizontal = 9.dp, vertical = 4.dp), style = MaterialTheme.typography.labelSmall,
+                        color = if (completed) MaterialTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            if (!task.description.isNullOrBlank()) Text(task.description, Modifier.padding(start = 50.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            Row(Modifier.fillMaxWidth().padding(start = 44.dp), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+                if (onDetails != null) TextButton(onClick = onDetails, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Details") }
+                onEdit?.let { TextButton(onClick = it, contentPadding = PaddingValues(horizontal = 8.dp)) { Icon(Icons.Default.Edit, null, Modifier.size(16.dp)); Text("Edit") } }
+                onDelete?.let { IconButton(onClick = it) { Icon(Icons.Default.DeleteOutline, "Move task to Trash", tint = MaterialTheme.colorScheme.error) } }
+            }
+        }
+    }
+}
+
+@Composable private fun TaskDetailsDialog(task: TaskDto, onDismiss: () -> Unit, onEdit: (() -> Unit)?, onComplete: (() -> Unit)?) {
+    AlertDialog(onDismissRequest = onDismiss,
+        title = { Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) { Icon(Icons.Default.TaskAlt, null, tint = MaterialTheme.colorScheme.primary); Text("Task details") } },
+        text = { Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(task.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                AssistChip(onClick = {}, label = { Text(task.category) }, leadingIcon = { Icon(Icons.Default.FolderOpen, null) })
+                AssistChip(onClick = {}, label = { Text(task.priority.lowercase().replaceFirstChar { it.uppercase() }) }, leadingIcon = { Icon(Icons.Default.Flag, null) })
+            }
+            TaskDetailLine(Icons.Default.Event, "Due date", task.deadline?.take(10) ?: "No due date")
+            TaskDetailLine(Icons.Default.PersonOutline, "Owner", task.ownerName)
+            TaskDetailLine(Icons.Default.CheckCircle, "Status", task.status.replace('_', ' ').lowercase().replaceFirstChar { it.uppercase() })
+            task.estimatedMinutes?.let { TaskDetailLine(Icons.Default.Timer, "Estimated time", "$it min") }
+            if (task.actualMinutes > 0) TaskDetailLine(Icons.Default.Timelapse, "Tracked time", "${task.actualMinutes} min")
+            task.description?.takeIf(String::isNotBlank)?.let { Text(it, Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(13.dp), style = MaterialTheme.typography.bodyMedium) }
+        } },
+        confirmButton = { Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            onComplete?.let { TextButton(onClick = it) { Text(if (task.status == "COMPLETED") "Reopen" else "Complete") } }
+            onEdit?.let { Button(onClick = it) { Icon(Icons.Default.Edit, null); Text("Edit") } }
+            if (onComplete == null && onEdit == null) TextButton(onClick = onDismiss) { Text("Done") }
+        } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } })
+}
+
+@Composable private fun TaskDetailLine(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, value: String) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+        Icon(icon, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+        Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+    }
+}
+
+@Composable private fun PlannerCard(item: PlannerDto, showDate: Boolean = false, onStatus: (() -> Unit)? = null, onDelete: (() -> Unit)? = null, use12HourTime: Boolean = false) {
+    val displayedTime = if (item.allDay) "All day" else if (use12HourTime) "${displayTime(item.start)}–${displayTime(item.end)}" else "${item.start ?: ""}–${item.end ?: ""}"
+    TandemCard { ListItem(leadingContent = { Box(Modifier.size(10.dp).clip(CircleShape).background(if (item.conflict) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)) },
+        headlineContent = { Text(item.title, fontWeight = FontWeight.SemiBold) }, supportingContent = { Text("${if (showDate) "${item.date} · " else ""}$displayedTime · ${item.category} · ${item.status}") }, trailingContent = { Row(verticalAlignment = Alignment.CenterVertically) { if (item.conflict) Icon(Icons.Default.Warning, "Schedule conflict", tint = MaterialTheme.colorScheme.error); onStatus?.let { IconButton(onClick = it) { Icon(Icons.Default.CheckCircle, "Change status") } }; onDelete?.let { IconButton(onClick = it) { Icon(Icons.Default.DeleteOutline, "Delete") } } } }) }
+}
+
+@Composable private fun PlannerBlockCard(block: PlannerBlock, onClick: () -> Unit, onEdit: (() -> Unit)?, onStatus: (() -> Unit)?, onDelete: (() -> Unit)?, onDuplicate: (() -> Unit)? = null) {
+    val accent = when {
+        block.overdue -> MaterialTheme.colorScheme.error
+        block.status == "COMPLETED" -> MaterialTheme.colorScheme.tertiary
+        block.status == "SKIPPED" -> MaterialTheme.colorScheme.outline
+        block.conflict -> MaterialTheme.colorScheme.error
+        block.routine -> MaterialTheme.colorScheme.secondary
+        else -> MaterialTheme.colorScheme.primary
+    }
+    TandemCard(Modifier.fillMaxWidth().clickable(onClick = onClick)) {
+        Row(Modifier.fillMaxWidth().padding(LocalTandemSpacing.current.cardPadding), verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Box(Modifier.width(5.dp).height(70.dp).clip(CircleShape).background(accent))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(block.title, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    if (block.conflict) Icon(Icons.Default.Warning, "Schedule conflict", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Icon(if (block.allDay) Icons.Default.WbSunny else Icons.Default.Schedule, null, modifier = Modifier.size(15.dp), tint = MaterialTheme.colorScheme.primary)
+                    Text("${if (block.allDay) "All day" else "${displayTime(block.start?.toString())} – ${displayTime(block.end?.toString())}"}", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                    Text("· ${block.ownerName}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                }
+                Text("${block.category} · ${if (block.routine) "Weekly class" else block.status.replace('_', ' ').lowercase().replaceFirstChar { it.uppercase() }}${if (block.overdue) " · Overdue" else ""}", style = MaterialTheme.typography.labelSmall, color = accent)
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                    onEdit?.let { TextButton(onClick = it, contentPadding = PaddingValues(horizontal = 8.dp)) { Icon(Icons.Default.Edit, null, Modifier.size(16.dp)); Text(if (block.routine) "Edit series" else "Edit") } }
+                    onStatus?.let { TextButton(onClick = it, contentPadding = PaddingValues(horizontal = 8.dp)) { Icon(Icons.Default.CheckCircle, null, Modifier.size(16.dp)); Text(if (block.status == "COMPLETED") "Reopen" else "Complete") } }
+                    onDuplicate?.let { TextButton(onClick = it, contentPadding = PaddingValues(horizontal = 8.dp)) { Icon(Icons.Default.ContentCopy, null, Modifier.size(16.dp)); Text("Duplicate") } }
+                    onDelete?.let { TextButton(onClick = it, contentPadding = PaddingValues(horizontal = 8.dp)) { Icon(Icons.Default.DeleteOutline, null, Modifier.size(16.dp)); Text("Delete", color = MaterialTheme.colorScheme.error) } }
+                }
+            }
+            Icon(Icons.Default.ChevronRight, "Activity details", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable private fun PlannerTimeline(blocks: List<PlannerBlock>, selected: LocalDate, today: LocalDate, currentMinute: Int, canCreate: Boolean, onCreateAt: (LocalDate, LocalTime) -> Unit, onSelect: (PlannerBlock) -> Unit) {
+    val lanes = remember(blocks) { timelineLanes(blocks).associateBy { it.key } }
+    val hourHeight = 72.dp
+    val totalHeight = hourHeight * 24
+    Box(Modifier.fillMaxWidth().height(totalHeight)) {
+        Column(Modifier.fillMaxSize()) {
+            plannerTimelineSlotMinutes.forEach { minute ->
+                Row(Modifier.fillMaxWidth().height(hourHeight / 2).clickable(enabled = canCreate) {
+                    onCreateAt(selected, LocalTime.of(minute / 60, minute % 60))
+                }, verticalAlignment = Alignment.Top) {
+                    Text(if (minute % 60 == 0) "%02d:00".format(minute / 60) else "", Modifier.width(56.dp).padding(top = 1.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Box(Modifier.weight(1f).fillMaxHeight()) {
+                        HorizontalDivider(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (minute % 60 == 0) .8f else .35f), thickness = if (minute % 60 == 0) 1.dp else .5.dp)
+                        if (canCreate) Text("+", Modifier.align(Alignment.CenterEnd).padding(end = 4.dp), color = MaterialTheme.colorScheme.primary.copy(alpha = .55f), style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+            }
+        }
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            val trackWidth = maxWidth - 56.dp
+            blocks.forEach { block ->
+                val start = block.start ?: return@forEach
+                val end = block.end ?: return@forEach
+                val lane = lanes[block.key] ?: TimelineLane(block.key, 0, 1)
+                val laneWidth = trackWidth / lane.laneCount
+                val top = hourHeight * (start.hour + start.minute / 60f)
+                val durationMinutes = (end.toSecondOfDay() - start.toSecondOfDay()).coerceAtLeast(15) / 60f
+                val height = (hourHeight * (durationMinutes / 60f)).coerceAtLeast(38.dp)
+                val background = when {
+                    block.overdue || block.conflict -> MaterialTheme.colorScheme.errorContainer
+                    block.status == "COMPLETED" -> MaterialTheme.colorScheme.tertiaryContainer
+                    block.routine -> MaterialTheme.colorScheme.secondaryContainer
+                    else -> MaterialTheme.colorScheme.primaryContainer
+                }
+                val edge = when {
+                    block.overdue || block.conflict -> MaterialTheme.colorScheme.error
+                    block.status == "COMPLETED" -> MaterialTheme.colorScheme.tertiary
+                    block.routine -> MaterialTheme.colorScheme.secondary
+                    else -> MaterialTheme.colorScheme.primary
+                }
+                val shape = RoundedCornerShape(11.dp)
+                Column(Modifier.offset(x = 56.dp + laneWidth * lane.lane, y = top).width((laneWidth - 4.dp).coerceAtLeast(52.dp)).height(height)
+                    .border(1.dp, edge.copy(alpha = .38f), shape).clip(shape).background(background).clickable { onSelect(block) }.padding(horizontal = 7.dp, vertical = 4.dp)) {
+                    Text(block.title, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, maxLines = if (height < 52.dp) 1 else 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurface)
+                    if (height >= 52.dp) Text("${displayTime(start.toString())}–${displayTime(end.toString())}", style = MaterialTheme.typography.labelSmall, maxLines = 1, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            if (selected == today) {
+                val y = hourHeight * (currentMinute / 60f)
+                Row(Modifier.offset(x = 53.dp, y = y).width(trackWidth + 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(7.dp).clip(CircleShape).background(MaterialTheme.colorScheme.error))
+                    HorizontalDivider(Modifier.weight(1f), color = MaterialTheme.colorScheme.error, thickness = 2.dp)
+                }
+            }
+        }
+    }
+}
+
+@Composable private fun HabitCard(habit: HabitDto, today: LocalDate, onToggle: (() -> Unit)?, onEdit: (() -> Unit)?, onPause: (() -> Unit)?, onArchive: (() -> Unit)?, onDelete: (() -> Unit)?, compact: Boolean = false) {
+    val actions = habitActions(habit, today)
+    val history = habitHistory(habit, today)
+    var showHistory by remember(habit.id) { mutableStateOf(false) }
+    Card(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) { Column(Modifier.fillMaxWidth().padding(LocalTandemSpacing.current.cardPadding), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) { Text(habit.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold); Text("${habit.category} · ${habit.frequency.replace('_', ' ').lowercase().replaceFirstChar { it.uppercase() }} · ${habit.ownerName}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            if (habit.paused) AssistChip(onClick = {}, label = { Text("Paused") })
+            if (habit.archived) AssistChip(onClick = {}, label = { Text("Archived") })
+        }
+        habit.description?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            MetricCard(if (habit.frequency == "WEEKLY") "Week streak" else "Current streak", "${habit.currentStreak}", Modifier.weight(1f))
+            MetricCard("Best streak", "${habit.longestStreak}", Modifier.weight(1f))
+            MetricCard("This week", "${habit.weekCount}/${habit.weeklyTarget}", Modifier.weight(1f))
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) { Text("Weekly target", Modifier.weight(1f), style = MaterialTheme.typography.labelMedium); Text("${habit.completionPercent.coerceIn(0, 100)}%", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold) }
+        LinearProgressIndicator(progress = { habit.completionPercent.coerceIn(0,100) / 100f }, Modifier.fillMaxWidth())
+        if (!compact) Row(verticalAlignment = Alignment.CenterVertically) { Text("Last 30 days", Modifier.weight(1f), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold); TextButton(onClick = { showHistory = !showHistory }) { Text(if (showHistory) "Hide details" else "History details") } }
+        if (!compact) history.chunked(10).forEach { week -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            week.forEach { day ->
+                val bg = when (day.state) {
+                    HabitDayState.COMPLETED -> MaterialTheme.colorScheme.tertiary
+                    HabitDayState.MISSED -> MaterialTheme.colorScheme.errorContainer
+                    HabitDayState.NOT_SCHEDULED -> MaterialTheme.colorScheme.surfaceVariant
+                    HabitDayState.FUTURE -> MaterialTheme.colorScheme.surface
+                }
+                Box(Modifier.weight(1f).height(26.dp).clip(RoundedCornerShape(5.dp)).background(bg).then(if (day.state == HabitDayState.FUTURE) Modifier.border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(5.dp)) else Modifier).semantics { contentDescription = "${day.date}: ${day.state.name.lowercase().replace('_', ' ')}" }, contentAlignment = Alignment.Center) {
+                    Text(day.date.dayOfMonth.toString(), style = MaterialTheme.typography.labelSmall, color = if (day.state == HabitDayState.COMPLETED) MaterialTheme.colorScheme.onTertiary else MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        } }
+        if (!compact) Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) { Text("● Done", color = MaterialTheme.colorScheme.tertiary, style = MaterialTheme.typography.labelSmall); Text("● Missed", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall); Text("● Rest day", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall) }
+        if (!compact && showHistory) Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            history.asReversed().forEach { day -> Text("${day.date.format(DateTimeFormatter.ofPattern("EEE, MMM d"))} · ${day.state.name.lowercase().replace('_', ' ')}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        }
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (actions.canComplete || actions.canUndo) TextButton(onClick = { onToggle?.invoke() }, enabled = onToggle != null) { Icon(if (actions.canUndo) Icons.Default.Undo else Icons.Default.CheckCircle, null); Text(if (actions.canUndo) "Undo today" else "Complete today") }
+            if (!compact) {
+                if (actions.canEdit) IconButton(onClick = { onEdit?.invoke() }) { Icon(Icons.Default.Edit, "Edit habit") }
+                if (actions.canPause) IconButton(onClick = { onPause?.invoke() }) { Icon(if (habit.paused) Icons.Default.PlayArrow else Icons.Default.Pause, if (habit.paused) "Resume habit" else "Pause habit") }
+                if (actions.canArchive) IconButton(onClick = { onArchive?.invoke() }) { Icon(if (habit.archived) Icons.Default.Unarchive else Icons.Default.Archive, if (habit.archived) "Unarchive habit" else "Archive habit") }
+                if (actions.canDelete) IconButton(onClick = { onDelete?.invoke() }) { Icon(Icons.Default.DeleteOutline, "Permanently delete habit", tint = MaterialTheme.colorScheme.error) }
+            }
+        }
+    } }
+}
+
+@Composable private fun MetricCard(title: String, value: String, modifier: Modifier = Modifier) { TandemCard(modifier) { Column(Modifier.padding(LocalTandemSpacing.current.cardPadding), verticalArrangement = Arrangement.spacedBy(4.dp)) { Text(title, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant); Text(value, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary) } } }
+@Composable private fun ProgressCard(label: String, value: Int, max: Int) { TandemCard { Column(Modifier.fillMaxWidth().padding(LocalTandemSpacing.current.cardPadding), verticalArrangement = Arrangement.spacedBy(8.dp)) { Row { Text(label, Modifier.weight(1f)); Text(value.toString(), fontWeight = FontWeight.SemiBold) }; LinearProgressIndicator(progress = { (value.toFloat() / max.coerceAtLeast(1)).coerceIn(0f,1f) }, Modifier.fillMaxWidth()) } } }
+@Composable private fun EmptyCard(message: String) { TandemCard(Modifier.fillMaxWidth()) { Row(Modifier.fillMaxWidth().padding(LocalTandemSpacing.current.cardPadding), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) { Icon(Icons.Default.Inbox, null, tint = MaterialTheme.colorScheme.primary); Text(message, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium) } } }
+@Composable private fun SectionTitle(text: String) { Text(text, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 4.dp)) }
+@Composable private fun Avatar(name: String) { Box(Modifier.size(40.dp).clip(CircleShape).background(MaterialTheme.colorScheme.secondaryContainer), contentAlignment = Alignment.Center) { Text(name.take(1).uppercase(), color = MaterialTheme.colorScheme.onSecondaryContainer, fontWeight = FontWeight.Bold) } }
+@Composable private fun PageColumn(content: @Composable ColumnScope.() -> Unit) {
+    val spacing = LocalTandemSpacing.current
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).imePadding().padding(horizontal = spacing.pagePadding, vertical = spacing.pagePadding), verticalArrangement = Arrangement.spacedBy(spacing.pageGap), content = content)
+}
+private fun iconFor(module: String) = when (module) { "Today" -> Icons.Default.Dashboard; "Tasks", "Tasks & Projects" -> Icons.Default.TaskAlt; "Goals" -> Icons.Default.Flag; "Planner" -> Icons.Default.Schedule; "Calendar" -> Icons.Default.CalendarMonth; "Habits & Routines" -> Icons.Default.Repeat; "Focus" -> Icons.Default.Timer; "Insights" -> Icons.Default.Insights; "Notifications" -> Icons.Default.Notifications; "User Management" -> Icons.Default.AdminPanelSettings; else -> Icons.Default.Settings }
+private fun formatDuration(seconds: Int): String = "%02d:%02d".format(seconds / 60, seconds % 60)
+private fun displayTime(value: String?): String = runCatching {
+    LocalTime.parse(value).format(java.time.format.DateTimeFormatter.ofPattern("h:mm a", java.util.Locale.getDefault()))
+}.getOrDefault(value.orEmpty())
+
+@Composable private fun CreateTaskDialog(onDismiss: () -> Unit, onCreate: (String,String,String,String?) -> Unit) {
+    val context = rememberTandemDialogContext()
+    var title by remember { mutableStateOf("") }; var category by remember { mutableStateOf("Personal") }; var priority by remember { mutableStateOf("MEDIUM") }; var deadline by remember { mutableStateOf("") }
+    AlertDialog(onDismissRequest = onDismiss,
+        title = { Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) { Icon(Icons.Default.AddTask, null, tint = MaterialTheme.colorScheme.primary); Column { Text("Create a task"); Text("Add a clear next step to your workboard.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) } } },
+        text = { Column(Modifier.heightIn(max = 430.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(11.dp)) {
+            OutlinedTextField(title, { title = it }, Modifier.fillMaxWidth(), label = { Text("Task title") }, leadingIcon = { Icon(Icons.Default.EditNote, null) }, singleLine = true)
+            OutlinedTextField(category, { category = it }, Modifier.fillMaxWidth(), label = { Text("Project / category") }, leadingIcon = { Icon(Icons.Default.FolderOpen, null) }, singleLine = true)
+            Text("PRIORITY", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf("LOW", "MEDIUM", "HIGH", "CRITICAL").forEach { option -> FilterChip(selected = priority == option, onClick = { priority = option }, label = { Text(option.lowercase().replaceFirstChar { it.uppercase() }) }) }
+            }
+            OutlinedButton(onClick = {
+                val date = runCatching { LocalDate.parse(deadline) }.getOrDefault(accountToday(null))
+                DatePickerDialog(context, { _, year, month, day -> deadline = LocalDate.of(year, month + 1, day).toString() }, date.year, date.monthValue - 1, date.dayOfMonth).show()
+            }, Modifier.fillMaxWidth()) { Icon(Icons.Default.Event, null); Spacer(Modifier.width(8.dp)); Text(if (deadline.isBlank()) "Add due date (optional)" else "Due · $deadline"); if (deadline.isNotBlank()) Spacer(Modifier.weight(1f)); if (deadline.isNotBlank()) IconButton(onClick = { deadline = "" }) { Icon(Icons.Default.Close, "Remove due date") } }
+        } },
+        confirmButton = { Button(onClick = { onCreate(title.trim(), category.trim(), priority, deadline.ifBlank { null }) }, enabled = title.isNotBlank() && category.isNotBlank()) { Icon(Icons.Default.Add, null); Text("Create task") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } })
+}
+@Composable private fun PlannerEditorDialog(initial: PlannerDto?, defaultDate: String, defaultStart: String, defaultEnd: String, owners: List<PlannerOwnerOption>, accountId: Long?, onDismiss: () -> Unit, onSave: (Long?, Long?, PlannerCreate) -> Unit) {
+    val context = rememberTandemDialogContext()
+    var title by remember(initial) { mutableStateOf(initial?.title.orEmpty()) }
+    var description by remember(initial) { mutableStateOf(initial?.description.orEmpty()) }
+    var date by remember(initial, defaultDate) { mutableStateOf(initial?.date ?: defaultDate) }
+    var start by remember(initial, defaultStart) { mutableStateOf(initial?.start?.take(5) ?: defaultStart) }
+    var end by remember(initial, defaultEnd) { mutableStateOf(initial?.end?.take(5) ?: defaultEnd) }
+    var allDay by remember(initial) { mutableStateOf(initial?.allDay ?: false) }
+    var category by remember(initial) { mutableStateOf(initial?.category ?: "Personal") }
+    var priority by remember(initial) { mutableStateOf(initial?.priority ?: "MEDIUM") }
+    var notes by remember(initial) { mutableStateOf(initial?.notes.orEmpty()) }
+    var recurrence by remember(initial) { mutableStateOf(initial?.recurrence ?: "NONE") }
+    var recurrenceUntil by remember(initial) { mutableStateOf(initial?.recurrenceUntil.orEmpty()) }
+    var reminder by remember(initial) { mutableIntStateOf(initial?.reminderMinutes ?: -1) }
+    var taskId by remember(initial) { mutableStateOf(initial?.taskId?.toString().orEmpty()) }
+    var goalId by remember(initial) { mutableStateOf(initial?.goalId?.toString().orEmpty()) }
+    var selectedOwner by remember(initial, owners) { mutableStateOf(initial?.ownerId ?: owners.firstOrNull { it.id == accountId }?.id ?: owners.firstOrNull()?.id) }
+    val weekdays = listOf("MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY", "SUNDAY")
+    var selectedDays by remember(initial) { mutableStateOf(initial?.recurrenceDays?.split(",")?.toSet().orEmpty()) }
+    fun chooseDate(current: String, update: (String) -> Unit) {
+        val parsed = runCatching { LocalDate.parse(current) }.getOrDefault(LocalDate.now())
+        DatePickerDialog(context, { _, year, month, day -> update(LocalDate.of(year, month + 1, day).toString()) }, parsed.year, parsed.monthValue - 1, parsed.dayOfMonth).show()
+    }
+    fun chooseTime(current: String, update: (String) -> Unit) {
+        val parsed = runCatching { LocalTime.parse(current) }.getOrDefault(LocalTime.of(9, 0))
+        TimePickerDialog(context, { _, hour, minute -> update("%02d:%02d".format(hour, minute)) }, parsed.hour, parsed.minute, false).show()
+    }
+    val valid = runCatching { LocalDate.parse(date) }.isSuccess && validPlannerActivity(title, category, allDay, start, end) && (recurrence != "CUSTOM" || selectedDays.isNotEmpty()) && (initial != null || selectedOwner != null)
+    AlertDialog(onDismissRequest = onDismiss,
+        title = { Text(if (initial == null) "Schedule an activity" else "Edit activity series") },
+        text = { Column(Modifier.heightIn(max = 540.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(title, { title = it }, Modifier.fillMaxWidth(), label = { Text("Title") }, singleLine = true)
+            if (initial == null && owners.isNotEmpty()) {
+                val selectedLabel = owners.firstOrNull { it.id == selectedOwner }?.let { if (it.id == accountId) "My plan" else "${it.label} (#${it.id})" } ?: "Choose owner"
+                OptionRow("Owner", selectedLabel, owners.map { if (it.id == accountId) "My plan" else "${it.label} (#${it.id})" }) { label ->
+                    selectedOwner = owners.firstOrNull { option -> (if (option.id == accountId) "My plan" else "${option.label} (#${option.id})") == label }?.id
+                }
+            }
+            OutlinedTextField(description, { description = it }, Modifier.fillMaxWidth(), label = { Text("Description") }, minLines = 2)
+            OutlinedButton(onClick = { chooseDate(date) { date = it } }, Modifier.fillMaxWidth()) { Icon(Icons.Default.CalendarMonth, null); Spacer(Modifier.width(8.dp)); Text("Date · $date") }
+            Row(verticalAlignment = Alignment.CenterVertically) { Text("All-day activity", Modifier.weight(1f)); Switch(allDay, { allDay = it }) }
+            if (!allDay) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { chooseTime(start) { start = it } }, Modifier.weight(1f)) { Text("Starts ${displayTime(start)}") }
+                OutlinedButton(onClick = { chooseTime(end) { end = it } }, Modifier.weight(1f)) { Text("Ends ${displayTime(end)}") }
+            }
+            OutlinedTextField(category, { category = it }, Modifier.fillMaxWidth(), label = { Text("Category") }, singleLine = true)
+            OptionRow("Priority", priority, listOf("LOW", "MEDIUM", "HIGH", "CRITICAL")) { priority = it }
+            OptionRow("Repeat", recurrence, listOf("NONE", "DAILY", "WEEKLY", "WEEKDAYS", "WEEKENDS", "CUSTOM")) { recurrence = it }
+            if (recurrence != "NONE") OutlinedButton(onClick = { chooseDate(recurrenceUntil.ifBlank { date }) { recurrenceUntil = it } }, Modifier.fillMaxWidth()) { Text("Repeat until · ${recurrenceUntil.ifBlank { "No end date" }}") }
+            if (recurrence == "CUSTOM") {
+                Text("Repeat on", style = MaterialTheme.typography.labelMedium)
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) { weekdays.forEach { day -> FilterChip(selected = day in selectedDays, onClick = { selectedDays = if (day in selectedDays) selectedDays - day else selectedDays + day }, label = { Text(day.take(3).lowercase().replaceFirstChar { it.uppercase() }) }) } }
+            }
+            OptionRow("Reminder", when (reminder) { -1 -> "Off"; 0 -> "At start"; else -> "$reminder min before" }, listOf("Off", "At start", "5 min before", "10 min before", "15 min before", "30 min before")) { reminder = when (it) { "Off" -> -1; "At start" -> 0; else -> it.substringBefore(' ').toInt() } }
+            OutlinedTextField(taskId, { taskId = it.filter(Char::isDigit) }, Modifier.fillMaxWidth(), label = { Text("Linked task ID (optional)") }, singleLine = true)
+            OutlinedTextField(goalId, { goalId = it.filter(Char::isDigit) }, Modifier.fillMaxWidth(), label = { Text("Linked goal ID (optional)") }, singleLine = true)
+            OutlinedTextField(notes, { notes = it }, Modifier.fillMaxWidth(), label = { Text("Notes") }, minLines = 2)
+            if (initial?.recurrence?.let { it != "NONE" } == true) Text("Changes apply to the recurring series. Status changes remain specific to each occurrence.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        } },
+        confirmButton = { Button(onClick = {
+            val normalizedDays = if (recurrence == "CUSTOM") selectedDays.sorted().joinToString(",") else null
+            onSave(initial?.id, if (initial == null) selectedOwner else null, PlannerCreate(title.trim(), description.trim().ifBlank { null }, date, if (allDay) null else start, if (allDay) null else end, allDay, category.trim(), priority, notes.trim().ifBlank { null }, taskId.toLongOrNull(), goalId.toLongOrNull(), recurrence, normalizedDays, recurrenceUntil.ifBlank { null }, reminder))
+        }, enabled = valid) { Text(if (initial == null) "Add activity" else "Save series") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } })
+}
+@Composable private fun HabitEditorDialog(initial: HabitDto?, timezone: String?, owners: List<PlannerOwnerOption>, accountId: Long?, onDismiss: () -> Unit, onSave: (Long?, HabitCreate) -> Unit) {
+    val context = rememberTandemDialogContext()
+    val orderedDays = listOf("MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY", "SUNDAY")
+    val today = remember(timezone, initial?.todayDate) { initial?.todayDate?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: accountToday(timezone) }
+    var name by remember(initial) { mutableStateOf(initial?.name.orEmpty()) }
+    var description by remember(initial) { mutableStateOf(initial?.description.orEmpty()) }
+    var category by remember(initial) { mutableStateOf(initial?.category ?: "Personal") }
+    var frequency by remember(initial) { mutableStateOf(initial?.frequency ?: "DAILY") }
+    var selectedDays by remember(initial) { mutableStateOf(initial?.selectedDays?.toSet().orEmpty()) }
+    var target by remember(initial) { mutableStateOf((initial?.weeklyTarget ?: 7).toString()) }
+    var startDate by remember(initial) { mutableStateOf(initial?.startDate ?: today.toString()) }
+    var reminder by remember(initial) { mutableStateOf(initial?.reminderTime?.take(5).orEmpty()) }
+    var selectedOwnerId by remember(initial, owners, accountId) { mutableStateOf(initial?.ownerId ?: owners.firstOrNull { it.id == accountId }?.id ?: owners.firstOrNull()?.id) }
+    var ownerMenu by remember { mutableStateOf(false) }
+    var frequencyMenu by remember { mutableStateOf(false) }
+    fun chooseReminder() {
+        val time = runCatching { LocalTime.parse(reminder) }.getOrDefault(LocalTime.of(9, 0))
+        TimePickerDialog(context, { _, hour, minute -> reminder = "%02d:%02d".format(hour, minute) }, time.hour, time.minute, false).show()
+    }
+    fun chooseDate() {
+        val date = runCatching { LocalDate.parse(startDate) }.getOrDefault(today)
+        DatePickerDialog(context, { _, year, month, day -> startDate = LocalDate.of(year, month + 1, day).toString() }, date.year, date.monthValue - 1, date.dayOfMonth).show()
+    }
+    val parsedTarget = target.toIntOrNull()
+    val valid = name.isNotBlank() && name.length <= 120 && category.isNotBlank() && category.length <= 60 && parsedTarget != null && parsedTarget in 1..7 && runCatching { LocalDate.parse(startDate) }.isSuccess && (frequency != "SELECTED_DAYS" || selectedDays.isNotEmpty())
+    AlertDialog(onDismissRequest = onDismiss, title = { Text(if (initial == null) "Create habit" else "Edit habit") }, text = {
+        Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), label = { Text("Name") }, singleLine = true)
+            OutlinedTextField(description, { description = it }, Modifier.fillMaxWidth(), label = { Text("Description") }, minLines = 2)
+            OutlinedTextField(category, { category = it }, Modifier.fillMaxWidth(), label = { Text("Category") }, singleLine = true)
+            if (initial == null && (owners.size > 1 || owners.singleOrNull()?.id != accountId)) {
+                Box {
+                    OutlinedButton(onClick = { ownerMenu = true }, Modifier.fillMaxWidth()) { Text("Owner · ${owners.firstOrNull { it.id == selectedOwnerId }?.label ?: "Select owner"}") }
+                    DropdownMenu(expanded = ownerMenu, onDismissRequest = { ownerMenu = false }) { owners.forEach { owner -> DropdownMenuItem(text = { Text(owner.label) }, onClick = { selectedOwnerId = owner.id; ownerMenu = false }) } }
+                }
+            }
+            Box {
+                OutlinedButton(onClick = { frequencyMenu = true }, Modifier.fillMaxWidth()) { Text("Frequency · ${frequency.replace('_', ' ').lowercase().replaceFirstChar { it.uppercase() }}") }
+                DropdownMenu(expanded = frequencyMenu, onDismissRequest = { frequencyMenu = false }) {
+                    listOf("DAILY", "WEEKLY", "SELECTED_DAYS").forEach { value -> DropdownMenuItem(text = { Text(value.replace('_', ' ').lowercase().replaceFirstChar { it.uppercase() }) }, onClick = { frequency = value; frequencyMenu = false }) }
+                }
+            }
+            if (frequency == "SELECTED_DAYS") {
+                Text("Scheduled weekdays", style = MaterialTheme.typography.labelLarge)
+                orderedDays.chunked(4).forEach { row -> Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    row.forEach { day ->
+                        val short = day.take(3).lowercase().replaceFirstChar { it.uppercase() }
+                        FilterChip(selected = day in selectedDays, onClick = { selectedDays = if (day in selectedDays) selectedDays - day else selectedDays + day }, label = { Text(short) })
+                    }
+                } }
+            }
+            OutlinedTextField(target, { target = it.filter(Char::isDigit).take(1) }, Modifier.fillMaxWidth(), label = { Text("Weekly target (1–7)") }, singleLine = true)
+            OutlinedButton(onClick = ::chooseDate, Modifier.fillMaxWidth()) { Text("Starts · $startDate") }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                OutlinedButton(onClick = ::chooseReminder, Modifier.weight(1f)) { Text(if (reminder.isBlank()) "Set reminder" else "Reminder · $reminder") }
+                if (reminder.isNotBlank()) TextButton(onClick = { reminder = "" }) { Text("Clear") }
+            }
+            Text("Completion history is retained when a habit is edited, paused, or archived.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }, confirmButton = { Button(onClick = {
+        val sortedDays = orderedDays.filter { it in selectedDays }
+        onSave(selectedOwnerId, HabitCreate(name.trim(), description.trim().ifBlank { null }, category.trim(), frequency, sortedDays, parsedTarget!!, startDate, reminder.ifBlank { null }))
+    }, enabled = valid) { Text(if (initial == null) "Create habit" else "Save changes") } }, dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } })
+}
+@Composable private fun CreateRoutineDialog(initial: RoutineDto?, owners: List<PlannerOwnerOption>, accountId: Long?, onDismiss: () -> Unit, onCreate: (RoutineWrite, Long?) -> Unit) {
+    val context = rememberTandemDialogContext()
+    var subject by remember(initial) { mutableStateOf(initial?.subject ?: "") }; var weekday by remember(initial) { mutableStateOf(initial?.weekday ?: "MONDAY") }
+    var start by remember(initial) { mutableStateOf(initial?.start?.take(5) ?: "09:00") }; var end by remember(initial) { mutableStateOf(initial?.end?.take(5) ?: "10:00") }
+    var room by remember(initial) { mutableStateOf(initial?.room ?: "") }; var instructor by remember(initial) { mutableStateOf(initial?.instructor ?: "") }
+    var expanded by remember { mutableStateOf(false) }
+    var selectedOwnerId by remember(initial, owners, accountId) { mutableStateOf(initial?.ownerId ?: owners.firstOrNull { it.id == accountId }?.id ?: owners.firstOrNull()?.id) }
+    var ownerMenu by remember { mutableStateOf(false) }
+    fun chooseTime(value: String, update: (String) -> Unit) {
+        val parsed = runCatching { LocalTime.parse(value) }.getOrDefault(LocalTime.of(9, 0))
+        TimePickerDialog(context, { _, hour, minute -> update("%02d:%02d".format(hour, minute)) }, parsed.hour, parsed.minute, false).show()
+    }
+    AlertDialog(onDismissRequest = onDismiss, title = { Text(if (initial == null) "Add weekly class" else "Edit weekly class") }, text = {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(subject, { subject = it }, label = { Text("Subject") }, singleLine = true)
+            if (initial == null && (owners.size > 1 || owners.singleOrNull()?.id != accountId)) {
+                Box {
+                    OutlinedButton(onClick = { ownerMenu = true }, Modifier.fillMaxWidth()) { Text("Owner · ${owners.firstOrNull { it.id == selectedOwnerId }?.label ?: "Select owner"}") }
+                    DropdownMenu(expanded = ownerMenu, onDismissRequest = { ownerMenu = false }) { owners.forEach { owner -> DropdownMenuItem(text = { Text(owner.label) }, onClick = { selectedOwnerId = owner.id; ownerMenu = false }) } }
+                }
+            }
+            Box { OutlinedButton(onClick = { expanded = true }) { Text(weekday.lowercase().replaceFirstChar { it.uppercase() }) }; DropdownMenu(expanded, { expanded = false }) { listOf("MONDAY","TUESDAY","WEDNESDAY","THURSDAY","FRIDAY","SATURDAY","SUNDAY").forEach { day -> DropdownMenuItem(text = { Text(day.lowercase().replaceFirstChar { it.uppercase() }) }, onClick = { weekday = day; expanded = false }) } } }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { chooseTime(start) { start = it } }, Modifier.weight(1f)) { Text("Starts $start") }
+                OutlinedButton(onClick = { chooseTime(end) { end = it } }, Modifier.weight(1f)) { Text("Ends $end") }
+            }
+            OutlinedTextField(room, { room = it }, label = { Text("Room") }, singleLine = true)
+            OutlinedTextField(instructor, { instructor = it }, label = { Text("Instructor (optional)") }, singleLine = true)
+        }
+    }, confirmButton = { Button(onClick = { onCreate(RoutineWrite(subject.trim(), weekday, start, end, room.ifBlank { null }, instructor.ifBlank { null }, initial?.color ?: "BLUE"), selectedOwnerId) }, enabled = subject.isNotBlank() && selectedOwnerId != null && runCatching { LocalTime.parse(end).isAfter(LocalTime.parse(start)) }.getOrDefault(false)) { Text("Save class") } }, dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } })
+}
+@Composable private fun EditTaskDialog(task: TaskDto, onDismiss: () -> Unit, onSave: (TaskUpdate) -> Unit) {
+    var title by remember(task) { mutableStateOf(task.title) }; var description by remember(task) { mutableStateOf(task.description.orEmpty()) }
+    var category by remember(task) { mutableStateOf(task.category) }; var priority by remember(task) { mutableStateOf(task.priority) }
+    var deadline by remember(task) { mutableStateOf(task.deadline.orEmpty()) }
+    val context = rememberTandemDialogContext()
+    AlertDialog(onDismissRequest = onDismiss,
+        title = { Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) { Icon(Icons.Default.EditNote, null, tint = MaterialTheme.colorScheme.primary); Column { Text("Edit task"); Text("Update details and priority.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) } } },
+        text = { Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            OutlinedTextField(title, { title = it }, Modifier.fillMaxWidth(), label = { Text("Task title") }, singleLine = true)
+            OutlinedTextField(description, { description = it }, Modifier.fillMaxWidth(), label = { Text("Description") }, minLines = 3)
+            OutlinedTextField(category, { category = it }, Modifier.fillMaxWidth(), label = { Text("Project / category") }, leadingIcon = { Icon(Icons.Default.FolderOpen, null) }, singleLine = true)
+            Text("PRIORITY", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) { listOf("LOW", "MEDIUM", "HIGH", "CRITICAL").forEach { option -> FilterChip(selected = priority == option, onClick = { priority = option }, label = { Text(option.lowercase().replaceFirstChar { it.uppercase() }) }) } }
+            OutlinedButton(onClick = {
+                val date = runCatching { LocalDate.parse(deadline.take(10)) }.getOrDefault(accountToday(null))
+                DatePickerDialog(context, { _, year, month, day -> deadline = LocalDate.of(year, month + 1, day).toString() }, date.year, date.monthValue - 1, date.dayOfMonth).show()
+            }, Modifier.fillMaxWidth()) { Icon(Icons.Default.Event, null); Spacer(Modifier.width(8.dp)); Text(if (deadline.isBlank()) "Add due date" else "Due · ${deadline.take(10)}") }
+        } },
+        confirmButton = { Button(onClick = { onSave(TaskUpdate(title.trim(), description.ifBlank { null }, category.trim(), priority, deadline.ifBlank { null }, task.estimatedMinutes)) }, enabled = title.isNotBlank() && category.isNotBlank()) { Icon(Icons.Default.Check, null); Text("Save changes") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } })
+}
+@Composable private fun ChangePasswordDialog(onDismiss: () -> Unit, onChange: (String,String) -> Unit) {
+    var current by remember { mutableStateOf("") }; var next by remember { mutableStateOf("") }
+    AlertDialog(onDismissRequest=onDismiss,title={Text("Change password")},text={Column(verticalArrangement=Arrangement.spacedBy(8.dp)){OutlinedTextField(current,{current=it},label={Text("Current password")},visualTransformation=PasswordVisualTransformation());OutlinedTextField(next,{next=it},label={Text("New password (12+ characters)")},visualTransformation=PasswordVisualTransformation())}},confirmButton={Button(onClick={onChange(current,next)},enabled=current.isNotBlank()&&next.length>=12){Text("Update")}},dismissButton={TextButton(onClick=onDismiss){Text("Cancel")}})
+}

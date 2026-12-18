@@ -3,6 +3,8 @@ import jakarta.persistence.*;import java.time.Instant;
 @Entity @Table(name="focus_sessions") public class FocusSession{
  public enum Type{FOCUS,SHORT_BREAK,LONG_BREAK,STOPWATCH}
  @Id @GeneratedValue(strategy=GenerationType.IDENTITY) private Long id;
+ @Embedded private AuditAttribution auditAttribution = new AuditAttribution();
+
  @ManyToOne(optional=false) @JoinColumn(name="owner_id",nullable=false) private UserAccount owner;
  @Enumerated(EnumType.STRING) @Column(name="session_type",nullable=false,length=20) private Type type;
  @Column(name="planned_seconds",nullable=false) private int plannedSeconds;
@@ -16,5 +18,6 @@ import jakarta.persistence.*;import java.time.Instant;
  public void pause(Instant now){if(completedAt!=null)throw new IllegalStateException("This session has ended.");if(pausedAt!=null)throw new IllegalStateException("This session is already paused.");if(now.isBefore(startedAt))throw new IllegalArgumentException("Pause time cannot precede the session.");pausedAt=now;}
  public void resume(Instant now){if(completedAt!=null)throw new IllegalStateException("This session has ended.");if(pausedAt==null)throw new IllegalStateException("This session is not paused.");if(now.isBefore(pausedAt))throw new IllegalArgumentException("Resume time cannot precede the pause.");long total=(long)pausedSeconds+java.time.Duration.between(pausedAt,now).getSeconds();pausedSeconds=(int)Math.min(Integer.MAX_VALUE,total);pausedAt=null;}
  public void reset(Instant now){if(completedAt!=null)throw new IllegalStateException("This session has ended.");if(now.isBefore(startedAt))throw new IllegalArgumentException("Reset time cannot precede the session.");startedAt=now;pausedAt=null;pausedSeconds=0;elapsedSeconds=0;}
- public void finish(Instant now){if(completedAt!=null)return;if(now.isBefore(startedAt))throw new IllegalArgumentException("Finish time cannot precede the session.");elapsedSeconds=(int)Math.min(Integer.MAX_VALUE,elapsedAt(now));completedAt=now;}
+ public void finish(Instant now){if(completedAt!=null)return;if(now.isBefore(startedAt))throw new IllegalArgumentException("Finish time cannot precede the session.");long elapsed=elapsedAt(now);long cap=type==Type.STOPWATCH?12L*60*60:plannedSeconds;elapsedSeconds=(int)Math.min(cap,elapsed);completedAt=now;}
+ public UserAccount getCreatedBy(){return auditAttribution.getCreatedBy();} public UserAccount getUpdatedBy(){return auditAttribution.getUpdatedBy();} public void setCreatedBy(UserAccount actor){auditAttribution.setCreatedBy(actor);} public void setUpdatedBy(UserAccount actor){auditAttribution.setUpdatedBy(actor);}
 }
