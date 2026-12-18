@@ -27,6 +27,7 @@ public class TandemApplication {
                 admin.setDisplayName("Master Admin");
                 admin.setPasswordHash(encoder.encode(password));
                 admin.setRole(UserAccount.Role.MASTER_ADMIN);
+                admin.setTimezone(java.util.Objects.requireNonNullElse(environment.getProperty("app.time-zone"), "Asia/Dhaka"));
                 users.save(admin);
             }
         };

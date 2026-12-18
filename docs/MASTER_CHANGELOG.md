@@ -61,3 +61,17 @@
 - Added four service tests verifying the visibility-aware repository calls, page size, and removal of capped pre-filter query paths.
 - Verification: full `mvn test` passes 97/97 (2026-12-18); `git diff --check` clean. JPQL execution and pagination remain unverified against PostgreSQL due the unavailable isolated database.
 - Follow-up review changed activity export visibility to deny null and unrecognized record types for non-admins. Two tests cover unknown/unlinked types and known records. Latest full `mvn test` passes 99/99 (2026-12-18).
+
+## 2026-12-18 — Account timezone behavior
+
+- Achievement streak days and challenge participation/progress date checks now use each account's timezone; added a deterministic `America/New_York` daylight-saving boundary test.
+- Removed the hardcoded `Asia/Dhaka` overload for task overdue checks; dashboard and analytics callers already supply the account/viewer zone.
+- Added profile timezone selection using `ZoneId`-validated IANA IDs. Registration, master-admin bootstrap, and demo accounts use the configured `app.time-zone` default, with Asia/Dhaka fallback.
+- Verification: focused timezone/profile tests pass; latest full `mvn test` passes 101/101 (2026-12-18). No database schema changed.
+
+## 2026-12-18 — Notification history operations
+
+- Added stable 50-row notification history pages and page navigation.
+- Replaced the “mark all read” loop over the first 100 records with one user-scoped bulk update.
+- Added service tests for the page size/order method and bulk-update delegation. The JPQL update still requires database integration verification.
+- Verification: latest full `mvn test` passes 103/103 (2026-12-18); no schema or migration changes.

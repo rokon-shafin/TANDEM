@@ -66,6 +66,19 @@ class ProfileThemeToggleTest {
         org.junit.jupiter.api.Assertions.assertTrue(account.isReduceMotion());
     }
 
+    @Test
+    void savesAValidatedIanaTimezoneToTheAccount() throws Exception {
+        UserAccount account = account("LIGHT");
+        when(users.findByEmailIgnoreCase("member@example.test")).thenReturn(Optional.of(account));
+
+        mvc.perform(post("/profile/timezone").param("timezone", "America/New_York")
+                        .with(user("member@example.test").roles("USER")).with(csrf()))
+                .andExpect(status().is3xxRedirection());
+
+        org.junit.jupiter.api.Assertions.assertEquals("America/New_York", account.getTimezone());
+        verify(users).save(account);
+    }
+
     private static UserAccount account(String theme) {
         UserAccount account = new UserAccount();
         account.setEmail("member@example.test");

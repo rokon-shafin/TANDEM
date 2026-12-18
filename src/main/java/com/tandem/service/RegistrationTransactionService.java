@@ -7,7 +7,9 @@ import com.tandem.repository.UserAccountRepository;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.beans.factory.annotation.Value;
 
+import java.time.ZoneId;
 import java.util.Locale;
 
 @Service
@@ -15,6 +17,10 @@ public class RegistrationTransactionService {
     private final UserAccountRepository users;
     private final InvitationRepository invitations;
     private final PasswordEncoder encoder;
+    private String appTimeZone;
+
+    @Value("${app.time-zone:Asia/Dhaka}")
+    void configureAppTimeZone(String zone) { this.appTimeZone = ZoneId.of(zone).getId(); }
 
     public RegistrationTransactionService(UserAccountRepository users, InvitationRepository invitations, PasswordEncoder encoder) {
         this.users = users;
@@ -37,6 +43,7 @@ public class RegistrationTransactionService {
         user.setDisplayName(displayName.trim());
         user.setPasswordHash(encoder.encode(rawPassword));
         user.setRole(UserAccount.Role.USER);
+        if (appTimeZone != null) user.setTimezone(appTimeZone);
         user.setFeatureAccess(invitation.getAllowedFeatures());
         users.saveAndFlush(user);
 

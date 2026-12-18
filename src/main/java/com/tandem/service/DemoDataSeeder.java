@@ -69,7 +69,7 @@ public class DemoDataSeeder implements ApplicationRunner {
         admin = users.save(admin);
         member = users.save(member);
 
-        ZoneId zone = ZoneId.of("Asia/Dhaka");
+        ZoneId zone = defaultZone();
         LocalDate today = LocalDate.now(zone);
         TaskRecord proposal = task(admin, "Polish the capstone proposal", "Check structure, references, and the final summary.",
                 "University", TaskRecord.Priority.HIGH, today.plusDays(1), TaskRecord.Status.IN_PROGRESS, 75);
@@ -138,10 +138,15 @@ public class DemoDataSeeder implements ApplicationRunner {
         user.setDisplayName(displayName);
         user.setRole(role);
         user.setPasswordHash(passwords.encode(rawPassword));
-        user.setTimezone("Asia/Dhaka");
+        user.setTimezone(defaultZone().getId());
         user.setTaskReminderMinutes(60);
         user.setAppearance(theme, "LAVENDER", "CLOUD", false, false);
         return user;
+    }
+
+    private ZoneId defaultZone() {
+        String configured = environment.getProperty("app.time-zone");
+        return ZoneId.of(configured == null || configured.isBlank() ? "Asia/Dhaka" : configured);
     }
 
     private TaskRecord task(UserAccount owner, String title, String description, String category,
