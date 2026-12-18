@@ -128,3 +128,7 @@ The disposable PostgreSQL migration probe passed `FOCUS_LOCK_QUERIES_PASS` for b
 ## Goal progress modes
 
 `mvn -q -Dtest=GoalMilestoneProgressTest,GoalProgressStatusTest,GoalFormRedirectTest test` passed 8 tests. Disposable PostgreSQL clean and synthetic upgrades matched 364 columns and passed Hibernate validation. `GOAL_MODE_LIFECYCLE_PASS` also verified concurrent milestone updates.
+
+## Calendar navigation
+
+`mvn -q -Dtest=CalendarSelectionTest,GoalMilestoneProgressTest test` passed 9 tests. Browser rendering remains unverified.

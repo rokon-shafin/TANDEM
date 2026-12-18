@@ -55,9 +55,11 @@ public class CalendarController {
                     Authentication auth, Model model) {
         UserAccount current = users.findByEmailIgnoreCase(auth.getName()).orElseThrow();
         ZoneId zone = ZoneId.of(current.getTimezone());
-        LocalDate selected = date == null ? null : LocalDate.parse(date);
-        LocalDate anchor = selected == null ? LocalDate.now(zone) : selected;
-        YearMonth ym = month == null ? YearMonth.from(anchor) : YearMonth.parse(month);
+        CalendarSelection selection = CalendarSelection.resolve(month, date, view, filter, LocalDate.now(zone));
+        LocalDate anchor = selection.anchor();
+        YearMonth ym = selection.month();
+        view = selection.view();
+        filter = selection.filter();
         LocalDate first = ym.atDay(1), last = ym.atEndOfMonth();
         LocalDate start, end;
         if ("week".equals(view)) {
@@ -110,6 +112,7 @@ public class CalendarController {
                             dayClasses.stream().filter(c->!c.getOwner().getId().equals(current.getId())).toList())));
         }
 
+        model.addAttribute("selectionNotice", selection.notice());
         model.addAttribute("days", days);
         model.addAttribute("currentUser", current);
         model.addAttribute("weekdays", List.of("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"));
@@ -118,8 +121,8 @@ public class CalendarController {
         model.addAttribute("month", ym);
         model.addAttribute("previousMonth", ym.minusMonths(1));
         model.addAttribute("nextMonth", ym.plusMonths(1));
-        model.addAttribute("previousDate", start.minusDays("day".equals(view) ? 1 : 7));
-        model.addAttribute("nextDate", start.plusDays("day".equals(view) ? 1 : 7));
+        model.addAttribute("previousDate", anchor.minusDays("day".equals(view) ? 1 : 7));
+        model.addAttribute("nextDate", anchor.plusDays("day".equals(view) ? 1 : 7));
         model.addAttribute("selected", anchor);
         model.addAttribute("today", LocalDate.now(zone));
         return "calendar";

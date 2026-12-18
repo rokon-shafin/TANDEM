@@ -180,3 +180,7 @@ V23 preserves sub-minute task time across focus and timer sessions. Credits use 
 ## Goal progress modes
 
 V24 preserves existing goals as manual and adds milestone-based progress. Milestone changes recalculate progress under a goal lock and record changes in history. The goal form offers both modes.
+
+## Calendar navigation
+
+Month selection now anchors subsequent day and week navigation to the selected month. Invalid date parameters fall back with a visible notice.
