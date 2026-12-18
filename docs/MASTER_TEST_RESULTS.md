@@ -33,6 +33,8 @@ Updated 2026-12-18. Historical data is separated from current runs.
 | 2026-12-18 | `mvn -Dtest=CalendarRenderingTest test` | PASS | 2 tests, 0 failures/errors. Month rendering includes the accessible date and item count and selected view indicator. CSS layout and screen-reader behavior remain unverified in a browser. |
 | 2026-12-18 | `mvn -Dtest=GoalProgressStatusTest test` | PASS | 2 tests, 0 failures/errors. Paused goals retain their status and active goals complete at 100%. Out-of-range progress is rejected. |
 | 2026-12-18 | `mvn -Dtest=ReportSummaryTest test` | PASS | 1 test, 0 failures/errors. Summary totals include cancelled tasks in the CSV count and use the account timezone. |
+| 2026-12-18 | Initial `mvn -Dtest=GoalFormRedirectTest test` | FAILED | Test compilation used an invalid `FieldError` constructor. Corrected the fixture. |
+| 2026-12-18 | `mvn -Dtest=GoalFormRedirectTest test` | PASS | 1 test, 0 failures/errors. Verifies redirect and retained form and binding errors. Browser rendering remains unverified. |
 | 2026-12-18 | `./gradlew testDebugUnitTest` | BLOCKED | SDK location missing (`ANDROID_HOME`/`android/local.properties`); no Android source compilation/tests ran. |
 
 Prior historical Maven/Gradle counts are listed in `TEST_BASELINE_REPORT.md`; they are not current verification. No DB integration suite, Flyway, production endpoint, browser automation or physical-device test was executed.

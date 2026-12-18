@@ -93,3 +93,8 @@
 
 - Show cancelled tasks and the total task count included in an unfiltered CSV alongside the non-cancelled count.
 - Display the account timezone used for report date filters. `ReportSummaryTest` passes 1/1.
+
+## 2026-12-18 — Goal form validation
+
+- Redirect invalid goal submissions with the form and binding errors in flash attributes. Preserve those attributes when rendering the goal page.
+- Show target date and global validation errors in the form. `GoalFormRedirectTest` passes 1/1 after correcting a test fixture constructor.
