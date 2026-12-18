@@ -2,10 +2,12 @@ package com.tandem.model;
 
 import jakarta.persistence.*;
 import java.time.Instant;
+import java.time.LocalTime;
 
 @Entity @Table(name="users")
 public class UserAccount {
     public enum Role { MASTER_ADMIN, USER }
+    private static final java.util.Set<String> ACCENT_PALETTES = java.util.Set.of("OCEAN","LAVENDER","FOREST","SUNSET");
     @Id @GeneratedValue(strategy=GenerationType.IDENTITY) private Long id;
     @Column(nullable=false, unique=true, length=254) private String email;
     @Column(name="display_name", nullable=false, length=100) private String displayName;
@@ -18,6 +20,9 @@ public class UserAccount {
     @Column(name="background_style",nullable=false,length=20) private String backgroundStyle="CLOUD";
     @Column(name="compact_density",nullable=false) private boolean compactDensity=false;
     @Column(name="reduce_motion",nullable=false) private boolean reduceMotion=false;
+    @Column(name="quiet_hours_start") private LocalTime quietHoursStart;
+    @Column(name="quiet_hours_end") private LocalTime quietHoursEnd;
+    @Column(name="accountability_early_reminder_minutes",nullable=false) private int accountabilityEarlyReminderMinutes=15;
     @Column(nullable=false,length=64) private String timezone="Asia/Dhaka";
     @Column(name="feature_access",nullable=false,columnDefinition="TEXT") private String featureAccess="ALL";
     @Column(name="created_at", nullable=false) private Instant createdAt=Instant.now();
@@ -32,6 +37,12 @@ public class UserAccount {
     public int getTaskReminderMinutes(){return taskReminderMinutes;}
     public void setTaskReminderMinutes(int value){if(value!=0&&value!=30&&value!=60&&value!=120&&value!=240&&value!=480)throw new IllegalArgumentException("Choose a supported reminder interval.");taskReminderMinutes=value;}
     public String getAppearanceTheme(){return appearanceTheme;} public String getAccentPalette(){return accentPalette;} public String getBackgroundStyle(){return backgroundStyle;} public boolean isCompactDensity(){return compactDensity;} public boolean isReduceMotion(){return reduceMotion;} public String getTimezone(){return timezone;}
-    public void setAppearance(String theme,String accent,String background,boolean compact,boolean motion){if(!java.util.Set.of("LIGHT","DARK","GRADIENT","SYSTEM").contains(theme)||!java.util.Set.of("OCEAN","LAVENDER","FOREST","SUNSET").contains(accent)||!java.util.Set.of("CLOUD","DUSK","PAPER").contains(background))throw new IllegalArgumentException("Choose a supported appearance option.");this.appearanceTheme=theme;this.accentPalette=accent;this.backgroundStyle=background;this.compactDensity=compact;this.reduceMotion=motion;}
+    public LocalTime getQuietHoursStart(){return quietHoursStart;} public LocalTime getQuietHoursEnd(){return quietHoursEnd;} public int getAccountabilityEarlyReminderMinutes(){return accountabilityEarlyReminderMinutes;}
+    public void setQuietHours(LocalTime start,LocalTime end){this.quietHoursStart=start;this.quietHoursEnd=end;}
+    public void setAccountabilityEarlyReminderMinutes(int value){if(value!=0&&value!=5&&value!=10&&value!=15&&value!=30&&value!=60)throw new IllegalArgumentException("Choose a supported early reminder interval.");accountabilityEarlyReminderMinutes=value;}
+    public void setAppearance(String theme,String accent,String background,boolean compact,boolean motion){String mode=normalise(theme),palette=normaliseAccent(accent),backdrop=normalise(background);if(!java.util.Set.of("LIGHT","DARK","GRADIENT","SYSTEM").contains(mode)||!ACCENT_PALETTES.contains(palette)||!java.util.Set.of("CLOUD","DUSK","PAPER").contains(backdrop))throw new IllegalArgumentException("Choose a supported appearance option.");this.appearanceTheme=mode;this.accentPalette=palette;this.backgroundStyle=backdrop;this.compactDensity=compact;this.reduceMotion=motion;}
+    private static String normalise(String value){return value==null?null:value.trim().toUpperCase(java.util.Locale.ROOT);}
+    /** The Android client labels the accent presets differently, so both vocabularies are accepted. */
+    private static String normaliseAccent(String accent){String value=normalise(accent);if(value==null)return null;return switch(value){case "SAGE"->"FOREST";case "VIOLET"->"LAVENDER";case "GRAPHITE"->"SUNSET";default->value;};}
     public void setTimezone(String timezone){if(timezone==null||timezone.length()>64)throw new IllegalArgumentException("Invalid timezone.");java.time.ZoneId.of(timezone);this.timezone=timezone;}
 }

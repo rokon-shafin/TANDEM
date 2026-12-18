@@ -1,9 +1,13 @@
 package com.tandem.web;
 
+import com.tandem.model.UserAccount;
+import com.tandem.repository.UserAccountRepository;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.ConstraintViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.MethodArgumentNotValidException;
@@ -21,6 +25,11 @@ import java.time.DateTimeException;
 @ControllerAdvice
 public class GlobalExceptionHandler {
     private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
+    private final UserAccountRepository users;
+
+    public GlobalExceptionHandler(UserAccountRepository users) {
+        this.users = users;
+    }
 
     @ExceptionHandler(UserFacingException.class)
     public String userFacing(UserFacingException ex, Model model, HttpServletResponse response) {
@@ -54,6 +63,23 @@ public class GlobalExceptionHandler {
         model.addAttribute("errorTitle", title);
         model.addAttribute("errorMessage", message);
         model.addAttribute("statusCode", status.value());
+        addCurrentUser(model);
         return "error";
+    }
+
+    /**
+     * {@code @ModelAttribute} advice does not run for {@code @ExceptionHandler} methods, so the
+     * shared navigation fragment would otherwise render without account details on the error
+     * page. Resolve the signed-in member here so the error page keeps the normal web layout.
+     */
+    private void addCurrentUser(Model model) {
+        if (users == null) return;
+        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+        if (authentication == null || !authentication.isAuthenticated()) return;
+        String name = authentication.getName();
+        if (name == null || name.isBlank() || "anonymousUser".equals(name)) return;
+        users.findByEmailIgnoreCase(name)
+                .filter(UserAccount::isActive)
+                .ifPresent(user -> model.addAttribute("currentUser", user));
     }
 }

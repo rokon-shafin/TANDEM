@@ -12,4 +12,5 @@ import jakarta.persistence.*;import java.time.Instant;import java.time.LocalDate
  @Column(name="created_at",nullable=false) private Instant createdAt=Instant.now();
  protected GoalMilestone(){} public GoalMilestone(Goal goal,String title,String description,LocalDate targetDate){this.goal=goal;this.title=title;this.description=description;this.targetDate=targetDate;}
  public Long getId(){return id;}public Goal getGoal(){return goal;}public String getTitle(){return title;}public String getDescription(){return description;}public LocalDate getTargetDate(){return targetDate;}public boolean isCompleted(){return completed;}public UserAccount getCompletedBy(){return completedBy;}public Instant getCompletedAt(){return completedAt;}public void complete(UserAccount user){completed=true;completedBy=user;completedAt=Instant.now();}
+ public void replaceDetails(String title,String description,LocalDate targetDate){this.title=title;this.description=description;this.targetDate=targetDate;}
 }
