@@ -13,6 +13,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
 
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.ZoneId;
@@ -135,20 +136,27 @@ class AccountabilityServiceTest {
 
     @Test
     void aBlockStillInsideItsResponseWindowIsNotTimedOut() {
-        LocalDate today = LocalDate.now(ZoneId.of("UTC"));
+        ZoneId zone = ZoneId.of("UTC");
+        // Anchor the block to the current clock so the assertion holds at any hour of the day.
+        // A hard-coded 09:00-10:00 slot would already be outside its response window whenever
+        // the suite runs in the evening.
+        Instant now = Instant.now();
+        LocalDate today = LocalDate.ofInstant(now, zone);
+        LocalTime start = LocalTime.ofInstant(now, zone).plusMinutes(30);
+        LocalTime end = start.plusMinutes(60);
         AccountabilityBlock block = new AccountabilityBlock();
         block.setBlockKeyForCreation("block-1");
         block.setOwnerForCreation(owner);
         block.setBlockDateForCreation(today);
-        block.setStartTimeForCreation(LocalTime.of(9, 0));
-        block.setEndTimeForCreation(LocalTime.of(10, 0));
+        block.setStartTimeForCreation(start);
+        block.setEndTimeForCreation(end);
         block.setTitleForCreation("Current work");
         block.setCategoryForCreation("Work");
 
         when(blocks.findAllByOwnerIdAndBlockDateBetweenOrderByBlockDateAscStartTimeAsc(any(), any(), any()))
                 .thenReturn(List.of(block));
 
-        service.applyTimeouts(owner, ZoneId.of("UTC"));
+        service.applyTimeouts(owner, zone);
 
         assertEquals(AccountabilityBlock.State.SCHEDULED, block.getState());
         verify(events, never()).save(any(AccountabilityEvent.class));
