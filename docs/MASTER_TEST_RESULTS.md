@@ -20,6 +20,9 @@ Updated 2026-12-18. Historical data is separated from current runs.
 | 2026-12-18 | `mvn test` after focus integrity changes | PASS | 91 tests, 0 failures/errors/skips. Database-backed pessimistic-lock behavior remains unverified because no disposable PostgreSQL service is available. |
 | 2026-12-18 | `mvn -Dtest=TaskPrioritySortTest test` | PASS | 2 tests, 0 failures/errors; verifies ascending/descending priority directions and stable ID secondary ordering in the controller page request. |
 | 2026-12-18 | `mvn test` after task priority ordering | PASS | 93 tests, 0 failures/errors/skips. Database execution of the JPQL priority expression remains unverified without isolated PostgreSQL. |
+| 2026-12-18 | Initial full `mvn test` after visibility query work | FAILED | 97 tests started; one new test errored because its mocked user had no timezone. Corrected the test fixture (`UTC`); no product-code failure was reported. |
+| 2026-12-18 | `mvn test` after visibility query work and fixture correction | PASS | 97 tests, 0 failures/errors/skips. Four new tests verify service calls to visibility-filtered repository methods and the 50-row recent-history page. This does not validate JPQL against a database. Activity CSV uses stable 500-row pages without a 2,000-row cutoff. |
+| 2026-12-18 | `mvn test` after activity export visibility hardening | PASS | 99 tests, 0 failures/errors/skips. Two new tests confirm unknown and unlinked activity types are hidden from member exports by default; known task records are visible only when present in the visible-task set. |
 | 2026-12-18 | `./gradlew testDebugUnitTest` | BLOCKED | SDK location missing (`ANDROID_HOME`/`android/local.properties`); no Android source compilation/tests ran. |
 
 Prior historical Maven/Gradle counts are listed in `TEST_BASELINE_REPORT.md`; they are not current verification. No DB integration suite, Flyway, production endpoint, browser automation or physical-device test was executed.

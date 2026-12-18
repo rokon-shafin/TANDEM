@@ -52,3 +52,12 @@
 - Added explicit “Critical first” and “Low first” choices and a stable ascending task ID tie-breaker for page boundaries; title/deadline sorts also use ID as a secondary key.
 - Sort keys remain allow-listed in the controller. The rank expression uses a fixed `JpaSort.unsafe` expression and no request-provided SQL/JPQL fragment.
 - Verification: `TaskPrioritySortTest` 2/2 and full Maven suite 93/93. The generated database ORDER BY has not been exercised against PostgreSQL because isolated DB infrastructure is unavailable.
+
+## 2026-12-18 — Visibility-aware listing and complete activity export
+
+- Moved Focus and Time Tracking recent-history visibility predicates into repository queries before the 50-row page limit, with stable ID tie-break ordering.
+- Moved Habit and Learning Path list visibility predicates into repository queries, preserving owner/Master Admin access and explicit per-module grants.
+- Changed activity CSV generation from an arbitrary first-2,000-row cap to stable 500-row pages through the full result set.
+- Added four service tests verifying the visibility-aware repository calls, page size, and removal of capped pre-filter query paths.
+- Verification: full `mvn test` passes 97/97 (2026-12-18); `git diff --check` clean. JPQL execution and pagination remain unverified against PostgreSQL due the unavailable isolated database.
+- Follow-up review changed activity export visibility to deny null and unrecognized record types for non-admins. Two tests cover unknown/unlinked types and known records. Latest full `mvn test` passes 99/99 (2026-12-18).

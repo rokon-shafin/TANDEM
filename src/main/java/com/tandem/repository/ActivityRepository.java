@@ -14,6 +14,9 @@ public interface ActivityRepository extends JpaRepository<Activity, Long> {
     List<Activity> findAllByOrderByCreatedAtDesc(Pageable pageable);
 
     @EntityGraph(attributePaths = "actor")
+    List<Activity> findAllByOrderByCreatedAtDescIdAsc(Pageable pageable);
+
+    @EntityGraph(attributePaths = "actor")
     @Query("""
             select a from Activity a
             where :admin = true

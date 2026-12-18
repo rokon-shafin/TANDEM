@@ -10,12 +10,11 @@ import java.util.*;
 
 @Service public class HabitService {
     public record HabitView(Habit habit,Set<LocalDate> completedDays,int currentStreak,int longestStreak,int weekCount,int completionPercent){}
-    private final HabitRepository habits;private final HabitEntryRepository entries;private final AuditLogRepository audit;private final MemberDataVisibilityService visibility;
-    public HabitService(HabitRepository habits,HabitEntryRepository entries,AuditLogRepository audit,MemberDataVisibilityService visibility){this.habits=habits;this.entries=entries;this.audit=audit;this.visibility=visibility;}
+    private final HabitRepository habits;private final HabitEntryRepository entries;private final AuditLogRepository audit;
+    public HabitService(HabitRepository habits,HabitEntryRepository entries,AuditLogRepository audit){this.habits=habits;this.entries=entries;this.audit=audit;}
     @Transactional(readOnly=true) public List<HabitView> list(UserAccount viewer){
         LocalDate today=LocalDate.now(ZoneId.of(viewer.getTimezone())),week=today.with(DayOfWeek.MONDAY);List<HabitView> result=new ArrayList<>();
-        List<Habit> recordsToShow=habits.findAllByOrderByArchivedAscCreatedAtDesc().stream()
-                .filter(habit->visibility.mayView(habit.getOwner(),viewer,"HABITS",habit.getOwner().getId().equals(viewer.getId())||viewer.getRole()==UserAccount.Role.MASTER_ADMIN)).toList();
+        List<Habit> recordsToShow=habits.findVisibleTo(viewer.getId(),viewer.getRole()==UserAccount.Role.MASTER_ADMIN);
         for(Habit habit:recordsToShow){
             List<HabitEntry> records=entries.findAllByHabitIdAndEntryDateBetweenOrderByEntryDate(habit.getId(),habit.getStartDate(),today);
             Set<LocalDate> completed=new HashSet<>();records.stream().filter(HabitEntry::isCompleted).forEach(e->completed.add(e.getEntryDate()));

@@ -24,6 +24,9 @@ public interface FocusSessionRepository extends JpaRepository<FocusSession,Long>
     @EntityGraph(attributePaths={"task","owner"}) Optional<FocusSession> findFirstByOwnerIdAndCompletedAtIsNullOrderByStartedAtDesc(Long ownerId);
     @EntityGraph(attributePaths={"task","owner"}) List<FocusSession> findTop20ByOwnerIdAndCompletedAtIsNotNullOrderByStartedAtDesc(Long ownerId);
     @EntityGraph(attributePaths={"task","owner"}) List<FocusSession> findTop500ByCompletedAtIsNotNullOrderByStartedAtDesc();
+    @EntityGraph(attributePaths={"task","owner"})
+    @Query("select s from FocusSession s join fetch s.owner where s.completedAt is not null and (:admin = true or s.owner.id = :viewer or exists (select p.id from MemberDataVisibility p where p.owner.id=s.owner.id and p.viewer.id=:viewer and p.module='FOCUS' and p.canView=true)) order by s.startedAt desc, s.id asc")
+    List<FocusSession> findVisibleCompletedTo(@Param("viewer") Long viewer, @Param("admin") boolean admin, Pageable pageable);
     List<FocusSession> findAllByOwnerIdAndCompletedAtIsNotNull(Long ownerId);
     long countByOwnerId(Long ownerId);
     @Modifying @Query("delete from FocusSession s where s.owner.id=:ownerId") int deleteHistoryByOwnerId(@Param("ownerId") Long ownerId);

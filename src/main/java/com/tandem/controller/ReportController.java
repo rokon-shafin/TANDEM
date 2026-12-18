@@ -82,22 +82,27 @@ public class ReportController {
         Set<Long> visibleChallenges = challenges.findVisibleTo(viewer.getId(), admin).stream().map(Challenge::getId).collect(Collectors.toSet());
         StringBuilder csv = new StringBuilder("id,actor,action,record_type,record_id,created_at\r\n");
         ZoneId zone = ZoneId.of(viewer.getTimezone());
-        for (Activity activity : activities.findAllByOrderByCreatedAtDesc(PageRequest.of(0, 2000))) {
-            if (!admin && !activityVisible(activity, visibleTasks, visibleGoals, visibleChallenges)) continue;
-            if (!inside(activity.getCreatedAt().atZone(zone).toLocalDate(), start, end)) continue;
-            row(csv, activity.getId(), activity.getActor().getDisplayName(), activity.getAction(),
-                    activity.getRecordType(), activity.getRecordId(), activity.getCreatedAt());
-        }
+        int page = 0;
+        List<Activity> batch;
+        do {
+            batch = activities.findAllByOrderByCreatedAtDescIdAsc(PageRequest.of(page++, 500));
+            for (Activity activity : batch) {
+                if (!admin && !activityVisible(activity, visibleTasks, visibleGoals, visibleChallenges)) continue;
+                if (!inside(activity.getCreatedAt().atZone(zone).toLocalDate(), start, end)) continue;
+                row(csv, activity.getId(), activity.getActor().getDisplayName(), activity.getAction(),
+                        activity.getRecordType(), activity.getRecordId(), activity.getCreatedAt());
+            }
+        } while (batch.size() == 500);
         return csv("tandem-activity.csv", csv);
     }
 
-    private boolean activityVisible(Activity event, Set<Long> taskIds, Set<Long> goalIds, Set<Long> challengeIds) {
-        if (event.getRecordId() == null || event.getRecordType() == null) return true;
+    boolean activityVisible(Activity event, Set<Long> taskIds, Set<Long> goalIds, Set<Long> challengeIds) {
+        if (event.getRecordId() == null || event.getRecordType() == null) return false;
         return switch (event.getRecordType()) {
             case "TASK" -> taskIds.contains(event.getRecordId());
             case "GOAL" -> goalIds.contains(event.getRecordId());
             case "CHALLENGE" -> challengeIds.contains(event.getRecordId());
-            default -> true;
+            default -> false;
         };
     }
     private UserAccount actor(Authentication auth) { return users.findByEmailIgnoreCase(auth.getName()).orElseThrow(); }
