@@ -176,3 +176,7 @@ Timeline lanes now use a sweep with reusable lanes. Month and agenda views index
 ## Task time accounting
 
 V23 preserves sub-minute task time across focus and timer sessions. Credits use an atomic database update, and timer starts and stops use database locks.
+
+## Goal progress modes
+
+V24 preserves existing goals as manual and adds milestone-based progress. Milestone changes recalculate progress under a goal lock and record changes in history. The goal form offers both modes.

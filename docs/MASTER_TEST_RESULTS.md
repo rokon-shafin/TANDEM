@@ -124,3 +124,7 @@ The disposable PostgreSQL migration probe passed `FOCUS_LOCK_QUERIES_PASS` for b
 ## Task time accounting
 
 `mvn -q -Dtest=FocusSessionAccountingTest,TimeTrackingAccountingTest,TimeEntryTest test` passed 7 tests. The disposable PostgreSQL probe passed concurrent credit, negative credit rejection and maximum-duration cap checks. Clean and synthetic upgrades matched 363 columns and passed Hibernate validation.
+
+## Goal progress modes
+
+`mvn -q -Dtest=GoalMilestoneProgressTest,GoalProgressStatusTest,GoalFormRedirectTest test` passed 8 tests. Disposable PostgreSQL clean and synthetic upgrades matched 364 columns and passed Hibernate validation. `GOAL_MODE_LIFECYCLE_PASS` also verified concurrent milestone updates.
