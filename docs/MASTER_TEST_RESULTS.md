@@ -75,3 +75,9 @@ Final selected business suite passed 50 tests across 19 classes, with no failure
 | 2026-12-18 | `PG_BIN="$PWD/target/recovery-db/install/bin" bash tools/recovery/run-migration-probe.sh` | PASS | Clean and synthetic upgrades, Hibernate validation, restoration and retained history. |
 | 2026-12-18 | `mvn -q -Dtest=StudyPageTest,StudyPresentationTest,StudyPayloadTest test` | PASS | 9 tests, 0 failures/errors. |
 | 2026-12-18 | `bash tools/recovery/run-study-kotlin-probe.sh` | PASS | 2 standalone Kotlin state tests. Compose compilation remains unverified. |
+
+### Planner and notebook index verification
+
+- `mvn -q -Dtest=StudyNotebookPresentationFlowTest,PlannerStudyPresentationTest,StudyPageTest,StudyPresentationTest,StudyPayloadTest test` passed.
+- Disposable PostgreSQL migration and lifecycle probe passed, including Planner date selection.
+- `bash tools/recovery/run-study-kotlin-probe.sh` passed 3 standalone Kotlin tests, including Gson payload mapping. Compose compilation remains unverified.

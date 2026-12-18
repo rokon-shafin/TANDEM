@@ -141,3 +141,8 @@
 
 - Add notebook and page restoration, preserving completion history and revision checks. Show remaining topics in web and Android presentations.
 - Add Android loading, empty, failure and retained-content states. Routes and transport remain unconnected.
+
+## 2026-12-18 — Planner and notebook index
+
+- Connect the existing Planner host to dated notebook cards and add notebook index/create presentation.
+- Prepare Android planner rendering and payload mapping. Android data loading and identifier-based web operations remain pending.

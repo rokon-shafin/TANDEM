@@ -87,3 +87,10 @@ Schema-independent records now represent notebooks, dated pages, ordered topics,
 Explicit Study Notebook transport records and command validation are now available. They are not HTTP handlers. Android state recognizes archived pages. Payload and standalone state tests pass.
 
 Notebook and page restoration now preserve history in the disposable PostgreSQL probe. Web and Android presentations show remaining topics. Android state handling covers loading, empty, failure and retained content. No authenticated routes or Android transport were added.
+
+## Planner and notebook index integration
+
+- The existing Planner host now loads dated notebook cards and renders topic titles, completion counts, remaining counts and progress.
+- `GET /study` lists notebook titles and `POST /study` creates notebooks through the existing user-resolution convention. The index does not yet open individual notebooks.
+- Android Planner presentation accepts dated cards and renders them when supplied. DTOs and standalone serialization tests are in place. No backend transport or ViewModel data loader supplies these cards yet.
+- Notebook detail, page and topic mutation routes, including Planner completion updates, remain deferred. Connecting identifier-based private data operations requires access-control work outside this session’s permitted scope. No authorization behavior was tested.
