@@ -20,7 +20,7 @@ class TaskSortProbe {
                 values (?,?,'Study',?,'PENDING')
                 """)) {
             for (String priority : List.of("LOW", "HIGH", "CRITICAL", "MEDIUM", "HIGH")) {
-                s.setString(1, "SortProbe " + priority);
+                s.setString(1, "PriorityFixture " + priority);
                 s.setLong(2, owner);
                 s.setString(3, priority);
                 s.executeUpdate();
@@ -43,7 +43,7 @@ class TaskSortProbe {
                 List<String> actual = new ArrayList<>();
                 List<Long> ids = new ArrayList<>();
                 for (int page = 0; page < 3; page++) {
-                    var result = tasks.findVisiblePageTo(owner, false, null, "", "SortProbe",
+                    var result = tasks.findVisiblePageTo(owner, false, null, "", "PriorityFixture",
                             PageRequest.of(page, 2, sort));
                     result.forEach(t -> { actual.add(t.getPriority().name()); ids.add(t.getId()); });
                 }

@@ -166,3 +166,7 @@ The business runner passed 61 selected Java tests, 8 standalone Kotlin tests, 6 
 ## Task priority paging
 
 The initial PostgreSQL probe exposed invalid generated HQL. After correcting the expression, `TaskPrioritySortTest` and `TASK_PRIORITY_PAGING_PASS` passed. The probe uses the same rank constant as the controller.
+
+## Synthetic task-page measurement
+
+The optional disposable benchmark measured 20 warm page queries over 10,000 synthetic tasks. This environment recorded p50 61 ms, p95 76 ms and maximum 82 ms. These figures include page content and count retrieval and do not establish production performance. Set `TANDEM_BENCHMARK=1` with `PG_BIN` to repeat.
