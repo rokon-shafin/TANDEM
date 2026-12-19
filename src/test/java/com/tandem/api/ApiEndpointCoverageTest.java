@@ -56,6 +56,59 @@ class ApiEndpointCoverageTest {
                 "Expected the Android client to declare at least 60 endpoints.");
     }
 
+    /**
+     * The web application exposes modules the phone client used to hide. Every one of them now
+     * needs a mobile endpoint, and this test fails if one of them is dropped again.
+     */
+    @Test
+    void theModulesTheWebAppExposedAreServedForThePhone() throws IOException {
+        Map<String, String> backend = backendEndpoints();
+
+        List<String> required = List.of(
+                "GET /api/v1/journal",
+                "GET /api/v1/knowledge",
+                "GET /api/v1/time",
+                "GET /api/v1/capture",
+                "GET /api/v1/weekly",
+                "GET /api/v1/learning",
+                "GET /api/v1/achievements",
+                "GET /api/v1/challenges",
+                "GET /api/v1/calendar",
+                "GET /api/v1/study/notebooks");
+
+        List<String> missing = required.stream()
+                .filter(endpoint -> !backend.containsKey(endpoint))
+                .toList();
+
+        assertTrue(missing.isEmpty(),
+                "These web modules are still missing a mobile endpoint: " + missing);
+    }
+
+    /** Every endpoint the phone client declares must also be declared by the phone client. */
+    @Test
+    void thePhoneClientConsumesTheModulesItAdvertises() throws IOException {
+        Map<String, String> android = androidEndpoints();
+
+        List<String> required = List.of(
+                "GET /api/v1/journal",
+                "GET /api/v1/knowledge",
+                "GET /api/v1/time",
+                "GET /api/v1/capture",
+                "GET /api/v1/weekly",
+                "GET /api/v1/learning",
+                "GET /api/v1/achievements",
+                "GET /api/v1/challenges",
+                "GET /api/v1/calendar",
+                "GET /api/v1/study/notebooks");
+
+        List<String> missing = required.stream()
+                .filter(endpoint -> !android.containsKey(endpoint))
+                .toList();
+
+        assertTrue(missing.isEmpty(),
+                "The Android client does not consume these modules: " + missing);
+    }
+
     /** Reads the Retrofit declarations, keyed by "METHOD /path". */
     private Map<String, String> androidEndpoints() throws IOException {
         String source = Files.readString(ANDROID_API);

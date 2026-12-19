@@ -42,3 +42,4 @@ uploads/
 *.iml
 .DS_Store
 Thumbs.db
+.work/

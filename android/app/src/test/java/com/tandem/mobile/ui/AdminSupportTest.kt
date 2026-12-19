@@ -22,7 +22,7 @@ class AdminSupportTest {
     }
 
     @Test fun permissionActionsRemainIndependent() {
-        val initial = PermissionDto("TASKS_PROJECTS", "Tasks", view = false, create = true, edit = false, delete = true, provenance = "CANONICAL")
+        val initial = PermissionDto("TASKS", "Tasks", view = false, create = true, edit = false, delete = true, provenance = "CANONICAL")
         val edited = updatePermission(initial, "Edit", true)
         assertTrue(edited.edit)
         assertFalse(edited.view)

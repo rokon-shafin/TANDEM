@@ -200,4 +200,116 @@ public final class ApiDtos {
                               long unreadNotifications, DashboardTaskSummary taskSummary,
                               List<DashboardGoalDto> goals, List<RoutineDto> todayClasses,
                               List<DashboardDayDto> weeklyTrend) { }
+
+    // ---- achievements --------------------------------------------------------
+
+    public record AchievementDto(Long id, String code, String title, String description,
+                                 boolean earned, String earnedAt) { }
+
+    public record StreakDto(int current, int longest) { }
+
+    public record AchievementSummaryDto(List<AchievementDto> achievements, StreakDto streak,
+                                        long earnedCount, long totalCount) { }
+
+    // ---- challenges ----------------------------------------------------------
+
+    public record ChallengeDto(Long id, Long creatorId, String creatorName, String title, String description,
+                               int targetValue, String unit, String startDate, String endDate,
+                               boolean active, boolean hiddenFromMembers, boolean joined,
+                               int progress, boolean canEdit, boolean canDelete) { }
+
+    // ---- journal -------------------------------------------------------------
+
+    public record JournalEntryDto(Long id, Long ownerId, String ownerName, String date, String title,
+                                   String content, String mood, boolean hiddenFromMembers,
+                                   boolean canEdit, boolean canDelete, String createdAt) { }
+
+    // ---- knowledge -----------------------------------------------------------
+
+    public record KnowledgeItemDto(Long id, Long ownerId, String ownerName, String title, String content,
+                                   String type, String category, String tags, String url,
+                                   Long learningPathId, Long taskId, Long goalId,
+                                   boolean canEdit, boolean canDelete, String createdAt) { }
+
+    // ---- time tracking -------------------------------------------------------
+
+    public record TimeEntryDto(Long id, Long ownerId, String taskId, String taskTitle,
+                               Long activityId, String activityTitle, String startedAt, String stoppedAt,
+                               long durationSeconds, String notes, boolean active) { }
+
+    public record TimeTrackerDto(TimeEntryDto active, List<TimeEntryDto> recent) { }
+
+    // ---- weekly plan ---------------------------------------------------------
+
+    public record WeeklyOwnerDto(Long id, String label) { }
+
+    public record WeeklyAllocationDto(Long id, Long taskId, String taskTitle, String plannedDay) { }
+
+    public record WeeklyReviewDto(int completedTasks, int unfinishedTasks, int goalsProgress,
+                                  int focusMinutes, int scheduledMinutes, int habitChecks) { }
+
+    public record WeeklyPlanDto(String weekStart, String weekEnd, Long ownerId, String ownerName,
+                                String priorities, String reflection, String nextWeekNotes,
+                                int targetTasks, int plannedFocusMinutes, boolean editable,
+                                List<WeeklyOwnerDto> owners, List<WeeklyAllocationDto> allocations,
+                                WeeklyReviewDto review) { }
+
+    // ---- learning paths -------------------------------------------------------
+
+    public record LearningTopicDto(Long id, String title, String status, int practicedMinutes,
+                                   String notes) { }
+
+    public record LearningPathDto(Long id, Long ownerId, String ownerName, String title,
+                                  String description, String category, String startDate,
+                                  String targetDate, String status, Long goalId, int progress,
+                                  int practiceMinutes, List<LearningTopicDto> topics,
+                                  boolean adminOnly) { }
+
+    // ---- study notebook -------------------------------------------------------
+
+    public record StudyCompletionDto(String operationId, String action, String at) { }
+
+    public record StudyTopicDto(String id, String title, String notes, boolean archived,
+                                 List<StudyCompletionDto> history) { }
+
+    public record StudyPageDto(String id, String notebookId, String date, String zone,
+                                List<StudyTopicDto> topics) { }
+
+    public record StudyPageRevisionDto(StudyPageDto page, long version, String archivedAt) { }
+
+    public record StudyNotebookDto(String id, String title, String archivedAt) { }
+
+    public record StudyPlannerSummaryDto(String pageId, String notebookId, String date,
+                                         long completed, long total) { }
+
+    public record StudyPlannerTopicDto(String id, String title, boolean completed) { }
+
+    public record StudyPlannerCardDto(String notebookTitle, StudyPlannerSummaryDto summary,
+                                      List<StudyPlannerTopicDto> topics) { }
+
+    // ---- calendar -------------------------------------------------------------
+
+    public record CalendarEntryDto(String type, Long id, String title, String ownerName,
+                                    String startTime, String endTime, Integer progress) { }
+
+    public record CalendarDaySummary(List<CalendarEntryDto> tasks, List<CalendarEntryDto> goals,
+                                     List<CalendarEntryDto> activities, List<CalendarEntryDto> classes) { }
+
+    public record CalendarDayDto(String date, boolean today, CalendarDaySummary mine,
+                                 CalendarDaySummary shared) { }
+
+    public record CalendarMonthDto(String month, String start, String end, String today,
+                                   String previousMonth, String nextMonth,
+                                   List<CalendarDayDto> days) { }
+
+    // ---- quick capture -------------------------------------------------------
+
+    public record QuickCaptureItemDto(Long id, String type, String title, String details,
+                                      boolean converted, String convertedType, Long convertedId,
+                                      String createdAt) { }
+
+    // ---- attachments ---------------------------------------------------------
+
+    public record AttachmentDto(Long id, Long taskId, Long goalId, String originalName, String mediaType,
+                                long sizeBytes, String createdAt) { }
 }

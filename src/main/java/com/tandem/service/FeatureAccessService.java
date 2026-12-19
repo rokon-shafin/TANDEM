@@ -13,7 +13,8 @@ public class FeatureAccessService {
         FOCUS("Focus Mode"), TIME_TRACKING("Time Tracking"), LEARNING("Learning Paths"),
         KNOWLEDGE("Knowledge Library"), JOURNAL("Journal"), DAILY_REVIEW("Daily Review"),
         CHALLENGES("Challenges"), NOTIFICATIONS("Notifications"), ACHIEVEMENTS("Achievements"),
-        ANALYTICS("Analytics"), REPORTS("Reports"), QUICK_CAPTURE("Quick Capture");
+        ANALYTICS("Analytics"), REPORTS("Reports"), QUICK_CAPTURE("Quick Capture"),
+        SETTINGS("Settings"), USER_MANAGEMENT("User Management");
 
         private final String label;
         Feature(String label) { this.label = label; }
@@ -29,6 +30,11 @@ public class FeatureAccessService {
 
     public boolean enabled(UserAccount user, Feature feature) {
         if (user == null || feature == null) return false;
+        // Personal settings belong to every signed-in account, so they are not part of the
+        // administrator-managed feature grant list.
+        if (feature == Feature.SETTINGS) return true;
+        // User management is an administrator-only area regardless of the grant list.
+        if (feature == Feature.USER_MANAGEMENT) return user.getRole() == UserAccount.Role.MASTER_ADMIN;
         if (user.getRole() == UserAccount.Role.MASTER_ADMIN) return true;
         String value = user.getFeatureAccess();
         return "ALL".equalsIgnoreCase(value == null ? "" : value.trim())

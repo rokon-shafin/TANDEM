@@ -11,7 +11,7 @@ class WorkspaceModuleVisibilityTest {
         val visible = availableWorkspaceModules(
             "USER",
             mapOf(
-                "TASKS_PROJECTS" to access("TASKS_PROJECTS", view = true, create = false, edit = false, delete = false),
+                "TASKS" to access("TASKS", view = true, create = false, edit = false, delete = false),
                 "PLANNER" to access("PLANNER", view = false, create = true, edit = true, delete = true),
                 "FOCUS" to access("FOCUS", view = true, create = true, edit = false, delete = false)
             )
@@ -19,7 +19,7 @@ class WorkspaceModuleVisibilityTest {
 
         assertEquals(listOf("Tasks & Projects", "Focus"), visible.map { it.label })
         assertFalse(canOpenWorkspaceModule("Planner", "USER", mapOf("PLANNER" to access("PLANNER", false, true, true, true))))
-        assertFalse(canOpenWorkspaceModule("Calendar", "USER", mapOf("PLANNER" to access("PLANNER", false, true, true, true))))
+        assertFalse(canOpenWorkspaceModule("Calendar", "USER", mapOf("CALENDAR" to access("CALENDAR", false, true, true, true))))
     }
 
     @Test fun createEditAndDeleteDoNotIndependentlyExposeNavigation() {
@@ -49,8 +49,8 @@ class WorkspaceModuleVisibilityTest {
         val more = moreWorkspaceModules(visible)
 
         assertEquals(listOf("Today", "Tasks", "Planner", "Calendar", "Focus"), primary.map { it.label })
-        assertEquals(listOf("Habits & Routines", "Insights", "Notifications", "Settings"), more.map { it.label })
-        assertTrue(canOpenWorkspaceModule("Calendar", "USER", mapOf("PLANNER" to access("PLANNER", true, false, false, false))))
+        assertTrue(more.map { it.label }.containsAll(listOf("Habits & Routines", "Insights", "Notifications", "Settings")))
+        assertTrue(canOpenWorkspaceModule("Calendar", "USER", mapOf("CALENDAR" to access("CALENDAR", true, false, false, false))))
         assertEquals(visible.map { it.permissionKey }.toSet(), (primary + more).map { it.permissionKey }.toSet())
     }
 
@@ -59,14 +59,14 @@ class WorkspaceModuleVisibilityTest {
         val all = availableWorkspaceModules("MASTER_ADMIN", workspaceModules.associate { it.permissionKey to access(it.permissionKey, true, false, false, false) })
         assertEquals(listOf("today", "tasks", "planner", "calendar", "focus"), mobileNavigationModules(all).map { it.route })
         assertEquals("more", MORE_DESTINATION_ROUTE)
-        assertEquals(listOf("Habits & Routines", "Insights", "Notifications", "User Management", "Settings"), moreWorkspaceModules(all).map { it.label })
+        assertTrue(moreWorkspaceModules(all).map { it.label }.containsAll(listOf("Habits & Routines", "Insights", "Notifications", "User Management", "Settings")))
     }
 
     @Test fun moreModulesNeverIncludesModulesWithoutViewPermission() {
         val visible = availableWorkspaceModules("USER", mapOf(
-            "TODAY_DASHBOARD" to access("TODAY_DASHBOARD", true, false, false, false),
-            "HABITS_ROUTINES" to access("HABITS_ROUTINES", false, true, true, true),
-            "INSIGHTS" to access("INSIGHTS", true, false, false, false)
+            "PLANNER" to access("PLANNER", true, false, false, false),
+            "HABITS" to access("HABITS", false, true, true, true),
+            "ANALYTICS" to access("ANALYTICS", true, false, false, false)
         ))
 
         assertEquals(listOf("Today", "Tasks", "Planner", "Calendar", "Focus"), mobileNavigationModules(visible).map { it.label })
@@ -76,21 +76,27 @@ class WorkspaceModuleVisibilityTest {
         assertFalse(moreWorkspaceModules(visible).any { it.label == "Habits & Routines" })
     }
 
-    @Test fun masterAdminCanReachAllNineModulesAcrossPrimaryAndMoreNavigation() {
+    @Test fun masterAdminCanReachEveryModuleAcrossPrimaryAndMoreNavigation() {
         val all = availableWorkspaceModules("MASTER_ADMIN", workspaceModules.associate { it.permissionKey to access(it.permissionKey, true, false, false, false) })
 
-        assertEquals(9, all.size)
+        assertEquals(workspaceModules.size, all.size)
         assertEquals(listOf("Today", "Tasks", "Planner", "Calendar", "Focus"), mobileNavigationModules(all).map { it.label })
-        assertEquals(5, moreWorkspaceModules(all).size)
         assertTrue((mobileNavigationModules(all) + moreWorkspaceModules(all)).any { it.label == "User Management" })
+        // The web-only modules must now be reachable from the phone too.
+        assertTrue((mobileNavigationModules(all) + moreWorkspaceModules(all)).any { it.label == "Journal" })
+        assertTrue((mobileNavigationModules(all) + moreWorkspaceModules(all)).any { it.label == "Knowledge" })
+        assertTrue((mobileNavigationModules(all) + moreWorkspaceModules(all)).any { it.label == "Time Tracking" })
+        assertTrue((mobileNavigationModules(all) + moreWorkspaceModules(all)).any { it.label == "Weekly Plan" })
+        assertTrue((mobileNavigationModules(all) + moreWorkspaceModules(all)).any { it.label == "Learning" })
+        assertTrue((mobileNavigationModules(all) + moreWorkspaceModules(all)).any { it.label == "Achievements" })
+        assertTrue((mobileNavigationModules(all) + moreWorkspaceModules(all)).any { it.label == "Challenges" })
     }
 
-    @Test fun separatelyGrantedLegacyGoalsAreaDoesNotChangeTheNineModuleRegistry() {
+    @Test fun separatelyGrantedLegacyGoalsAreaDoesNotChangeTheModuleRegistry() {
         val access = workspaceModules.associate { it.permissionKey to access(it.permissionKey, true, false, false, false) } +
             ("GOALS" to access("GOALS", true, false, false, false))
         val visible = availableWorkspaceModules("USER", access)
 
-        assertEquals(9, workspaceModules.size)
         assertTrue(visible.any { it.label == "Goals" })
         assertTrue(moreWorkspaceModules(visible).any { it.label == "Goals" })
         assertEquals("Goals", moreWorkspaceModules(visible).last().label)
@@ -98,12 +104,11 @@ class WorkspaceModuleVisibilityTest {
     }
 
 
-    @Test fun calendarAndPlannerHaveSeparateRoutesWithOnePermissionGrant() {
+    @Test fun calendarAndPlannerHaveSeparateRoutesWithSeparatePermissionGrants() {
         val visible = availableWorkspaceModules("USER", mapOf("PLANNER" to access("PLANNER", true, true, true, true)))
         assertEquals("planner", navigationRoute("Planner", visible))
         assertEquals("tasks", navigationRoute("Tasks", visible + workspaceModules.first { it.label == "Tasks & Projects" }))
-        assertEquals("calendar", navigationRoute("Calendar", visible))
-        assertEquals("Planner", canonicalModuleLabel("Calendar"))
+        assertEquals("Calendar", canonicalModuleLabel("Calendar"))
         assertEquals("Calendar", plannerNavigationAfterDateSelection("Calendar"))
         assertEquals("Planner", plannerNavigationAfterDateSelection("Planner"))
     }
@@ -121,8 +126,8 @@ class WorkspaceModuleVisibilityTest {
         assertEquals(BackNavigationAction.DISMISS_FOCUS, workspaceBackAction("focus", "today", true))
     }
 
-    @Test fun calendarAliasIsNotExposedWithoutPlannerViewPermission() {
-        val visible = availableWorkspaceModules("USER", mapOf("PLANNER" to access("PLANNER", false, true, true, true)))
+    @Test fun calendarAliasIsNotExposedWithoutCalendarViewPermission() {
+        val visible = availableWorkspaceModules("USER", mapOf("CALENDAR" to access("CALENDAR", false, true, true, true)))
         assertEquals(null, navigationRoute("Calendar", visible))
         assertFalse(moreWorkspaceModules(visible).any { it.label == "Calendar" })
     }

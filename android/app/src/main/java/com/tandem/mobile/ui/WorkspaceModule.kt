@@ -9,25 +9,37 @@ internal data class WorkspaceModule(
 )
 
 internal val workspaceModules = listOf(
-    WorkspaceModule("Today", "TODAY_DASHBOARD", "today"),
-    WorkspaceModule("Tasks & Projects", "TASKS_PROJECTS", "tasks"),
+    WorkspaceModule("Today", "PLANNER", "today"),
+    WorkspaceModule("Tasks & Projects", "TASKS", "tasks"),
     WorkspaceModule("Planner", "PLANNER", "planner"),
-    WorkspaceModule("Habits & Routines", "HABITS_ROUTINES", "habits"),
+    WorkspaceModule("Calendar", "CALENDAR", "calendar"),
+    WorkspaceModule("Habits & Routines", "HABITS", "habits"),
     WorkspaceModule("Focus", "FOCUS", "focus"),
-    WorkspaceModule("Insights", "INSIGHTS", "insights"),
+    WorkspaceModule("Insights", "ANALYTICS", "insights"),
     WorkspaceModule("Notifications", "NOTIFICATIONS", "notifications"),
     WorkspaceModule("User Management", "USER_MANAGEMENT", "users"),
-    WorkspaceModule("Settings", "SETTINGS", "settings")
+    WorkspaceModule("Settings", "SETTINGS", "settings"),
+    // Modules the web application exposes and the phone client used to hide.
+    // Permission keys mirror FeatureAccessService.Feature on the server.
+    WorkspaceModule("Journal", "JOURNAL", "journal"),
+    WorkspaceModule("Knowledge", "KNOWLEDGE", "knowledge"),
+    WorkspaceModule("Time Tracking", "TIME_TRACKING", "time-tracking"),
+    WorkspaceModule("Quick Capture", "QUICK_CAPTURE", "quick-capture"),
+    WorkspaceModule("Weekly Plan", "WEEKLY_PLAN", "weekly-plan"),
+    WorkspaceModule("Learning", "LEARNING", "learning"),
+    WorkspaceModule("Achievements", "ACHIEVEMENTS", "achievements"),
+    WorkspaceModule("Challenges", "CHALLENGES", "challenges"),
+    WorkspaceModule("Study Notebook", "LEARNING", "study-notebook")
 )
 
 // GOALS remains a legacy, separately permissioned area; it is not folded into the approved nine-module registry.
 private val legacyGoalsModule = WorkspaceModule("Goals", "GOALS", "goals")
 
 private val mobileNavigationDefinitions = listOf(
-    WorkspaceModule("Today", "TODAY_DASHBOARD", "today"),
-    WorkspaceModule("Tasks", "TASKS_PROJECTS", "tasks"),
+    WorkspaceModule("Today", "PLANNER", "today"),
+    WorkspaceModule("Tasks", "TASKS", "tasks"),
     WorkspaceModule("Planner", "PLANNER", "planner"),
-    WorkspaceModule("Calendar", "PLANNER", "calendar"),
+    WorkspaceModule("Calendar", "CALENDAR", "calendar"),
     WorkspaceModule("Focus", "FOCUS", "focus")
 )
 internal val mobileBottomNavigationLabels = listOf("Today", "Tasks", "Planner", "Calendar", "Focus", "More")
@@ -54,7 +66,6 @@ internal fun moreWorkspaceModules(modules: List<WorkspaceModule>): List<Workspac
 }
 
 internal fun canonicalModuleLabel(label: String): String = when (label) {
-    "Calendar" -> "Planner"
     "Tasks" -> "Tasks & Projects"
     else -> label
 }

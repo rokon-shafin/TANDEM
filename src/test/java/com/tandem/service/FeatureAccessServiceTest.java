@@ -45,4 +45,39 @@ class FeatureAccessServiceTest {
         assertEquals(FeatureAccessService.Feature.TASKS,
                 access.requiredForPath("/tasks/42").orElseThrow());
     }
+
+    @Test
+    void personalSettingsBelongToEverySignedInAccount() {
+        UserAccount user = new UserAccount();
+        user.setFeatureAccess(access.encode(List.of()));
+
+        assertTrue(access.enabled(user, FeatureAccessService.Feature.SETTINGS));
+    }
+
+    @Test
+    void userManagementStaysAdministratorOnly() {
+        UserAccount user = new UserAccount();
+        user.setFeatureAccess(access.encode(List.of("TASKS")));
+
+        assertFalse(access.enabled(user, FeatureAccessService.Feature.USER_MANAGEMENT));
+
+        user.setRole(UserAccount.Role.MASTER_ADMIN);
+        assertTrue(access.enabled(user, FeatureAccessService.Feature.USER_MANAGEMENT));
+    }
+
+    /**
+     * The phone client publishes these keys through {@code GET /api/v1/access}. A rename on the
+     * server silently hides the matching phone module, so the two names are pinned together.
+     */
+    @Test
+    void thePhoneClientModulesUseThePublishedFeatureIds() {
+        assertEquals("KNOWLEDGE", FeatureAccessService.Feature.KNOWLEDGE.id());
+        assertEquals("LEARNING", FeatureAccessService.Feature.LEARNING.id());
+        assertEquals("JOURNAL", FeatureAccessService.Feature.JOURNAL.id());
+        assertEquals("TIME_TRACKING", FeatureAccessService.Feature.TIME_TRACKING.id());
+        assertEquals("QUICK_CAPTURE", FeatureAccessService.Feature.QUICK_CAPTURE.id());
+        assertEquals("WEEKLY_PLAN", FeatureAccessService.Feature.WEEKLY_PLAN.id());
+        assertEquals("ACHIEVEMENTS", FeatureAccessService.Feature.ACHIEVEMENTS.id());
+        assertEquals("CHALLENGES", FeatureAccessService.Feature.CHALLENGES.id());
+    }
 }

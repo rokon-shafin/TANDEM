@@ -52,23 +52,23 @@ internal fun requestErrorMessage(error: Throwable): String = when (error) {
 internal data class DashboardSections(val tasks: Boolean, val planner: Boolean, val habits: Boolean, val focus: Boolean, val notifications: Boolean, val insights: Boolean)
 
 internal fun dashboardSections(access: Map<String, ModuleAccessDto>) = DashboardSections(
-    tasks = access["TASKS_PROJECTS"]?.view == true,
+    tasks = access["TASKS"]?.view == true,
     planner = access["PLANNER"]?.view == true,
-    habits = access["HABITS_ROUTINES"]?.view == true,
+    habits = access["HABITS"]?.view == true,
     focus = access["FOCUS"]?.view == true,
     notifications = access["NOTIFICATIONS"]?.view == true,
-    insights = access["INSIGHTS"]?.view == true
+    insights = access["ANALYTICS"]?.view == true
 )
 
 internal data class DashboardQuickActions(val task: Boolean, val planner: Boolean, val focus: Boolean)
 
 internal fun dashboardQuickActions(access: Map<String, ModuleAccessDto>) = DashboardQuickActions(
-    task = access["TASKS_PROJECTS"]?.create == true,
+    task = access["TASKS"]?.create == true,
     planner = access["PLANNER"]?.create == true,
     focus = access["FOCUS"]?.create == true
 )
 
-data class AppState(
+internal data class AppState(
     val signedIn: Boolean = false, val authenticating: Boolean = false, val accountId: Long? = null, val displayName: String = "", val role: String = "USER",
     val timezone: String? = null,
     val module: String = "Today", val navigationModule: String = "Today", val loading: Boolean = false, val error: String? = null,
@@ -98,8 +98,21 @@ data class AppState(
     val insightRange: String = "last7", val insightFrom: String? = null, val insightTo: String? = null,
     val sessions: List<DeviceSession> = emptyList(), val users: List<AdminUserDto> = emptyList(),
     val moduleAccess: Map<String, ModuleAccessDto> = emptyMap(), val adminNotice: String? = null,
+    val toast: ToastMessage? = null,
     val permissionOwner: Long? = null, val permissionViewer: Long? = null, val permissions: List<PermissionDto> = emptyList(),
-    val studyPlannerCards: List<StudyPlannerCardDto>? = null
+    val studyPlannerCards: List<StudyPlannerCardDto>? = null,
+    // Newly exposed modules.
+    val journalEntries: List<JournalEntryDto> = emptyList(),
+    val knowledgeItems: List<KnowledgeItemDto> = emptyList(), val knowledgeQuery: String = "",
+    val timeTracker: TimeTrackerDto? = null,
+    val captures: List<QuickCaptureItemDto> = emptyList(),
+    val weeklyPlan: WeeklyPlanDto? = null, val weeklyOwnerId: Long? = null,
+    val learningPaths: List<LearningPathDto> = emptyList(),
+    val achievements: AchievementSummaryDto? = null,
+    val challenges: List<ChallengeDto> = emptyList(),
+    val calendarMonth: CalendarMonthDto? = null,
+    val studyNotebooks: List<StudyNotebookDto> = emptyList(),
+    val selectedNotebookId: String? = null, val studyPages: List<StudyPageRevisionDto> = emptyList()
 )
 
 internal fun canApplyRemoteSettings(
@@ -141,7 +154,7 @@ internal fun applyPostLoginBootstrap(state: AppState, outcome: BootstrapOutcome)
     }
 }
 
-class AppViewModel(private val repository: WorkspaceRepository, private val tokens: SessionTokenStore) : ViewModel() {
+internal class AppViewModel(private val repository: WorkspaceRepository, private val tokens: SessionTokenStore) : ViewModel() {
     private val mutable = MutableStateFlow(AppState())
     private val plannerRequests = WindowRequests()
     private val calendarRequests = WindowRequests()
@@ -285,11 +298,11 @@ class AppViewModel(private val repository: WorkspaceRepository, private val toke
         val options = repository.plannerOwners()
         mutable.value = mutable.value.copy(plannerOwners = options, plannerOwnersLoaded = true)
     }
-    fun createTask(title: String, category: String, priority: String, deadline: String?, refreshModule: String = "Tasks & Projects") = work { repository.createTask(TaskCreate(title, null, category, priority, deadline, null)); mutable.value = mutable.value.copy(taskPage = 0); load(refreshModule) }
-    fun updateTask(id: Long, value: TaskUpdate) = work { repository.updateTask(id, value); load("Tasks & Projects") }
-    fun updateTaskStatus(id: Long, status: String) = work { repository.setTaskStatus(id, status); load("Tasks & Projects") }
-    fun deleteTask(id: Long) = work { repository.removeTask(id); load("Tasks & Projects") }
-    fun createGoal(value: GoalCreate) = work { repository.createGoal(value); load("Goals") }
+    fun createTask(title: String, category: String, priority: String, deadline: String?, refreshModule: String = "Tasks & Projects") = work { repository.createTask(TaskCreate(title, null, category, priority, deadline, null)); mutable.value = mutable.value.copy(taskPage = 0); load(refreshModule); notify("Task added", ToastTone.Success) }
+    fun updateTask(id: Long, value: TaskUpdate) = work { repository.updateTask(id, value); load("Tasks & Projects"); notify("Task updated", ToastTone.Success) }
+    fun updateTaskStatus(id: Long, status: String) = work { repository.setTaskStatus(id, status); load("Tasks & Projects"); notify(if (status == "COMPLETED") "Task completed" else "Task reopened", ToastTone.Success) }
+    fun deleteTask(id: Long) = work { repository.removeTask(id); load("Tasks & Projects"); notify("Task deleted", ToastTone.Info) }
+    fun createGoal(value: GoalCreate) = work { repository.createGoal(value); load("Goals"); notify("Goal created", ToastTone.Success) }
     fun updateGoalProgress(id: Long, value: Int) = work { repository.updateGoalProgress(id, value); load("Goals") }
     fun deleteGoal(id: Long) = work { repository.deleteGoal(id); load("Goals") }
     fun createGoalMilestone(goalId: Long, value: GoalMilestoneWrite) = work { repository.createGoalMilestone(goalId, value); load("Goals") }
@@ -418,6 +431,18 @@ class AppViewModel(private val repository: WorkspaceRepository, private val toke
     }
     fun dismissError() { mutable.value = mutable.value.copy(error = null) }
 
+    /**
+     * Shows a toast message over the interface.
+     *
+     * <p>Each message replaces the previous one, so a burst of finished requests leaves a single
+     * readable message rather than a stack of overlapping ones.
+     */
+    internal fun notify(text: String, tone: ToastTone = ToastTone.Info, actionLabel: String? = null, onAction: (() -> Unit)? = null) {
+        mutable.value = mutable.value.copy(toast = ToastMessage(toastSequence++, text, tone, actionLabel, onAction))
+    }
+
+    internal fun dismissToast() { mutable.value = mutable.value.copy(toast = null) }
+
     private suspend fun load(module: String, preferredPlannerMode: String? = null, preferredPlannerDate: String? = null) {
         if (!mutable.value.signedIn) return
         val access = try {
@@ -475,11 +500,21 @@ class AppViewModel(private val repository: WorkspaceRepository, private val toke
             }
             "Focus" -> {
                 val summary = repository.apiFocus()
-                val ownTasks = if (access["TASKS_PROJECTS"]?.view == true) repository.tasks().items.filter { it.ownerId == mutable.value.accountId } else emptyList()
+                val ownTasks = if (access["TASKS"]?.view == true) repository.tasks().items.filter { it.ownerId == mutable.value.accountId } else emptyList()
                 mutable.value = mutable.value.copy(focus = summary, focusTasks = ownTasks)
             }
             "Insights" -> mutable.value = mutable.value.copy(insight = repository.insights(mutable.value.insightRange, mutable.value.insightFrom, mutable.value.insightTo))
             "Notifications" -> loadNotificationPage(mutable.value.notificationPage)
+            "Journal" -> mutable.value = mutable.value.copy(journalEntries = repository.journal())
+            "Knowledge" -> mutable.value = mutable.value.copy(knowledgeItems = repository.knowledge(mutable.value.knowledgeQuery))
+            "Time Tracking" -> mutable.value = mutable.value.copy(timeTracker = repository.timeTracker())
+            "Quick Capture" -> mutable.value = mutable.value.copy(captures = repository.quickCaptures())
+            "Weekly Plan" -> mutable.value = mutable.value.copy(weeklyPlan = repository.weeklyPlan(weeklyWeekStart(), mutable.value.weeklyOwnerId))
+            "Learning" -> mutable.value = mutable.value.copy(learningPaths = repository.learningPaths())
+            "Achievements" -> mutable.value = mutable.value.copy(achievements = repository.achievements())
+            "Challenges" -> mutable.value = mutable.value.copy(challenges = repository.challenges())
+            "Calendar" -> mutable.value = mutable.value.copy(calendarMonth = repository.calendar(calendarMonthKey()))
+            "Study Notebook" -> mutable.value = mutable.value.copy(studyNotebooks = repository.studyNotebooks())
             "User Management" -> if (mutable.value.role == "MASTER_ADMIN") mutable.value = mutable.value.copy(users = repository.users())
             "Settings" -> {
                 val settings = mutable.value.settings ?: repository.settings()
@@ -495,6 +530,23 @@ class AppViewModel(private val repository: WorkspaceRepository, private val toke
             mutable.value = mutable.value.copy(loadedScreens = mutable.value.loadedScreens + visibleScreen)
         }
     }
+    /** Monday of the week that contains the current calendar selection, as an ISO date. */
+    private fun weeklyWeekStart(): String {
+        val selected = runCatching { LocalDate.parse(mutable.value.calendarDate) }.getOrNull()
+            ?: LocalDate.now(zoneId())
+        return selected.with(java.time.DayOfWeek.MONDAY).toString()
+    }
+
+    /** Year-month key for the calendar selection, as the backend expects it. */
+    private fun calendarMonthKey(): String {
+        val selected = runCatching { LocalDate.parse(mutable.value.calendarDate) }.getOrNull()
+            ?: LocalDate.now(zoneId())
+        return java.time.YearMonth.from(selected).toString()
+    }
+
+    private fun zoneId(): java.time.ZoneId = runCatching { java.time.ZoneId.of(mutable.value.timezone ?: "Asia/Dhaka") }
+        .getOrDefault(java.time.ZoneId.of("Asia/Dhaka"))
+
     private suspend fun loadNotificationPage(page: Int) {
         val unread = when (mutable.value.notificationReadFilter) { "UNREAD" -> true; "READ" -> false; else -> null }
         val type = mutable.value.notificationTypeFilter.takeIf { it != "ALL" }
@@ -513,7 +565,7 @@ class AppViewModel(private val repository: WorkspaceRepository, private val toke
             val range = plannerDateRange(LocalDate.parse(date), "DAY")
             val rows = repository.plannerRange(range.from.toString(), range.to.toString())
             val accountability = if (mutable.value.moduleAccess["PLANNER"]?.view == true) repository.accountability(range.from.toString(), range.to.toString()) else emptyList()
-            val canViewRoutines = mutable.value.moduleAccess["HABITS_ROUTINES"]?.view == true
+            val canViewRoutines = mutable.value.moduleAccess["HABITS"]?.view == true
             val routines = when { !canViewRoutines -> emptyList(); mutable.value.routinesLoaded -> mutable.value.routines; else -> repository.routines() }
             val canCreatePlanner = mutable.value.moduleAccess["PLANNER"]?.create == true
             val owners = if (canCreatePlanner && !mutable.value.plannerOwnersLoaded) repository.plannerOwners() else mutable.value.plannerOwners
@@ -541,7 +593,7 @@ class AppViewModel(private val repository: WorkspaceRepository, private val toke
             val range = plannerDateRange(selected, "MONTH")
             val rows = repository.plannerRange(range.from.toString(), range.to.toString())
             val accountability = if (mutable.value.moduleAccess["PLANNER"]?.view == true) repository.accountability(range.from.toString(), range.to.toString()) else emptyList()
-            val canViewRoutines = mutable.value.moduleAccess["HABITS_ROUTINES"]?.view == true
+            val canViewRoutines = mutable.value.moduleAccess["HABITS"]?.view == true
             val routines = when { !canViewRoutines -> emptyList(); mutable.value.routinesLoaded -> mutable.value.routines; else -> repository.routines() }
             val canCreatePlanner = mutable.value.moduleAccess["PLANNER"]?.create == true
             val owners = if (canCreatePlanner && !mutable.value.plannerOwnersLoaded) repository.plannerOwners() else mutable.value.plannerOwners
@@ -563,11 +615,167 @@ class AppViewModel(private val repository: WorkspaceRepository, private val toke
         if (refreshPlanner) loadPlannerWindow(preferredPlannerDate ?: current.plannerDate, "DAY")
         if (refreshCalendar) loadCalendarWindow(current.calendarDate)
     }
+    // ---- journal ---------------------------------------------------------------
+    fun createJournalEntry(date: String, title: String, content: String, mood: String?, hidden: Boolean) = work {
+        repository.createJournalEntry(JournalCreate(date, title, content, mood, hidden))
+        mutable.value = mutable.value.copy(journalEntries = repository.journal())
+        notify("Journal entry saved", ToastTone.Success)
+    }
+    fun updateJournalEntry(id: Long, date: String, title: String, content: String, mood: String?) = work {
+        repository.updateJournalEntry(id, JournalUpdate(date, title, content, mood))
+        mutable.value = mutable.value.copy(journalEntries = repository.journal())
+        notify("Journal entry updated", ToastTone.Success)
+    }
+    fun setJournalVisibility(id: Long, hidden: Boolean) = work {
+        repository.setJournalVisibility(id, hidden)
+        mutable.value = mutable.value.copy(journalEntries = repository.journal())
+        notify(if (hidden) "Entry hidden from members" else "Entry shared with members", ToastTone.Info)
+    }
+    fun deleteJournalEntry(id: Long) = work {
+        repository.deleteJournalEntry(id)
+        mutable.value = mutable.value.copy(journalEntries = repository.journal())
+        notify("Journal entry deleted", ToastTone.Info)
+    }
+
+    // ---- knowledge -------------------------------------------------------------
+    fun searchKnowledge(query: String) = work {
+        mutable.value = mutable.value.copy(knowledgeQuery = query)
+        mutable.value = mutable.value.copy(knowledgeItems = repository.knowledge(query))
+    }
+    fun createKnowledgeItem(value: KnowledgeCreate) = work {
+        repository.createKnowledgeItem(value)
+        mutable.value = mutable.value.copy(knowledgeItems = repository.knowledge(mutable.value.knowledgeQuery))
+        notify("Note added to the library", ToastTone.Success)
+    }
+    fun updateKnowledgeItem(id: Long, value: KnowledgeCreate) = work {
+        repository.updateKnowledgeItem(id, value)
+        mutable.value = mutable.value.copy(knowledgeItems = repository.knowledge(mutable.value.knowledgeQuery))
+        notify("Note updated", ToastTone.Success)
+    }
+    fun deleteKnowledgeItem(id: Long) = work {
+        repository.deleteKnowledgeItem(id)
+        mutable.value = mutable.value.copy(knowledgeItems = repository.knowledge(mutable.value.knowledgeQuery))
+        notify("Note deleted", ToastTone.Info)
+    }
+
+    // ---- time tracking --------------------------------------------------------
+    fun startTimer(taskId: Long?, notes: String?) = work {
+        repository.startTimer(taskId, notes)
+        mutable.value = mutable.value.copy(timeTracker = repository.timeTracker())
+        notify("Timer started", ToastTone.Success)
+    }
+    fun stopTimer() = work {
+        repository.stopTimer()
+        mutable.value = mutable.value.copy(timeTracker = repository.timeTracker())
+        notify("Timer stopped and recorded", ToastTone.Success)
+    }
+
+    // ---- quick capture --------------------------------------------------------
+    fun createQuickCapture(type: String, title: String, details: String?) = work {
+        repository.createQuickCapture(QuickCaptureCreate(type, title, details))
+        mutable.value = mutable.value.copy(captures = repository.quickCaptures())
+        notify("Idea captured", ToastTone.Success)
+    }
+    fun convertQuickCapture(id: Long, target: String) = work {
+        repository.convertQuickCapture(id, target)
+        mutable.value = mutable.value.copy(captures = repository.quickCaptures())
+        notify("Moved into $target", ToastTone.Success)
+    }
+
+    // ---- weekly plan ----------------------------------------------------------
+    fun saveWeeklyPlan(value: WeeklyPlanSave) = work {
+        repository.saveWeeklyPlan(value)
+        mutable.value = mutable.value.copy(weeklyPlan = repository.weeklyPlan(value.weekStart, mutable.value.weeklyOwnerId))
+        notify("Weekly plan saved", ToastTone.Success)
+    }
+    fun allocateWeeklyTask(weekStart: String, taskId: Long, plannedDay: String) = work {
+        repository.allocateWeeklyTask(WeeklyAllocationWrite(weekStart, taskId, plannedDay))
+        mutable.value = mutable.value.copy(weeklyPlan = repository.weeklyPlan(weekStart, mutable.value.weeklyOwnerId))
+        notify("Task allocated", ToastTone.Success)
+    }
+    fun selectWeeklyOwner(ownerId: Long?) = work {
+        mutable.value = mutable.value.copy(weeklyOwnerId = ownerId)
+        mutable.value = mutable.value.copy(weeklyPlan = repository.weeklyPlan(weeklyWeekStart(), ownerId))
+    }
+
+    // ---- learning paths -------------------------------------------------------
+    fun createLearningPath(value: LearningPathCreate) = work {
+        repository.createLearningPath(value)
+        mutable.value = mutable.value.copy(learningPaths = repository.learningPaths())
+        notify("Learning path created", ToastTone.Success)
+    }
+    fun addLearningTopic(pathId: Long, title: String) = work {
+        repository.addLearningTopic(pathId, title)
+        mutable.value = mutable.value.copy(learningPaths = repository.learningPaths())
+        notify("Topic added", ToastTone.Success)
+    }
+    fun updateLearningTopic(pathId: Long, topicId: Long, value: LearningTopicUpdate) = work {
+        repository.updateLearningTopic(pathId, topicId, value)
+        mutable.value = mutable.value.copy(learningPaths = repository.learningPaths())
+    }
+    fun setLearningPathStatus(pathId: Long, status: String) = work {
+        repository.setLearningPathStatus(pathId, status)
+        mutable.value = mutable.value.copy(learningPaths = repository.learningPaths())
+    }
+    fun deleteLearningPath(pathId: Long) = work {
+        repository.deleteLearningPath(pathId)
+        mutable.value = mutable.value.copy(learningPaths = repository.learningPaths())
+    }
+
+    // ---- achievements / challenges --------------------------------------------
+    fun createChallenge(value: ChallengeCreate) = work {
+        repository.createChallenge(value)
+        mutable.value = mutable.value.copy(challenges = repository.challenges())
+        notify("Challenge created", ToastTone.Success)
+    }
+    fun joinChallenge(id: Long) = work {
+        repository.joinChallenge(id)
+        mutable.value = mutable.value.copy(challenges = repository.challenges())
+        notify("You joined the challenge", ToastTone.Success)
+    }
+    fun updateChallengeProgress(id: Long, progress: Int) = work {
+        repository.updateChallengeProgress(id, progress)
+        mutable.value = mutable.value.copy(challenges = repository.challenges())
+        notify("Progress updated", ToastTone.Success)
+    }
+    fun deleteChallenge(id: Long) = work {
+        repository.deleteChallenge(id)
+        mutable.value = mutable.value.copy(challenges = repository.challenges())
+        notify("Challenge deleted", ToastTone.Info)
+    }
+
+    // ---- study notebook -------------------------------------------------------
+    fun createStudyNotebook(title: String) = work {
+        repository.createStudyNotebook(title)
+        mutable.value = mutable.value.copy(studyNotebooks = repository.studyNotebooks())
+        notify("Notebook created", ToastTone.Success)
+    }
+    fun openNotebook(notebookId: String) = work {
+        mutable.value = mutable.value.copy(selectedNotebookId = notebookId)
+        mutable.value = mutable.value.copy(studyPages = repository.studyPages(notebookId))
+    }
+    fun createStudyPage(notebookId: String, date: String) = work {
+        repository.createStudyPage(notebookId, date, zoneId().id)
+        mutable.value = mutable.value.copy(studyPages = repository.studyPages(notebookId))
+        notify("Page added", ToastTone.Success)
+    }
+    fun addStudyTopic(pageId: String, revision: Long, title: String, notes: String?) = work {
+        repository.addStudyTopic(pageId, revision, title, notes)
+        mutable.value = mutable.value.copy(studyPages = repository.studyPages(mutable.value.selectedNotebookId ?: return@work))
+    }
+    fun transitionStudyTopic(pageId: String, topicId: String, revision: Long, action: String) = work {
+        repository.transitionStudyTopic(pageId, topicId, revision, java.util.UUID.randomUUID().toString(), action)
+        mutable.value = mutable.value.copy(studyPages = repository.studyPages(mutable.value.selectedNotebookId ?: return@work))
+    }
+
     private fun work(block: suspend () -> Unit) = viewModelScope.launch {
         mutable.value = mutable.value.copy(loading = true, error = null)
         try { block() } catch (cancelled: CancellationException) { throw cancelled } catch (e: Exception) {
             if (e is InvalidSessionException) mutable.value = AppState(error = "Your session expired. Please sign in again.", deviceAppearance = tokens.readDeviceAppearance() ?: mutable.value.deviceAppearance)
-            else mutable.value = mutable.value.copy(error = requestErrorMessage(e))
+            else {
+                val message = requestErrorMessage(e)
+                mutable.value = mutable.value.copy(error = message, toast = ToastMessage(toastSequence++, message, ToastTone.Error))
+            }
         } finally { mutable.value = mutable.value.copy(loading = false) }
     }
 
@@ -578,6 +786,8 @@ class AppViewModel(private val repository: WorkspaceRepository, private val toke
         mutable.value = mutable.value.copy(loadedScreens = emptySet())
         // Device appearance is intentionally retained across account sessions.
     }
+
+    private var toastSequence = 0L
 
     private companion object { const val AUTH_LOG_TAG = "TandemAuth" }
 }

@@ -61,3 +61,129 @@ data class AdminUserDto(val id: Long, val email: String, val displayName: String
 data class PermissionDto(val module: String, val label: String, val view: Boolean, val create: Boolean, val edit: Boolean, val delete: Boolean, val provenance: String)
 data class PermissionUpdate(val ownerId: Long, val viewerId: Long, val view: List<String>, val create: List<String>, val edit: List<String>, val delete: List<String>)
 data class ModuleAccessDto(val module: String, val view: Boolean, val create: Boolean, val edit: Boolean, val delete: Boolean)
+
+// ---- journal -----------------------------------------------------------------
+data class JournalEntryDto(
+    val id: Long, val ownerId: Long?, val ownerName: String?, val date: String,
+    val title: String, val content: String, val mood: String?, val hiddenFromMembers: Boolean,
+    val canEdit: Boolean = false, val canDelete: Boolean = false, val createdAt: String? = null
+)
+data class JournalCreate(val date: String, val title: String, val content: String, val mood: String?, val hiddenFromMembers: Boolean = true)
+data class JournalUpdate(val date: String, val title: String, val content: String, val mood: String?)
+data class JournalVisibility(val hidden: Boolean)
+
+// ---- knowledge ----------------------------------------------------------------
+data class KnowledgeItemDto(
+    val id: Long, val ownerId: Long?, val ownerName: String?, val title: String, val content: String?,
+    val type: String?, val category: String, val tags: String?, val url: String?,
+    val learningPathId: Long?, val taskId: Long?, val goalId: Long?,
+    val canEdit: Boolean = false, val canDelete: Boolean = false, val createdAt: String? = null
+)
+data class KnowledgeCreate(
+    val title: String, val content: String?, val type: String?, val category: String?,
+    val tags: String?, val url: String?, val learningPathId: Long? = null,
+    val taskId: Long? = null, val goalId: Long? = null
+)
+
+// ---- time tracking ------------------------------------------------------------
+data class TimeEntryDto(
+    val id: Long, val ownerId: Long?, val taskId: String?, val taskTitle: String?,
+    val activityId: Long?, val activityTitle: String?, val startedAt: String?, val stoppedAt: String?,
+    val durationSeconds: Long = 0, val notes: String?, val active: Boolean = false
+)
+data class TimeTrackerDto(val active: TimeEntryDto?, val recent: List<TimeEntryDto> = emptyList())
+data class TimeStart(val taskId: Long? = null, val activityId: Long? = null, val notes: String? = null)
+
+// ---- quick capture ------------------------------------------------------------
+data class QuickCaptureItemDto(
+    val id: Long, val type: String?, val title: String, val details: String?,
+    val converted: Boolean = false, val convertedType: String?, val convertedId: Long?,
+    val createdAt: String? = null
+)
+data class QuickCaptureCreate(val type: String?, val title: String, val details: String?)
+data class QuickCaptureConvert(val target: String)
+
+// ---- weekly plan --------------------------------------------------------------
+data class WeeklyOwnerDto(val id: Long, val label: String)
+data class WeeklyAllocationDto(val id: Long, val taskId: Long?, val taskTitle: String?, val plannedDay: String)
+data class WeeklyReviewDto(
+    val completedTasks: Int = 0, val unfinishedTasks: Int = 0, val goalsProgress: Int = 0,
+    val focusMinutes: Int = 0, val scheduledMinutes: Int = 0, val habitChecks: Int = 0
+)
+data class WeeklyPlanDto(
+    val weekStart: String, val weekEnd: String, val ownerId: Long, val ownerName: String,
+    val priorities: String?, val reflection: String?, val nextWeekNotes: String?,
+    val targetTasks: Int = 0, val plannedFocusMinutes: Int = 0, val editable: Boolean = false,
+    val owners: List<WeeklyOwnerDto> = emptyList(),
+    val allocations: List<WeeklyAllocationDto> = emptyList(),
+    val review: WeeklyReviewDto? = null
+)
+data class WeeklyPlanSave(
+    val weekStart: String, val priorities: String?, val reflection: String?, val nextWeekNotes: String?,
+    val targetTasks: Int = 0, val plannedFocusMinutes: Int = 0
+)
+data class WeeklyAllocationWrite(val weekStart: String, val taskId: Long, val plannedDay: String)
+
+// ---- learning paths -----------------------------------------------------------
+data class LearningTopicDto(
+    val id: Long, val title: String, val status: String?, val practicedMinutes: Int = 0, val notes: String?
+)
+data class LearningPathDto(
+    val id: Long, val ownerId: Long?, val ownerName: String?, val title: String, val description: String?,
+    val category: String?, val startDate: String?, val targetDate: String?, val status: String?,
+    val goalId: Long?, val progress: Int = 0, val practiceMinutes: Int = 0,
+    val topics: List<LearningTopicDto> = emptyList(), val adminOnly: Boolean = false
+)
+data class LearningPathCreate(
+    val title: String, val description: String?, val category: String?,
+    val startDate: String?, val targetDate: String?, val goalId: Long? = null
+)
+data class LearningPathStatus(val status: String)
+data class LearningTopicCreate(val title: String)
+data class LearningTopicUpdate(val status: String, val practicedMinutes: Int = 0, val notes: String?)
+
+// ---- attachments --------------------------------------------------------------
+data class AttachmentDto(
+    val id: Long, val taskId: Long?, val goalId: Long?, val originalName: String,
+    val mediaType: String?, val sizeBytes: Long = 0, val createdAt: String? = null
+)
+
+// ---- calendar -----------------------------------------------------------------
+data class CalendarEntryDto(
+    val type: String, val id: Long, val title: String, val ownerName: String?,
+    val startTime: String?, val endTime: String?, val progress: Int? = null
+)
+data class CalendarDaySummary(
+    val tasks: List<CalendarEntryDto> = emptyList(), val goals: List<CalendarEntryDto> = emptyList(),
+    val activities: List<CalendarEntryDto> = emptyList(), val classes: List<CalendarEntryDto> = emptyList()
+)
+data class CalendarDayDto(
+    val date: String, val today: Boolean = false,
+    val mine: CalendarDaySummary? = null, val shared: CalendarDaySummary? = null
+)
+data class CalendarMonthDto(
+    val month: String, val start: String, val end: String, val today: String,
+    val previousMonth: String, val nextMonth: String, val days: List<CalendarDayDto> = emptyList()
+)
+
+// ---- achievements / challenges ------------------------------------------------
+data class StreakDto(val current: Int = 0, val longest: Int = 0)
+data class AchievementDto(
+    val id: Long, val code: String, val title: String, val description: String?,
+    val earned: Boolean = false, val earnedAt: String? = null
+)
+data class AchievementSummaryDto(
+    val achievements: List<AchievementDto> = emptyList(), val streak: StreakDto? = null,
+    val unlocked: Int = 0, val total: Int = 0, val points: Int = 0
+)
+data class ChallengeDto(
+    val id: Long, val creatorId: Long?, val creatorName: String?, val title: String, val description: String?,
+    val targetValue: Int = 0, val unit: String?, val startDate: String?, val endDate: String?,
+    val active: Boolean = false, val hiddenFromMembers: Boolean = false, val joined: Boolean = false,
+    val progress: Int = 0, val canEdit: Boolean = false, val canDelete: Boolean = false
+)
+data class ChallengeCreate(
+    val title: String, val description: String?, val targetValue: Int = 1, val unit: String? = null,
+    val startDate: String? = null, val endDate: String? = null, val hiddenFromMembers: Boolean = false
+)
+data class ChallengeProgress(val progress: String)

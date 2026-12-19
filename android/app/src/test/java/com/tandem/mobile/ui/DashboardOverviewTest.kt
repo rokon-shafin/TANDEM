@@ -24,9 +24,9 @@ class DashboardOverviewTest {
     @Test fun summarySectionsRequireTheirOwnViewPermission() {
         val sections = dashboardSections(
             mapOf(
-                "TASKS_PROJECTS" to ModuleAccessDto("TASKS_PROJECTS", false, true, true, true),
+                "TASKS" to ModuleAccessDto("TASKS", false, true, true, true),
                 "FOCUS" to ModuleAccessDto("FOCUS", true, false, false, false),
-                "INSIGHTS" to ModuleAccessDto("INSIGHTS", false, true, false, false)
+                "ANALYTICS" to ModuleAccessDto("ANALYTICS", false, true, false, false)
             )
         )
         assertFalse(sections.tasks)
@@ -40,7 +40,7 @@ class DashboardOverviewTest {
     @Test fun quickCreateActionsRespectCreateIndependentlyOfView() {
         val actions = dashboardQuickActions(
             mapOf(
-                "TASKS_PROJECTS" to ModuleAccessDto("TASKS_PROJECTS", false, true, false, false),
+                "TASKS" to ModuleAccessDto("TASKS", false, true, false, false),
                 "PLANNER" to ModuleAccessDto("PLANNER", false, false, false, false),
                 "FOCUS" to ModuleAccessDto("FOCUS", true, true, false, false)
             )

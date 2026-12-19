@@ -97,10 +97,18 @@ class MainActivity : ComponentActivity() {
     TandemTheme(appearanceSettings) {
         TandemAppBackground {
         Surface(Modifier.fillMaxSize(), color = Color.Transparent) {
-            when {
-                !state.signedIn -> LoginScreen(state, vm)
-                !state.accessLoaded -> AccessMatrixScreen(state, vm)
-                else -> WorkspaceScreen(state, vm) { if (android.os.Build.VERSION.SDK_INT >= 33) notificationPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS) else appContext.startActivity(android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, appContext.packageName)) }
+            Box(Modifier.fillMaxSize()) {
+                when {
+                    !state.signedIn -> LoginScreen(state, vm)
+                    !state.accessLoaded -> AccessMatrixScreen(state, vm)
+                    else -> WorkspaceScreen(state, vm) { if (android.os.Build.VERSION.SDK_INT >= 33) notificationPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS) else appContext.startActivity(android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, appContext.packageName)) }
+                }
+                // Toasts float above everything, including the navigation bar.
+                ToastHost(
+                    message = state.toast,
+                    onDismiss = vm::dismissToast,
+                    modifier = Modifier.navigationBarsPadding()
+                )
             }
         }
         }
@@ -121,32 +129,8 @@ class MainActivity : ComponentActivity() {
         }
     }
 }
-
 @Composable private fun LoginScreen(state: AppState, vm: AppViewModel) {
-    var email by rememberSaveable { mutableStateOf("") }; var password by rememberSaveable { mutableStateOf("") }
-    Box(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(24.dp), contentAlignment = Alignment.Center) {
-        Card(Modifier.widthIn(max = 460.dp).fillMaxWidth(), shape = RoundedCornerShape(28.dp), elevation = CardDefaults.cardElevation(8.dp)) {
-            Column(Modifier.padding(26.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                Text("TANDEM", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Black, color = MaterialTheme.colorScheme.primary)
-                Text("Your productivity, together.", style = MaterialTheme.typography.bodyLarge)
-                OutlinedTextField(email, { email = it }, Modifier.fillMaxWidth(), label = { Text("Email") }, singleLine = true)
-                OutlinedTextField(password, { password = it }, Modifier.fillMaxWidth(), label = { Text("Password") }, visualTransformation = PasswordVisualTransformation(), singleLine = true)
-                state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                Button(
-                    onClick = {
-                        val span = AuthDiagnostics.start("login_button")
-                        AuthDiagnostics.complete(span)
-                        vm.login(email, password)
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                    enabled = !state.authenticating && email.isNotBlank() && password.isNotBlank()
-                ) {
-                    if (state.authenticating) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) else Text("Sign in")
-                }
-                Text("Connects securely to your TANDEM account", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-    }
+    LoginScreenContent(state, vm)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -253,7 +237,14 @@ class MainActivity : ComponentActivity() {
         vm.select(destination)
         visibleModules.firstOrNull { it.label == destination }?.let { module -> navController.navigate(module.route) { launchSingleTop = true } }
     }
-    var taskDialog by remember { mutableStateOf(false) }; var taskRefreshModule by remember { mutableStateOf("Tasks & Projects") }; var plannerDialog by remember { mutableStateOf(false) }; var plannerRefreshModule by remember { mutableStateOf("Planner") }; var plannerDefaultDate by remember { mutableStateOf(state.plannerDate) }; var plannerDefaultStart by remember { mutableStateOf("09:00") }; var plannerDefaultEnd by remember { mutableStateOf("10:00") }; var plannerToEdit by remember { mutableStateOf<PlannerDto?>(null) }; var habitDialog by remember { mutableStateOf(false) }; var habitToEdit by remember { mutableStateOf<HabitDto?>(null) }; var routineDialog by remember { mutableStateOf(false) }; var routineToEdit by remember { mutableStateOf<RoutineDto?>(null) }; var taskToEdit by remember { mutableStateOf<TaskDto?>(null) }; var passwordDialog by remember { mutableStateOf(false) }
+    var taskDialog by remember { mutableStateOf(false) }; var taskRefreshModule by remember { mutableStateOf("Tasks & Projects") }; var plannerDialog by remember { mutableStateOf(false) }; var plannerRefreshModule by remember { mutableStateOf("Planner") }; var plannerDefaultDate by remember { mutableStateOf(state.plannerDate) }; var plannerDefaultStart by remember { mutableStateOf("09:00") }; var plannerDefaultEnd by remember { mutableStateOf("10:00") }; var plannerToEdit by remember { mutableStateOf<PlannerDto?>(null) }; var habitDialog by remember { mutableStateOf(false) }; var habitToEdit by remember { mutableStateOf<HabitDto?>(null) }; var routineDialog by remember { mutableStateOf(false) }; var routineToEdit by remember { mutableStateOf<RoutineDto?>(null) }; var taskToEdit by remember { mutableStateOf<TaskDto?>(null) }
+    var journalDialog by remember { mutableStateOf(false) }
+    var knowledgeDialog by remember { mutableStateOf(false) }
+    var captureDialog by remember { mutableStateOf(false) }
+    var weeklyDialog by remember { mutableStateOf(false) }
+    var learningDialog by remember { mutableStateOf(false) }
+    var challengeDialog by remember { mutableStateOf(false) }
+    var notebookDialog by remember { mutableStateOf(false) }; var passwordDialog by remember { mutableStateOf(false) }
     Scaffold(containerColor = Color.Transparent, topBar = if (distractionFree) ({ }) else ({
         TopAppBar(colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface), title = { Column(verticalArrangement = Arrangement.spacedBy(1.dp)) { Text("TANDEM", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp, color = MaterialTheme.colorScheme.primary); Text(if (moreOpen) "Your workspace" else displayModule, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold) } },
             actions = {
@@ -284,45 +275,134 @@ class MainActivity : ComponentActivity() {
             })
     }), bottomBar = if (distractionFree) ({ }) else ({
         val primaryModules = mobileNavigationModules(visibleModules)
-        Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 2.dp) {
-            NavigationBar(containerColor = MaterialTheme.colorScheme.surface, tonalElevation = 0.dp) {
+        Surface(
+            color = MaterialTheme.colorScheme.surface.copy(alpha = .96f),
+            tonalElevation = 0.dp,
+            shadowElevation = LocalTandemElevation.current.floatingElevation
+        ) {
+            NavigationBar(
+                containerColor = Color.Transparent,
+                tonalElevation = 0.dp,
+                modifier = Modifier.height(74.dp)
+            ) {
                 primaryModules.forEach { module ->
                     val label = module.label
                     val allowed = canOpenWorkspaceModule(label, state.role, state.moduleAccess)
-                    NavigationBarItem(selected = !moreOpen && state.navigationModule == label, onClick = {
-                        if (allowed) {
-                            moreOpen = false
-                            vm.select(label)
-                            navController.navigate(module.route) {
-                                popUpTo(navController.graph.startDestinationId) { saveState = true }
-                                launchSingleTop = true
-                                restoreState = true
+                    val selected = !moreOpen && state.navigationModule == label
+                    NavigationBarItem(
+                        selected = selected,
+                        onClick = {
+                            if (allowed) {
+                                moreOpen = false
+                                vm.select(label)
+                                navController.navigate(module.route) {
+                                    popUpTo(navController.graph.startDestinationId) { saveState = true }
+                                    launchSingleTop = true
+                                    restoreState = true
+                                }
                             }
-                        }
-                    }, enabled = allowed, icon = { Icon(iconFor(label), contentDescription = label) }, label = { Text(label, maxLines = 1, style = MaterialTheme.typography.labelSmall) }, alwaysShowLabel = true,
-                        colors = NavigationBarItemDefaults.colors(selectedIconColor = MaterialTheme.colorScheme.primary, selectedTextColor = MaterialTheme.colorScheme.primary, indicatorColor = MaterialTheme.colorScheme.primaryContainer, unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant, unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant))
+                        },
+                        enabled = allowed,
+                        icon = {
+                            Icon(
+                                iconFor(label),
+                                contentDescription = label,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        },
+                        label = {
+                            Text(label, maxLines = 1, style = MaterialTheme.typography.labelSmall)
+                        },
+                        alwaysShowLabel = true,
+                        colors = NavigationBarItemDefaults.colors(
+                            selectedIconColor = MaterialTheme.colorScheme.primary,
+                            selectedTextColor = MaterialTheme.colorScheme.primary,
+                            indicatorColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = .85f),
+                            unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .75f),
+                            unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .75f),
+                            disabledIconColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .28f),
+                            disabledTextColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .28f)
+                        )
+                    )
                 }
-                NavigationBarItem(selected = moreOpen, onClick = { moreOpen = true; navController.navigate(MORE_DESTINATION_ROUTE) { launchSingleTop = true } },
-                    icon = { Icon(Icons.Default.MoreHoriz, contentDescription = mobileBottomNavigationLabels.last()) }, label = { Text(mobileBottomNavigationLabels.last(), maxLines = 1, style = MaterialTheme.typography.labelSmall) }, alwaysShowLabel = true,
-                    colors = NavigationBarItemDefaults.colors(selectedIconColor = MaterialTheme.colorScheme.primary, selectedTextColor = MaterialTheme.colorScheme.primary, indicatorColor = MaterialTheme.colorScheme.primaryContainer, unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant, unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant))
+                NavigationBarItem(
+                    selected = moreOpen,
+                    onClick = {
+                        moreOpen = true
+                        navController.navigate(MORE_DESTINATION_ROUTE) { launchSingleTop = true }
+                    },
+                    icon = {
+                        Icon(
+                            Icons.Default.MoreHoriz,
+                            contentDescription = mobileBottomNavigationLabels.last(),
+                            modifier = Modifier.size(22.dp)
+                        )
+                    },
+                    label = {
+                        Text(mobileBottomNavigationLabels.last(), maxLines = 1, style = MaterialTheme.typography.labelSmall)
+                    },
+                    alwaysShowLabel = true,
+                    colors = NavigationBarItemDefaults.colors(
+                        selectedIconColor = MaterialTheme.colorScheme.primary,
+                        selectedTextColor = MaterialTheme.colorScheme.primary,
+                        indicatorColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = .85f),
+                        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .75f),
+                        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .75f)
+                    )
+                )
             }
         }
     })) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
-            state.error?.let { error -> Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) { Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) { Text(error, Modifier.weight(1f), color = MaterialTheme.colorScheme.onErrorContainer); TextButton(onClick = { vm.refresh() }, enabled = !state.loading) { Text("Retry") }; IconButton(onClick = vm::dismissError) { Icon(Icons.Default.Close, "Dismiss") } } } }
-            if (state.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+            state.error?.let { error ->
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 10.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(MaterialTheme.colorScheme.errorContainer.copy(alpha = .85f))
+                        .padding(start = 14.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(
+                        Icons.Default.ErrorOutline, null,
+                        tint = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.size(19.dp)
+                    )
+                    Text(
+                        error,
+                        Modifier.weight(1f),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onErrorContainer
+                    )
+                    TextButton(onClick = { vm.refresh() }, enabled = !state.loading) {
+                        Text("Retry", fontWeight = FontWeight.SemiBold)
+                    }
+                    IconButton(onClick = vm::dismissError, modifier = Modifier.size(34.dp)) {
+                        Icon(Icons.Default.Close, "Dismiss", Modifier.size(17.dp))
+                    }
+                }
+            }
+            if (state.loading) {
+                LinearProgressIndicator(
+                    Modifier.fillMaxWidth(),
+                    color = MaterialTheme.colorScheme.primary,
+                    trackColor = MaterialTheme.colorScheme.primary.copy(alpha = .12f)
+                )
+            }
             NavHost(
                 navController = navController, startDestination = selectedRoute, modifier = Modifier.weight(1f),
-                enterTransition = { if (appearance.reduceMotion) EnterTransition.None else fadeIn(tween(160)) },
-                exitTransition = { if (appearance.reduceMotion) ExitTransition.None else fadeOut(tween(120)) },
-                popEnterTransition = { if (appearance.reduceMotion) EnterTransition.None else fadeIn(tween(160)) },
-                popExitTransition = { if (appearance.reduceMotion) ExitTransition.None else fadeOut(tween(120)) }
+                enterTransition = { if (appearance.reduceMotion) EnterTransition.None else TandemMotion.forward().targetContentEnter },
+                exitTransition = { if (appearance.reduceMotion) ExitTransition.None else TandemMotion.forward().initialContentExit },
+                popEnterTransition = { if (appearance.reduceMotion) EnterTransition.None else TandemMotion.backward().targetContentEnter },
+                popExitTransition = { if (appearance.reduceMotion) ExitTransition.None else TandemMotion.backward().initialContentExit }
             ) {
                 composable("today") { if (canOpenWorkspaceModule("Today", state.role, state.moduleAccess)) OverviewScreen(state, vm,
                     onAddTask = { taskRefreshModule = "Today"; taskDialog = true },
                     onAddPlanner = { plannerRefreshModule = "Today"; plannerDefaultDate = state.overview?.date ?: state.plannerDate; plannerDefaultStart = "09:00"; plannerDefaultEnd = "10:00"; plannerToEdit = null; vm.loadPlannerOwners(); plannerDialog = true },
                     onStartFocus = { vm.startFocus("FOCUS", 25 * 60) }) else ModuleUnavailableScreen() }
-                composable("tasks") { if (canOpenWorkspaceModule("Tasks & Projects", state.role, state.moduleAccess)) TasksScreen(state, vm, { taskDialog = true }, { taskToEdit = it }, state.moduleAccess["TASKS_PROJECTS"]?.create == true) else ModuleUnavailableScreen() }
+                composable("tasks") { if (canOpenWorkspaceModule("Tasks & Projects", state.role, state.moduleAccess)) TasksScreen(state, vm, { taskDialog = true }, { taskToEdit = it }, state.moduleAccess["TASKS"]?.create == true) else ModuleUnavailableScreen() }
                 composable("goals") { if (canOpenWorkspaceModule("Goals", state.role, state.moduleAccess)) GoalsScreen(state, vm) else ModuleUnavailableScreen() }
                 composable("planner") { if (canOpenWorkspaceModule("Planner", state.role, state.moduleAccess)) PlannerScreen(state, vm,
                     onAdd = { plannerRefreshModule = "Planner"; plannerDefaultDate = state.plannerDate; plannerDefaultStart = "09:00"; plannerDefaultEnd = "10:00"; plannerToEdit = null; vm.loadPlannerOwners(); plannerDialog = true },
@@ -330,12 +410,12 @@ class MainActivity : ComponentActivity() {
                     onEdit = { item -> plannerRefreshModule = "Calendar"; plannerDefaultDate = item.date; plannerToEdit = item; plannerDialog = true },
                     onEditRoutine = { routine -> routineToEdit = routine; routineDialog = true },
                     canCreate = state.moduleAccess["PLANNER"]?.create == true) else ModuleUnavailableScreen() }
-                composable("calendar") { if (canOpenWorkspaceModule("Calendar", state.role, state.moduleAccess)) PlannerScreen(state, vm,
+                composable("calendar") { if (canOpenWorkspaceModule("Calendar", state.role, state.moduleAccess)) CalendarWorkspaceScreen(state, vm,
                     onAdd = { plannerRefreshModule = "Calendar"; plannerDefaultDate = state.calendarDate; plannerDefaultStart = "09:00"; plannerDefaultEnd = "10:00"; plannerToEdit = null; vm.loadPlannerOwners(); plannerDialog = true },
                     onAddAt = { date, time -> plannerRefreshModule = "Calendar"; plannerDefaultDate = date.toString(); plannerDefaultStart = time.toString(); plannerDefaultEnd = time.plusMinutes(30).toString(); plannerToEdit = null; vm.loadPlannerOwners(); plannerDialog = true },
                     onEdit = { item -> plannerRefreshModule = "Calendar"; plannerDefaultDate = item.date; plannerToEdit = item; plannerDialog = true },
                     onEditRoutine = { routine -> routineToEdit = routine; routineDialog = true },
-                    canCreate = state.moduleAccess["PLANNER"]?.create == true, calendarMode = true,
+                    canCreate = state.moduleAccess["PLANNER"]?.create == true,
                     onOpenPlanner = { date -> vm.openPlannerDate(date); navController.navigate("planner") { launchSingleTop = true } }) else ModuleUnavailableScreen() }
                 composable("habits") { if (canOpenWorkspaceModule("Habits & Routines", state.role, state.moduleAccess)) HabitsScreen(state, vm, { habitToEdit = null; habitDialog = true }, { routineToEdit = null; routineDialog = true }, { routineToEdit = it; routineDialog = true }, state.routineOwners.isNotEmpty(), { habitToEdit = it; habitDialog = true }) else ModuleUnavailableScreen() }
                 composable("focus") { if (canOpenWorkspaceModule("Focus", state.role, state.moduleAccess)) FocusScreen(state, vm, state.moduleAccess["FOCUS"]?.create == true, state.moduleAccess["FOCUS"]?.edit == true, state.loading, state.error, distractionFree, { distractionFree = !distractionFree }, requestNotificationPermission) else ModuleUnavailableScreen() }
@@ -343,6 +423,15 @@ class MainActivity : ComponentActivity() {
                 composable("notifications") { if (canOpenWorkspaceModule("Notifications", state.role, state.moduleAccess)) NotificationsScreen(state, vm, requestNotificationPermission, ::openNotification) else ModuleUnavailableScreen() }
                 composable("users") { if (canOpenWorkspaceModule("User Management", state.role, state.moduleAccess)) AdminScreen(state, vm) else ModuleUnavailableScreen() }
                 composable("settings") { if (canOpenWorkspaceModule("Settings", state.role, state.moduleAccess)) SettingsScreen(state, vm, requestNotificationPermission) { passwordDialog = true } else ModuleUnavailableScreen() }
+                composable("journal") { if (canOpenWorkspaceModule("Journal", state.role, state.moduleAccess)) JournalScreen(state, vm, { journalDialog = true }) else ModuleUnavailableScreen() }
+                composable("knowledge") { if (canOpenWorkspaceModule("Knowledge", state.role, state.moduleAccess)) KnowledgeScreen(state, vm, { knowledgeDialog = true }) else ModuleUnavailableScreen() }
+                composable("time-tracking") { if (canOpenWorkspaceModule("Time Tracking", state.role, state.moduleAccess)) TimeTrackingScreen(state, vm) else ModuleUnavailableScreen() }
+                composable("quick-capture") { if (canOpenWorkspaceModule("Quick Capture", state.role, state.moduleAccess)) QuickCaptureScreen(state, vm, { captureDialog = true }) else ModuleUnavailableScreen() }
+                composable("weekly-plan") { if (canOpenWorkspaceModule("Weekly Plan", state.role, state.moduleAccess)) WeeklyPlanScreen(state, vm, { weeklyDialog = true }) else ModuleUnavailableScreen() }
+                composable("learning") { if (canOpenWorkspaceModule("Learning", state.role, state.moduleAccess)) LearningScreen(state, vm, { learningDialog = true }) else ModuleUnavailableScreen() }
+                composable("achievements") { if (canOpenWorkspaceModule("Achievements", state.role, state.moduleAccess)) AchievementsScreen(state, vm) else ModuleUnavailableScreen() }
+                composable("challenges") { if (canOpenWorkspaceModule("Challenges", state.role, state.moduleAccess)) ChallengesScreen(state, vm, { challengeDialog = true }) else ModuleUnavailableScreen() }
+                composable("study-notebook") { if (canOpenWorkspaceModule("Study Notebook", state.role, state.moduleAccess)) StudyNotebookScreen(state, vm, { notebookDialog = true }) else ModuleUnavailableScreen() }
                 composable(MORE_DESTINATION_ROUTE) { MoreModulesScreen(moreWorkspaceModules(visibleModules), state.navigationModule) { module ->
                     if (canOpenWorkspaceModule(module.label, state.role, state.moduleAccess)) {
                         moreOpen = false
@@ -360,6 +449,27 @@ class MainActivity : ComponentActivity() {
     if (habitDialog) HabitEditorDialog(habitToEdit, state.timezone, state.routineOwners, state.accountId, { habitDialog = false; habitToEdit = null }) { ownerId, request -> habitToEdit?.let { vm.updateHabit(it.id, request) } ?: vm.createHabit(request, ownerId); habitDialog = false; habitToEdit = null }
     if (routineDialog) CreateRoutineDialog(routineToEdit, state.routineOwners, state.accountId, { routineDialog = false; routineToEdit = null }) { request, ownerId -> routineToEdit?.let { if (state.module == "Planner") vm.updateRoutineFromPlanner(it.id, request) else vm.updateRoutine(it.id, request) } ?: vm.createRoutine(request, ownerId); routineDialog = false; routineToEdit = null }
     if (passwordDialog) ChangePasswordDialog({ passwordDialog = false }) { current, next -> vm.changePassword(current, next); passwordDialog = false }
+    if (journalDialog) JournalEditorDialog(onDismiss = { journalDialog = false }) { date, title, content, mood ->
+        vm.createJournalEntry(date, title, content, mood, true); journalDialog = false
+    }
+    if (knowledgeDialog) KnowledgeEditorDialog(onDismiss = { knowledgeDialog = false }) { value ->
+        vm.createKnowledgeItem(value); knowledgeDialog = false
+    }
+    if (captureDialog) QuickCaptureEditorDialog(onDismiss = { captureDialog = false }) { type, title, details ->
+        vm.createQuickCapture(type, title, details); captureDialog = false
+    }
+    if (weeklyDialog) WeeklyPlanEditorDialog(state.weeklyPlan, onDismiss = { weeklyDialog = false }) { value ->
+        vm.saveWeeklyPlan(value); weeklyDialog = false
+    }
+    if (learningDialog) LearningPathEditorDialog(onDismiss = { learningDialog = false }) { value ->
+        vm.createLearningPath(value); learningDialog = false
+    }
+    if (challengeDialog) ChallengeEditorDialog(onDismiss = { challengeDialog = false }) { value ->
+        vm.createChallenge(value); challengeDialog = false
+    }
+    if (notebookDialog) StudyNotebookEditorDialog(onDismiss = { notebookDialog = false }) { title ->
+        vm.createStudyNotebook(title); notebookDialog = false
+    }
     if (showExitConfirmation) AlertDialog(
         onDismissRequest = { showExitConfirmation = false },
         title = { Text("Exit TANDEM?") },
@@ -483,8 +593,9 @@ class MainActivity : ComponentActivity() {
             "Goals" -> "Track long-term goals and milestones."
             else -> "Open ${module.label.lowercase()} tools and details."
         }
-        TandemCard(
-            modifier = Modifier.fillMaxWidth().clickable { onOpen(module) },
+        PressableCard(
+            modifier = Modifier.fillMaxWidth(),
+            onClick = { onOpen(module) },
             containerColor = if (module.label == currentModule) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLow
         ) {
             Row(Modifier.fillMaxWidth().padding(LocalTandemSpacing.current.cardPadding), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -527,9 +638,11 @@ class MainActivity : ComponentActivity() {
             val notificationView = sections.notifications
             val insightsView = sections.insights
             DashboardGreeting(state.displayName, overview.date)
-            if (taskView || notificationView) DashboardMetricsCard(overview, taskView, notificationView)
-            if (focusView) DashboardFocusSummary(overview, focusCreate, onStartFocus)
+            var panelIndex by remember { mutableStateOf(0) }
+            if (taskView || notificationView) StaggeredReveal(panelIndex++) { DashboardMetricsCard(overview, taskView, notificationView) }
+            if (focusView) StaggeredReveal(panelIndex++) { DashboardFocusSummary(overview, focusCreate, onStartFocus) }
             if (taskCreate || plannerCreate || focusCreate) {
+                StaggeredReveal(panelIndex++) {
                 DashboardPanel("Quick actions", "Shortcuts use the same permission checks as their modules.") {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (taskCreate) FilledTonalButton(onClick = onAddTask, Modifier.weight(1f)) { Icon(Icons.Default.AddTask, null); Spacer(Modifier.width(5.dp)); Text("Task") }
@@ -537,45 +650,60 @@ class MainActivity : ComponentActivity() {
                         if (focusCreate) FilledTonalButton(onClick = onStartFocus, Modifier.weight(1f)) { Icon(Icons.Default.PlayArrow, null); Spacer(Modifier.width(5.dp)); Text("Focus") }
                     }
                 }
+                }
             }
             val todayClasses = overview.todayClasses.orEmpty()
             if (plannerView || habitsView) {
+                StaggeredReveal(panelIndex++) {
                 DashboardPanel("Today's schedule", "Activities and recurring classes in ${overview.timezone}.") {
                     val plannerItems = if (plannerView) overview.schedule else emptyList()
                     if (plannerItems.isEmpty() && (!habitsView || todayClasses.isEmpty())) DashboardEmpty("Nothing scheduled today.")
                     plannerItems.forEach { PlannerCard(it, onStatus = if (it.canEdit) ({ vm.updatePlannerStatus(it.id, it.date, if (it.status == "COMPLETED") "PENDING" else "COMPLETED") }) else null, onDelete = if (it.canDelete) ({ vm.deletePlanner(it.id) }) else null, use12HourTime = true) }
                     if (habitsView) todayClasses.forEach { routine -> DashboardClassCard(routine) }
                 }
+                }
             }
             if (taskView) {
                 val taskSummary = overview.taskSummary ?: DashboardTaskSummary()
                 val todayTasks = (overview.priorities + taskSummary.todayDeadlines.orEmpty()).distinctBy { it.id }
+                StaggeredReveal(panelIndex++) {
                 DashboardPanel("Today's priorities & deadlines", "Due today, followed by your highest-priority open tasks.") {
                     if (todayTasks.isEmpty()) DashboardEmpty("No tasks need attention today.")
                     todayTasks.forEach { task -> TaskCard(task, onStatus = if (task.canEdit) ({ vm.updateTaskStatus(task.id, if (task.status == "COMPLETED") "PENDING" else "COMPLETED") }) else null, onDelete = if (task.canDelete) ({ vm.deleteTask(task.id) }) else null) }
                 }
+                }
+                StaggeredReveal(panelIndex++) {
                 DashboardPanel("Next deadlines", "Open work due within the next seven days.") {
                     val deadlines = taskSummary.upcomingDeadlines.orEmpty()
                     if (deadlines.isEmpty()) DashboardEmpty("No upcoming deadlines this week.")
                     deadlines.forEach { DashboardDeadlineCard(it) }
                 }
+                }
             }
             val goals = overview.goals.orEmpty()
+            StaggeredReveal(panelIndex++) {
             if (goals.isNotEmpty()) DashboardPanel("Goal progress", "Active goals and their current progress.") {
                 goals.forEach { DashboardGoalCard(it) }
             } else DashboardPanel("Goal progress", "Active goals and their current progress.") { DashboardEmpty("No active goals yet.") }
-            if (habitsView) DashboardPanel("Habit progress", "This week's completed check-ins against each target.") {
-                if (overview.habits.isEmpty()) DashboardEmpty("No active habits to track yet.")
-                overview.habits.forEach { habit ->
-                    val today = runCatching { LocalDate.parse(habit.todayDate) }.getOrDefault(runCatching { LocalDate.parse(overview.date) }.getOrDefault(accountToday(state.timezone)))
-                    val actions = habitActions(habit, today)
-                    HabitCard(habit, today, if (actions.canComplete || actions.canUndo) ({ vm.toggleHabit(habit.id, today.toString(), "Today") }) else null, null, null, null, null, compact = true)
+            }
+            if (habitsView) StaggeredReveal(panelIndex++) {
+                DashboardPanel("Habit progress", "This week's completed check-ins against each target.") {
+                    if (overview.habits.isEmpty()) DashboardEmpty("No active habits to track yet.")
+                    overview.habits.forEach { habit ->
+                        val today = runCatching { LocalDate.parse(habit.todayDate) }.getOrDefault(runCatching { LocalDate.parse(overview.date) }.getOrDefault(accountToday(state.timezone)))
+                        val actions = habitActions(habit, today)
+                        HabitCard(habit, today, if (actions.canComplete || actions.canUndo) ({ vm.toggleHabit(habit.id, today.toString(), "Today") }) else null, null, null, null, null, compact = true)
+                    }
                 }
             }
             val weeklyTrend = overview.weeklyTrend.orEmpty()
             if (insightsView && weeklyTrend.isNotEmpty()) {
+                StaggeredReveal(panelIndex) {
                 WeeklyTrendCard("Tasks completed", weeklyTrend.map { it.label to it.completedTasks }, "${weeklyTrend.sumOf { it.completedTasks }} this week", "tasks")
-                if (focusView) WeeklyTrendCard("Focus time", weeklyTrend.map { it.label to it.focusMinutes }, "${overview.focusMinutes} min today", "minutes")
+                }
+                if (focusView) StaggeredReveal(panelIndex + 1) {
+                WeeklyTrendCard("Focus time", weeklyTrend.map { it.label to it.focusMinutes }, "${overview.focusMinutes} min today", "minutes")
+                }
             }
         }
     }
@@ -585,16 +713,41 @@ class MainActivity : ComponentActivity() {
     val greeting = when (LocalTime.now().hour) { in 5..11 -> "Good morning"; in 12..16 -> "Good afternoon"; else -> "Good evening" }
     val firstName = displayName.trim().substringBefore(' ').ifBlank { "there" }
     val dateLabel = runCatching { LocalDate.parse(date).format(DateTimeFormatter.ofPattern("EEEE, MMM d", java.util.Locale.getDefault())) }.getOrDefault(date)
-    val colors = MaterialTheme.colorScheme
-    Card(shape = RoundedCornerShape(26.dp), elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)) {
-        Row(Modifier.fillMaxWidth().background(Brush.horizontalGradient(listOf(colors.primary, colors.secondary))).padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                Text("TANDEM · TODAY", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, letterSpacing = 1.1.sp, color = colors.onPrimary.copy(alpha = .84f))
-                Text("$greeting, $firstName", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = colors.onPrimary)
-                Text(dateLabel, style = MaterialTheme.typography.bodyMedium, color = colors.onPrimary.copy(alpha = .86f))
+    TandemHero(Modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    "TANDEM · TODAY",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.3.sp,
+                    color = Color.White.copy(alpha = .82f)
+                )
+                Text(
+                    "$greeting, $firstName",
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White
+                )
+                Text(
+                    dateLabel,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Color.White.copy(alpha = .88f)
+                )
             }
-            Box(Modifier.size(62.dp).clip(RoundedCornerShape(20.dp)).background(Color(0xFF08265E)), contentAlignment = Alignment.Center) {
-                Image(painterResource(R.drawable.tandem_launcher_foreground), contentDescription = "TANDEM collaboration", modifier = Modifier.size(62.dp))
+            // The mark sits in a frosted disc so it reads as a badge rather than a sticker.
+            Box(
+                Modifier
+                    .size(64.dp)
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(Color.White.copy(alpha = .16f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Image(
+                    painterResource(R.drawable.tandem_launcher_foreground),
+                    contentDescription = "TANDEM collaboration",
+                    modifier = Modifier.size(60.dp)
+                )
             }
         }
     }
@@ -620,12 +773,13 @@ class MainActivity : ComponentActivity() {
     containerColor: Color = MaterialTheme.colorScheme.surfaceContainerLow,
     content: @Composable ColumnScope.() -> Unit
 ) {
+    val elevation = LocalTandemElevation.current
     Card(
         modifier = modifier.then(if (LocalTandemAppearance.current.reduceMotion) Modifier else Modifier.animateContentSize(tween(150))),
         shape = MaterialTheme.shapes.medium,
         colors = CardDefaults.cardColors(containerColor = containerColor),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = .58f)),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = .42f)),
+        elevation = CardDefaults.cardElevation(defaultElevation = elevation.cardElevation),
         content = content
     )
 }
@@ -650,51 +804,167 @@ class MainActivity : ComponentActivity() {
 
 @Composable private fun DashboardMetricsCard(data: OverviewDto, taskView: Boolean, notificationView: Boolean) {
     val summary = data.taskSummary ?: DashboardTaskSummary()
-    Card(shape = RoundedCornerShape(26.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer), elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)) {
-        Column(Modifier.fillMaxWidth().padding(LocalTandemSpacing.current.cardPadding), verticalArrangement = Arrangement.spacedBy(15.dp)) {
+    val reduced = LocalTandemAppearance.current.reduceMotion
+    val fraction = completionFraction(summary)
+    // The ring eases to its value so the daily progress is felt, not just read.
+    val ringProgress by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = fraction,
+        animationSpec = tween(TandemMotion.SLOW * 2, easing = TandemEaseOut),
+        label = "ringProgress"
+    )
+
+    TandemPanel(
+        Modifier.fillMaxWidth(),
+        containerColor = MaterialTheme.colorScheme.surface.copy(alpha = .9f),
+        borderColor = MaterialTheme.colorScheme.primary.copy(alpha = .22f),
+        shape = RoundedCornerShape(26.dp)
+    ) {
+        Column(Modifier.padding(LocalTandemSpacing.current.cardPadding), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("DAILY PULSE", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onPrimaryContainer, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
-                    Text(if (taskView) "A steady day adds up." else "Your day at a glance.", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onPrimaryContainer, fontWeight = FontWeight.Bold)
+                    Text(
+                        "DAILY PULSE",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.3.sp
+                    )
+                    Text(
+                        if (taskView) "A steady day adds up." else "Your day at a glance.",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
-                Icon(Icons.Default.AutoGraph, null, modifier = Modifier.size(27.dp), tint = MaterialTheme.colorScheme.primary)
+                Box(
+                    Modifier
+                        .size(44.dp)
+                        .clip(RoundedCornerShape(15.dp))
+                        .background(MaterialTheme.colorScheme.primary.copy(alpha = .11f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        Icons.Default.AutoGraph, null,
+                        modifier = Modifier.size(23.dp),
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                }
             }
-            if (taskView) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(17.dp)) {
-                Box(Modifier.size(104.dp), contentAlignment = Alignment.Center) {
-                    val trackColor = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = .18f)
-                    val progressColor = MaterialTheme.colorScheme.primary
-                    androidx.compose.foundation.Canvas(Modifier.fillMaxSize().semantics { contentDescription = "${summary.dueTodayCompletionPercent.coerceIn(0, 100)} percent of today's due tasks completed" }) {
+            if (taskView) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+                Box(Modifier.size(108.dp), contentAlignment = Alignment.Center) {
+                    val trackColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .5f)
+                    // The ring shifts from a warm amber to the accent colour as the day fills up.
+                    val progressColor = blendTone(
+                        Color(0xFFE08A3C),
+                        MaterialTheme.colorScheme.primary,
+                        ringProgress
+                    )
+                    androidx.compose.foundation.Canvas(
+                        Modifier
+                            .fillMaxSize()
+                            .semantics { contentDescription = "${summary.dueTodayCompletionPercent.coerceIn(0, 100)} percent of today's due tasks completed" }
+                    ) {
                         val stroke = 11.dp.toPx()
-                        drawArc(trackColor, -90f, 360f, false, style = androidx.compose.ui.graphics.drawscope.Stroke(stroke, cap = androidx.compose.ui.graphics.StrokeCap.Round))
-                        drawArc(progressColor, -90f, 360f * completionFraction(summary), false, style = androidx.compose.ui.graphics.drawscope.Stroke(stroke, cap = androidx.compose.ui.graphics.StrokeCap.Round))
+                        drawArc(
+                            trackColor, -90f, 360f, false,
+                            style = androidx.compose.ui.graphics.drawscope.Stroke(stroke, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+                        )
+                        if (ringProgress > 0f) {
+                            drawArc(
+                                progressColor, -90f, 360f * ringProgress, false,
+                                style = androidx.compose.ui.graphics.drawscope.Stroke(stroke, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+                            )
+                        }
                     }
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("${summary.dueTodayCompletionPercent.coerceIn(0, 100)}%", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.onPrimaryContainer)
-                        Text(if (summary.dueToday == 0L) "clear" else "complete", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                        AnimatedCount(
+                            summary.dueTodayCompletionPercent.coerceIn(0, 100).toLong(),
+                            style = MaterialTheme.typography.headlineSmall.copy(
+                                fontWeight = FontWeight.ExtraBold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        )
+                        Text(
+                            if (summary.dueToday == 0L) "clear" else "complete",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(if (summary.dueToday == 0L) "No tasks due today" else "${summary.completedDueToday} of ${summary.dueToday} due tasks", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onPrimaryContainer)
-                    LinearProgressIndicator(progress = { completionFraction(summary) }, modifier = Modifier.fillMaxWidth().height(8.dp).clip(CircleShape), color = MaterialTheme.colorScheme.primary, trackColor = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = .16f))
-                    Text("${summary.pending} pending · ${summary.inProgress} in progress · ${summary.overdue} overdue", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                    Text(
+                        if (summary.dueToday == 0L) "No tasks due today"
+                        else "${summary.completedDueToday} of ${summary.dueToday} due tasks",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    LinearProgressIndicator(
+                        progress = { fraction },
+                        modifier = Modifier.fillMaxWidth().height(8.dp).clip(CircleShape),
+                        color = MaterialTheme.colorScheme.primary,
+                        trackColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .45f),
+                        strokeCap = androidx.compose.ui.graphics.StrokeCap.Round,
+                        gapSize = 0.dp,
+                        drawStopIndicator = {}
+                    )
+                    Text(
+                        "${summary.pending} pending · ${summary.inProgress} in progress · ${summary.overdue} overdue",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
-            if (taskView) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+            if (taskView) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 DashboardCountTile("All", summary.total, Modifier.weight(1f))
                 DashboardCountTile("Done", summary.completed, Modifier.weight(1f))
                 DashboardCountTile("Late", summary.overdue, Modifier.weight(1f), warning = summary.overdue > 0)
             }
-            if (notificationView) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                Icon(Icons.Default.NotificationsActive, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
-                Text("${data.unreadNotifications} unread notifications", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onPrimaryContainer)
+            if (notificationView) Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(9.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(MaterialTheme.colorScheme.primary.copy(alpha = .07f))
+                    .padding(horizontal = 12.dp, vertical = 9.dp)
+            ) {
+                Icon(
+                    Icons.Default.NotificationsActive, null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(17.dp)
+                )
+                Text(
+                    "${data.unreadNotifications} unread notifications",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
             }
         }
     }
 }
 
 @Composable private fun DashboardCountTile(label: String, value: Long, modifier: Modifier = Modifier, warning: Boolean = false) {
-    Column(modifier.clip(RoundedCornerShape(13.dp)).background(if (warning) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surface.copy(alpha = .68f)).padding(horizontal = 10.dp, vertical = 8.dp)) {
-        Text(value.toString(), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = if (warning) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
+    val accent = if (warning) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+    Column(
+        modifier
+            .clip(RoundedCornerShape(16.dp))
+            .background(
+                if (warning) MaterialTheme.colorScheme.errorContainer.copy(alpha = .8f)
+                else MaterialTheme.colorScheme.primary.copy(alpha = .07f)
+            )
+            .border(
+                1.dp,
+                accent.copy(alpha = if (warning) .3f else .16f),
+                RoundedCornerShape(16.dp)
+            )
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        AnimatedCount(
+            value,
+            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold, color = accent)
+        )
         Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
@@ -813,17 +1083,21 @@ class MainActivity : ComponentActivity() {
     if (state.tasks.isEmpty()) EmptyCard("No tasks yet. Add the first task to this workspace.")
     else {
         Text("PROJECT GROUPS · ${state.tasks.size} loaded", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+        var taskIndex by remember { mutableStateOf(0) }
         state.tasks.groupBy { it.category.ifBlank { "Unassigned" } }.toSortedMap().forEach { (project, tasks) ->
             Row(Modifier.fillMaxWidth().padding(top = 3.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(Icons.Default.FolderOpen, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(19.dp))
                 Text(project, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 AssistChip(onClick = {}, label = { Text("${tasks.size}") })
             }
-            tasks.forEach { task -> TaskCard(task,
-                onStatus = if (task.canEdit) ({ vm.updateTaskStatus(task.id, if (task.status == "COMPLETED") "PENDING" else "COMPLETED") }) else null,
-                onDelete = if (task.canDelete) ({ vm.deleteTask(task.id) }) else null,
-                onEdit = if (task.canEdit) ({ onEdit(task) }) else null,
-                onDetails = { details = task })
+            tasks.forEach { task ->
+                StaggeredReveal(taskIndex++) {
+                TaskCard(task,
+                    onStatus = if (task.canEdit) ({ vm.updateTaskStatus(task.id, if (task.status == "COMPLETED") "PENDING" else "COMPLETED") }) else null,
+                    onDelete = if (task.canDelete) ({ vm.deleteTask(task.id) }) else null,
+                    onEdit = if (task.canEdit) ({ onEdit(task) }) else null,
+                    onDetails = { details = task })
+                }
             }
         }
     }
@@ -836,7 +1110,7 @@ class MainActivity : ComponentActivity() {
 
 @Composable private fun TaskOverviewStat(label: String, value: Int, modifier: Modifier = Modifier, highlight: Boolean = false) {
     Column(modifier.clip(RoundedCornerShape(14.dp)).background(if (highlight) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surface.copy(alpha = .72f)).padding(horizontal = 10.dp, vertical = 9.dp), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-        Text(value.toString(), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = if (highlight) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
+        AnimatedCount(value.toLong(), style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold, color = if (highlight) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary))
         Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
@@ -2062,7 +2336,28 @@ private fun appearanceOptionLabel(value: String?): String = value.orEmpty().lowe
     val spacing = LocalTandemSpacing.current
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).imePadding().padding(horizontal = spacing.pagePadding, vertical = spacing.pagePadding), verticalArrangement = Arrangement.spacedBy(spacing.pageGap), content = content)
 }
-private fun iconFor(module: String) = when (module) { "Today" -> Icons.Default.Dashboard; "Tasks", "Tasks & Projects" -> Icons.Default.TaskAlt; "Goals" -> Icons.Default.Flag; "Planner" -> Icons.Default.Schedule; "Calendar" -> Icons.Default.CalendarMonth; "Habits & Routines" -> Icons.Default.Repeat; "Focus" -> Icons.Default.Timer; "Insights" -> Icons.Default.Insights; "Notifications" -> Icons.Default.Notifications; "User Management" -> Icons.Default.AdminPanelSettings; else -> Icons.Default.Settings }
+private fun iconFor(module: String) = when (module) {
+    "Today" -> Icons.Default.Dashboard
+    "Tasks", "Tasks & Projects" -> Icons.Default.TaskAlt
+    "Goals" -> Icons.Default.Flag
+    "Planner" -> Icons.Default.Schedule
+    "Calendar" -> Icons.Default.CalendarMonth
+    "Habits & Routines" -> Icons.Default.Repeat
+    "Focus" -> Icons.Default.Timer
+    "Insights" -> Icons.Default.Insights
+    "Notifications" -> Icons.Default.Notifications
+    "User Management" -> Icons.Default.AdminPanelSettings
+    "Journal" -> Icons.Default.MenuBook
+    "Knowledge" -> Icons.Default.Lightbulb
+    "Time Tracking" -> Icons.Default.Timer
+    "Quick Capture" -> Icons.Default.Bolt
+    "Weekly Plan" -> Icons.Default.ViewWeek
+    "Learning" -> Icons.Default.School
+    "Achievements" -> Icons.Default.EmojiEvents
+    "Challenges" -> Icons.Default.Leaderboard
+    "Study Notebook" -> Icons.Default.EditNote
+    else -> Icons.Default.Settings
+}
 private fun formatDuration(seconds: Int): String = "%02d:%02d".format(seconds / 60, seconds % 60)
 private fun displayTime(value: String?): String = runCatching {
     LocalTime.parse(value).format(java.time.format.DateTimeFormatter.ofPattern("h:mm a", java.util.Locale.getDefault()))

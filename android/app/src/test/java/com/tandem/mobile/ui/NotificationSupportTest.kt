@@ -14,8 +14,8 @@ class NotificationSupportTest {
     }
 
     @Test fun notificationDestinationRequiresCurrentViewAccess() {
-        val allowed = mapOf("TASKS_PROJECTS" to ModuleAccessDto("TASKS_PROJECTS", true, false, false, false))
-        val denied = mapOf("TASKS_PROJECTS" to ModuleAccessDto("TASKS_PROJECTS", false, true, true, true))
+        val allowed = mapOf("TASKS" to ModuleAccessDto("TASKS", true, false, false, false))
+        val denied = mapOf("TASKS" to ModuleAccessDto("TASKS", false, true, true, true))
         assertTrue(canOpenNotificationDestination("/tasks/42", "USER", allowed))
         assertFalse(canOpenNotificationDestination("/tasks/42", "USER", denied))
     }

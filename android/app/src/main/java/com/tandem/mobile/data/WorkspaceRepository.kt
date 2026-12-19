@@ -6,9 +6,22 @@ import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withContext
 import com.google.android.gms.tasks.Tasks
 import com.google.firebase.messaging.FirebaseMessaging
+import okhttp3.MediaType.Companion.toMediaTypeOrNull
+import okhttp3.MultipartBody
+import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import java.util.UUID
+
+/**
+ * Local cache buckets for the offline store.
+ *
+ * <p>These are deliberately prefixed so they can never be mistaken for the server's access-matrix
+ * feature ids (TASKS, PLANNER, HABITS), which use a different vocabulary entirely.
+ */
+private const val CACHE_TASKS = "cache:tasks"
+private const val CACHE_PLANNER = "cache:planner"
+private const val CACHE_HABITS = "cache:habits"
 
 class WorkspaceRepository(private val api: TandemApi, private val vault: SessionTokenStore, private val cache: AccountCache) {
     private val gson = Gson()
@@ -59,28 +72,28 @@ class WorkspaceRepository(private val api: TandemApi, private val vault: Session
     suspend fun me(): ApiUser = api.me()
     suspend fun dashboard(): OverviewDto = api.dashboard().also { result ->
         val account = vault.read()?.accountId ?: return@also
-        cache.replaceModule(account, "TASKS_PROJECTS", result.priorities, { it.ownerId }, { it.id })
-        cache.replaceModule(account, "PLANNER", result.schedule, { it.ownerId }, { it.id })
-        cache.replaceModule(account, "HABITS_ROUTINES", result.habits, { it.ownerId }, { it.id })
+        cache.replaceModule(account, CACHE_TASKS, result.priorities, { it.ownerId }, { it.id })
+        cache.replaceModule(account, CACHE_PLANNER, result.schedule, { it.ownerId }, { it.id })
+        cache.replaceModule(account, CACHE_HABITS, result.habits, { it.ownerId }, { it.id })
     }
     suspend fun tasks(query: String = "", status: String? = null, page: Int = 0): PageDto<TaskDto> = withContext(Dispatchers.IO) {
         val account = vault.read()?.accountId ?: throw IllegalStateException("Sign in again to continue.")
-        runCatching { api.tasks(query, status, page).also { cache.replaceModule(account, "TASKS_PROJECTS", it.items, { r -> r.ownerId }, { r -> r.id }) } }
+        runCatching { api.tasks(query, status, page).also { cache.replaceModule(account, CACHE_TASKS, it.items, { r -> r.ownerId }, { r -> r.id }) } }
             .getOrElse { failure ->
                 if (failure !is IOException) throw failure
-                val cached = cache.read(account, "TASKS_PROJECTS").map { gson.fromJson(it.payload, TaskDto::class.java) }.filter { query.isBlank() || it.title.contains(query, true) || it.category.contains(query, true) }
+                val cached = cache.read(account, CACHE_TASKS).map { gson.fromJson(it.payload, TaskDto::class.java) }.filter { query.isBlank() || it.title.contains(query, true) || it.category.contains(query, true) }
                 PageDto(cached, page, cached.size, cached.size.toLong(), if (cached.isEmpty()) 0 else 1)
             }
     }
-    suspend fun planner(date: String): List<PlannerDto> = api.planner(date).also { rows -> vault.read()?.accountId?.let { account -> cache.replaceModule(account, "PLANNER", rows, { it.ownerId }, { it.id }) } }
-    suspend fun plannerRange(from: String, to: String): List<PlannerDto> = api.plannerRange(from, to).also { rows -> vault.read()?.accountId?.let { account -> cache.replaceModule(account, "PLANNER", rows, { it.ownerId }, { "${it.id}:${it.date}" }) } }
+    suspend fun planner(date: String): List<PlannerDto> = api.planner(date).also { rows -> vault.read()?.accountId?.let { account -> cache.replaceModule(account, CACHE_PLANNER, rows, { it.ownerId }, { it.id }) } }
+    suspend fun plannerRange(from: String, to: String): List<PlannerDto> = api.plannerRange(from, to).also { rows -> vault.read()?.accountId?.let { account -> cache.replaceModule(account, CACHE_PLANNER, rows, { it.ownerId }, { "${it.id}:${it.date}" }) } }
     suspend fun accountability(from: String, to: String): List<AccountabilityDto> = api.accountability(from, to)
     suspend fun accountabilityEvents(id: String): List<AccountabilityEventDto> = api.accountabilityEvents(id)
     suspend fun respondAccountability(id: String, outcome: String) = api.accountabilityResponse(id, AccountabilityResponse(outcome))
     suspend fun cancelAccountability(id: String) = api.accountabilityCancel(id)
     suspend fun plannerOwners(): List<PlannerOwnerOption> = api.plannerOwners()
     suspend fun plannerSuggestions(date: String): List<PlannerSuggestionDto> = api.plannerSuggestions(date)
-    suspend fun habits(): List<HabitDto> = api.habits().also { rows -> vault.read()?.accountId?.let { account -> cache.replaceModule(account, "HABITS_ROUTINES", rows, { it.ownerId }, { it.id }) } }
+    suspend fun habits(): List<HabitDto> = api.habits().also { rows -> vault.read()?.accountId?.let { account -> cache.replaceModule(account, CACHE_HABITS, rows, { it.ownerId }, { it.id }) } }
     suspend fun habitOwners(): List<PlannerOwnerOption> = api.habitOwners()
     suspend fun routines(): List<RoutineDto> = api.routines()
     suspend fun apiFocus(): FocusSummary = api.focus()
@@ -138,4 +151,76 @@ class WorkspaceRepository(private val api: TandemApi, private val vault: Session
     suspend fun permissions(ownerId: Long, viewerId: Long) = api.permissions(ownerId, viewerId)
     suspend fun updatePermissions(value: PermissionUpdate) = api.updatePermissions(UUID.randomUUID().toString(), value)
     suspend fun updateActive(id: Long, active: Boolean) = api.setUserActive(UUID.randomUUID().toString(), id, active)
+
+    // ---- journal ---------------------------------------------------------------
+    suspend fun journal(): List<JournalEntryDto> = api.journal()
+    suspend fun createJournalEntry(value: JournalCreate) = api.createJournalEntry(UUID.randomUUID().toString(), value)
+    suspend fun updateJournalEntry(id: Long, value: JournalUpdate) = api.updateJournalEntry(UUID.randomUUID().toString(), id, value)
+    suspend fun setJournalVisibility(id: Long, hidden: Boolean) = api.setJournalVisibility(UUID.randomUUID().toString(), id, JournalVisibility(hidden))
+    suspend fun deleteJournalEntry(id: Long) = api.deleteJournalEntry(UUID.randomUUID().toString(), id)
+
+    // ---- knowledge -------------------------------------------------------------
+    suspend fun knowledge(query: String = ""): List<KnowledgeItemDto> = api.knowledge(query)
+    suspend fun createKnowledgeItem(value: KnowledgeCreate) = api.createKnowledgeItem(UUID.randomUUID().toString(), value)
+    suspend fun updateKnowledgeItem(id: Long, value: KnowledgeCreate) = api.updateKnowledgeItem(UUID.randomUUID().toString(), id, value)
+    suspend fun deleteKnowledgeItem(id: Long) = api.deleteKnowledgeItem(UUID.randomUUID().toString(), id)
+
+    // ---- time tracking --------------------------------------------------------
+    suspend fun timeTracker(): TimeTrackerDto = api.timeTracker()
+    suspend fun startTimer(taskId: Long? = null, notes: String? = null) = api.startTimer(UUID.randomUUID().toString(), TimeStart(taskId, null, notes))
+    suspend fun stopTimer() = api.stopTimer(UUID.randomUUID().toString())
+
+    // ---- quick capture --------------------------------------------------------
+    suspend fun quickCaptures(): List<QuickCaptureItemDto> = api.quickCaptures()
+    suspend fun createQuickCapture(value: QuickCaptureCreate) = api.createQuickCapture(UUID.randomUUID().toString(), value)
+    suspend fun convertQuickCapture(id: Long, target: String) = api.convertQuickCapture(UUID.randomUUID().toString(), id, QuickCaptureConvert(target))
+
+    // ---- weekly plan ----------------------------------------------------------
+    suspend fun weeklyPlan(week: String? = null, ownerId: Long? = null): WeeklyPlanDto = api.weeklyPlan(week, ownerId)
+    suspend fun saveWeeklyPlan(value: WeeklyPlanSave) = api.saveWeeklyPlan(UUID.randomUUID().toString(), value)
+    suspend fun allocateWeeklyTask(value: WeeklyAllocationWrite) = api.allocateWeeklyTask(UUID.randomUUID().toString(), value)
+
+    // ---- learning paths -------------------------------------------------------
+    suspend fun learningPaths(): List<LearningPathDto> = api.learningPaths()
+    suspend fun createLearningPath(value: LearningPathCreate) = api.createLearningPath(UUID.randomUUID().toString(), value)
+    suspend fun addLearningTopic(pathId: Long, title: String) = api.addLearningTopic(UUID.randomUUID().toString(), pathId, LearningTopicCreate(title))
+    suspend fun updateLearningTopic(pathId: Long, topicId: Long, value: LearningTopicUpdate) = api.updateLearningTopic(UUID.randomUUID().toString(), pathId, topicId, value)
+    suspend fun setLearningPathStatus(pathId: Long, status: String) = api.setLearningPathStatus(UUID.randomUUID().toString(), pathId, LearningPathStatus(status))
+    suspend fun deleteLearningPath(pathId: Long) = api.deleteLearningPath(UUID.randomUUID().toString(), pathId)
+
+    // ---- attachments ----------------------------------------------------------
+    suspend fun taskAttachments(taskId: Long): List<AttachmentDto> = api.taskAttachments(taskId)
+    suspend fun uploadAttachment(taskId: Long, fileName: String, mediaType: String, bytes: ByteArray): AttachmentDto {
+        val body = bytes.toRequestBody(mediaType.toMediaTypeOrNull())
+        val part = MultipartBody.Part.createFormData("file", fileName, body)
+        return api.uploadAttachment(taskId, part)
+    }
+    suspend fun deleteAttachment(id: Long) = api.deleteAttachment(UUID.randomUUID().toString(), id)
+
+    // ---- calendar -------------------------------------------------------------
+    suspend fun calendar(month: String? = null, view: String = "month"): CalendarMonthDto = api.calendar(month, view)
+
+    // ---- achievements ---------------------------------------------------------
+    suspend fun achievements(): AchievementSummaryDto = api.achievements()
+
+    // ---- challenges -----------------------------------------------------------
+    suspend fun challenges(): List<ChallengeDto> = api.challenges()
+    suspend fun createChallenge(value: ChallengeCreate) = api.createChallenge(UUID.randomUUID().toString(), value)
+    suspend fun joinChallenge(id: Long) = api.joinChallenge(UUID.randomUUID().toString(), id)
+    suspend fun updateChallengeProgress(id: Long, progress: Int) = api.updateChallengeProgress(UUID.randomUUID().toString(), id, ChallengeProgress(progress.toString()))
+    suspend fun setChallengeHidden(id: Long, hidden: Boolean) = api.setChallengeHidden(UUID.randomUUID().toString(), id, hidden)
+    suspend fun deleteChallenge(id: Long) = api.deleteChallenge(UUID.randomUUID().toString(), id)
+
+    // ---- study notebook -------------------------------------------------------
+    suspend fun studyNotebooks(): List<StudyNotebookDto> = api.studyNotebooks()
+    suspend fun createStudyNotebook(title: String) = api.createStudyNotebook(UUID.randomUUID().toString(), StudyNotebookTitleRequest(title))
+    suspend fun studyPages(notebookId: String): List<StudyPageRevisionDto> = api.studyPages(notebookId)
+    suspend fun createStudyPage(notebookId: String, date: String, zone: String) = api.createStudyPage(UUID.randomUUID().toString(), notebookId, StudyCreatePageRequest(date, zone))
+    suspend fun studyPlanner(date: String?): List<StudyPlannerCardDto> = api.studyPlanner(date)
+    suspend fun addStudyTopic(pageId: String, revision: Long, title: String, notes: String?) =
+        api.addStudyTopic(UUID.randomUUID().toString(), pageId, StudyTopicDetailsRequest(revision, title, notes))
+    suspend fun editStudyTopic(pageId: String, topicId: String, revision: Long, title: String, notes: String?) =
+        api.editStudyTopic(UUID.randomUUID().toString(), pageId, topicId, StudyTopicDetailsRequest(revision, title, notes))
+    suspend fun transitionStudyTopic(pageId: String, topicId: String, revision: Long, operationId: String, action: String) =
+        api.transitionStudyTopic(UUID.randomUUID().toString(), pageId, topicId, StudyTransitionRequest(revision, operationId, action))
 }
