@@ -103,15 +103,16 @@ import java.util.Locale
 @Composable
 internal fun FeatureCard(
     modifier: Modifier = Modifier,
-    containerColor: Color = MaterialTheme.colorScheme.surfaceContainerLow,
+    containerColor: Color = Color.White,
     content: @Composable ColumnScope.() -> Unit
 ) {
     Card(
         modifier = modifier,
-        shape = MaterialTheme.shapes.medium,
+        shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(containerColor = containerColor),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = .58f)),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+        // The mockup keeps cards flat on the page with only a hairline to separate them.
+        border = BorderStroke(1.dp, Color(0xFFE3E7F2)),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         content = content
     )
 }
@@ -167,10 +168,12 @@ internal fun StaggeredReveal(
 
 @Composable
 internal fun FeatureHeading(title: String, subtitle: String? = null) {
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold, letterSpacing = (-.35).sp)
-        subtitle?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-    }
+    // The mockup opens every module with a full-width colour band carrying the screen name.
+    TandemPageHeader(
+        title = title,
+        subtitle = subtitle,
+        modifier = Modifier.padding(horizontal = (-LocalTandemSpacing.current.pagePadding))
+    )
 }
 
 @Composable

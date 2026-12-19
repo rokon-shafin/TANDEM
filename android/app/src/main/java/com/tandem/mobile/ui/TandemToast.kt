@@ -114,7 +114,7 @@ internal fun ToastHost(
 private fun TandemToast(message: ToastMessage, onDismiss: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     val accent = when (message.tone) {
-        ToastTone.Success -> Color(0xFF2E9E6B)
+        ToastTone.Success -> Color(0xFF17B97B)
         ToastTone.Warning -> Color(0xFFD9873A)
         ToastTone.Error -> scheme.error
         ToastTone.Info -> scheme.primary

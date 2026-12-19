@@ -92,36 +92,47 @@ data class TandemPalette(
  */
 internal val TandemPalettes = mapOf(
     "OCEAN" to TandemPalette(
-        primary = Color(0xFF1B62D6),
-        secondary = Color(0xFF0E8AA8),
-        tertiary = Color(0xFFE07A3C),
-        gradient = listOf(Color(0xFF0B3D8F), Color(0xFF116B9E), Color(0xFF1B5E8C))
+        primary = Color(0xFF0B9CE8),
+        secondary = Color(0xFF3EC5F7),
+        tertiary = Color(0xFF17B97B),
+        gradient = listOf(Color(0xFF014B8C), Color(0xFF0B9CE8), Color(0xFF48CBF9))
     ),
     "SAGE" to TandemPalette(
-        primary = Color(0xFF4F7F5B),
-        secondary = Color(0xFF2E7C7A),
-        tertiary = Color(0xFFC08A3E),
-        gradient = listOf(Color(0xFF1D4A38), Color(0xFF2A6360), Color(0xFF4B6B41))
+        primary = Color(0xFF17B97B),
+        secondary = Color(0xFF3EC5F7),
+        tertiary = Color(0xFF0B9CE8),
+        gradient = listOf(Color(0xFF0A5B4E), Color(0xFF17B97B), Color(0xFF7FE3C0))
     ),
     "VIOLET" to TandemPalette(
-        primary = Color(0xFF6B4BD6),
-        secondary = Color(0xFF4C63C4),
-        tertiary = Color(0xFFD05C8E),
-        gradient = listOf(Color(0xFF36216E), Color(0xFF323F82), Color(0xFF5A3F86))
+        primary = Color(0xFF8B7BFF),
+        secondary = Color(0xFF48CBF9),
+        tertiary = Color(0xFF17B97B),
+        gradient = listOf(Color(0xFF17135F), Color(0xFF262190), Color(0xFF6E63D6))
     ),
     "GRAPHITE" to TandemPalette(
         primary = Color(0xFF4A5A68),
-        secondary = Color(0xFF5E7285),
-        tertiary = Color(0xFFB08454),
-        gradient = listOf(Color(0xFF1F2E3C), Color(0xFF39495A), Color(0xFF5A5348))
+        secondary = Color(0xFF6B7C90),
+        tertiary = Color(0xFF17B97B),
+        gradient = listOf(Color(0xFF1F2E3C), Color(0xFF39495A), Color(0xFF6B7C90))
     ),
     "EMBER" to TandemPalette(
-        primary = Color(0xFFC2451F),
-        secondary = Color(0xFFB0762A),
-        tertiary = Color(0xFF3E6C8C),
-        gradient = listOf(Color(0xFF6E1F14), Color(0xFF8C3A1C), Color(0xFF4A2B33))
+        primary = Color(0xFFE8613C),
+        secondary = Color(0xFFF0913C),
+        tertiary = Color(0xFF0B9CE8),
+        gradient = listOf(Color(0xFF6E1F14), Color(0xFFE8613C), Color(0xFFF5A05C))
     )
 )
+
+/**
+ * The deep navy used for the stat tiles that sit inside a coloured header.
+ *
+ * <p>The mockup draws these as solid dark blocks against the bright header gradient, which is what
+ * gives the screen its depth.
+ */
+internal val TandemDeepNavy = Color(0xFF013561)
+
+/** The pale lavender-grey page ground the mockup uses behind every screen. */
+internal val TandemPageGround = Color(0xFFF3F5FE)
 
 @Composable
 fun TandemTheme(settings: TandemSettings?, content: @Composable () -> Unit) {
@@ -193,10 +204,10 @@ private fun tandemTypography(): Typography {
  */
 private fun tandemShapes() = Shapes(
     extraSmall = RoundedCornerShape(8.dp),
-    small = RoundedCornerShape(14.dp),
-    medium = RoundedCornerShape(22.dp),
-    large = RoundedCornerShape(28.dp),
-    extraLarge = RoundedCornerShape(36.dp)
+    small = RoundedCornerShape(12.dp),
+    medium = RoundedCornerShape(16.dp),
+    large = RoundedCornerShape(20.dp),
+    extraLarge = RoundedCornerShape(24.dp)
 )
 
 data class TandemSettings(val theme: String?, val accent: String?, val background: String?, val compact: Boolean, val reduceMotion: Boolean)
@@ -237,7 +248,7 @@ fun TandemAppBackground(content: @Composable BoxScope.() -> Unit) {
                 end = Offset(900f, 2000f)
             )
             else -> Brush.linearGradient(
-                listOf(Color(0xFFF7F8FC), Color(0xFFEFF1F7)),
+                listOf(TandemPageGround, TandemPageGround),
                 start = Offset.Zero,
                 end = Offset(900f, 2000f)
             )
@@ -247,10 +258,12 @@ fun TandemAppBackground(content: @Composable BoxScope.() -> Unit) {
     val washBrush = remember(appearance.background, appearance.accent, appearance.mode) {
         val tint = if (appearance.mode == TandemColorMode.GRADIENT) Color.White else palette.primary
         val complement = if (appearance.mode == TandemColorMode.GRADIENT) palette.tertiary else palette.secondary
+        // The mockup keeps the page ground flat, so the wash stays very light in the default mode.
+        val washAlpha = if (appearance.mode == TandemColorMode.GRADIENT) .12f else .03f
         Brush.linearGradient(
             colors = listOf(
-                tint.copy(alpha = if (appearance.mode == TandemColorMode.GRADIENT) .12f else .10f),
-                complement.copy(alpha = .05f),
+                tint.copy(alpha = washAlpha),
+                complement.copy(alpha = washAlpha / 2f),
                 Color.Transparent
             ),
             start = Offset(0f, 0f),
@@ -409,7 +422,7 @@ private fun backgroundColor(style: String, dark: Boolean, gradient: Boolean): Co
     dark -> Color(0xFF12151C)
     style == "PAPER" -> Color(0xFFFAF7F0)
     style == "DUSK" -> Color(0xFFF0EEFA)
-    else -> Color(0xFFF5F6FB)
+    else -> TandemPageGround
 }
 
 /** Lightens a colour towards white. */

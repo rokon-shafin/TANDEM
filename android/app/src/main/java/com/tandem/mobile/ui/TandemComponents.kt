@@ -52,28 +52,28 @@ import androidx.compose.ui.unit.sp
 /**
  * The hero surface: the one element on a screen that carries the most weight.
  *
- * <p>It uses a gradient drawn from the active palette, so it changes character with the accent
- * colour and reads as a distinct object rather than another card.
+ * <p>The mockup draws the screen header as a full-bleed vertical gradient running from a deep
+ * sea blue at the top to a bright sky blue at the bottom, with white type over it. The gradient
+ * comes from the active palette so it still changes character with the accent colour.
  */
 @Composable
 internal fun TandemHero(
     modifier: Modifier = Modifier,
-    shape: Shape = RoundedCornerShape(30.dp),
+    shape: Shape = RoundedCornerShape(bottomStart = 24.dp, bottomEnd = 24.dp),
     content: @Composable ColumnScope.() -> Unit
 ) {
     val palette = TandemPalettes[LocalTandemAppearance.current.accent] ?: TandemPalettes.getValue("OCEAN")
-    val elevation = LocalTandemElevation.current
     val isDark = LocalTandemAppearance.current.isDark
 
     val brush = remember(palette.primary, isDark) {
         Brush.linearGradient(
             colors = listOf(
-                palette.primary.lighter(if (isDark) .18f else .04f),
-                palette.secondary.lighter(if (isDark) .10f else .02f),
-                palette.tertiary.copy(alpha = .92f)
+                palette.gradient[0],
+                palette.gradient[1],
+                palette.gradient[2]
             ),
             start = androidx.compose.ui.geometry.Offset(0f, 0f),
-            end = androidx.compose.ui.geometry.Offset(1200f, 900f)
+            end = androidx.compose.ui.geometry.Offset(0f, 1400f)
         )
     }
 
@@ -81,26 +81,97 @@ internal fun TandemHero(
         modifier
             .clip(shape)
             .background(brush)
-            .graphicsLayer {
-                shadowElevation = elevation.heroElevation.toPx()
-                this.shape = shape
-                clip = false
-            }
     ) {
-        // A soft highlight in the top-left corner reads as a light source over the surface.
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(180.dp)
-                .background(
-                    Brush.radialGradient(
-                        colors = listOf(Color.White.copy(alpha = .18f), Color.Transparent),
-                        center = androidx.compose.ui.geometry.Offset(120f, 0f),
-                        radius = 620f
-                    )
-                )
+        Column(Modifier.padding(horizontal = 20.dp, vertical = 22.dp), content = content)
+    }
+}
+
+/**
+ * The dark stat tile that sits inside a coloured header.
+ *
+ * <p>In the mockup these read as solid navy blocks against the bright header gradient. The value
+ * uses the sky accent so it stays legible on the dark fill.
+ */
+@Composable
+internal fun TandemHeaderTile(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier,
+    accent: Color = MaterialTheme.colorScheme.primary
+) {
+    Column(
+        modifier
+            .clip(RoundedCornerShape(14.dp))
+            .background(TandemDeepNavy.copy(alpha = .92f))
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        Text(
+            label,
+            style = MaterialTheme.typography.labelSmall,
+            color = Color.White.copy(alpha = .72f)
         )
-        Column(Modifier.padding(22.dp), content = content)
+        Text(
+            value,
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Bold,
+            color = accent
+        )
+    }
+}
+
+/**
+ * The gradient title block that opens a module screen.
+ *
+ * <p>The mockup gives every module a coloured header band running from a deep tone at the top
+ * to a bright one at the bottom, with the screen name and a count in white over it.
+ */
+@Composable
+internal fun TandemPageHeader(
+    title: String,
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+    trailing: String? = null,
+    content: @Composable ColumnScope.() -> Unit = {}
+) {
+    val palette = TandemPalettes[LocalTandemAppearance.current.accent] ?: TandemPalettes.getValue("OCEAN")
+    val brush = remember(palette.primary) {
+        Brush.verticalGradient(listOf(palette.gradient[0], palette.gradient[1], palette.gradient[2]))
+    }
+    Column(
+        modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(bottomStart = 24.dp, bottomEnd = 24.dp))
+            .background(brush)
+            .padding(horizontal = 20.dp, vertical = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(
+                    title,
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White
+                )
+                subtitle?.takeIf(String::isNotBlank)?.let {
+                    Text(
+                        it,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color.White.copy(alpha = .82f)
+                    )
+                }
+            }
+            trailing?.takeIf(String::isNotBlank)?.let {
+                Text(
+                    it,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White
+                )
+            }
+        }
+        content()
     }
 }
 
@@ -113,9 +184,9 @@ internal fun TandemHero(
 internal fun TandemPanel(
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
-    containerColor: Color = MaterialTheme.colorScheme.surface.copy(alpha = .88f),
-    borderColor: Color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .42f),
-    shape: Shape = RoundedCornerShape(24.dp),
+    containerColor: Color = Color.White,
+    borderColor: Color = Color(0xFFE3E7F2),
+    shape: Shape = RoundedCornerShape(18.dp),
     content: @Composable ColumnScope.() -> Unit
 ) {
     val elevation = LocalTandemElevation.current
@@ -196,14 +267,14 @@ internal fun TandemTile(
     modifier: Modifier = Modifier,
     icon: ImageVector? = null,
     accent: Color = MaterialTheme.colorScheme.primary,
-    containerColor: Color = MaterialTheme.colorScheme.surface.copy(alpha = .74f),
-    shape: Shape = RoundedCornerShape(18.dp)
+    containerColor: Color = Color.White,
+    shape: Shape = RoundedCornerShape(14.dp)
 ) {
     Column(
         modifier
             .clip(shape)
             .background(containerColor)
-            .border(1.dp, accent.copy(alpha = .16f), shape)
+            .border(1.dp, Color(0xFFE3E7F2), shape)
             .padding(horizontal = 13.dp, vertical = 11.dp),
         verticalArrangement = Arrangement.spacedBy(3.dp)
     ) {
@@ -235,8 +306,8 @@ internal fun TandemTile(
 internal fun TandemRow(
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
-    containerColor: Color = MaterialTheme.colorScheme.surface.copy(alpha = .74f),
-    shape: Shape = RoundedCornerShape(18.dp),
+    containerColor: Color = Color.White,
+    shape: Shape = RoundedCornerShape(14.dp),
     content: @Composable RowScope.() -> Unit
 ) {
     val interaction = remember { MutableInteractionSource() }
@@ -250,7 +321,7 @@ internal fun TandemRow(
         modifier
             .clip(shape)
             .background(tint)
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = .34f), shape)
+            .border(1.dp, Color(0xFFE3E7F2), shape)
             .then(if (onClick != null) Modifier.clickable(interactionSource = interaction, indication = null, onClick = onClick) else Modifier)
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,

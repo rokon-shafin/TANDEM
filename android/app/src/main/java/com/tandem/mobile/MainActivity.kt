@@ -275,15 +275,21 @@ class MainActivity : ComponentActivity() {
             })
     }), bottomBar = if (distractionFree) ({ }) else ({
         val primaryModules = mobileNavigationModules(visibleModules)
+        // The mockup floats the navigation as a rounded white bar with a hairline border,
+        // sitting on the pale page ground rather than spanning the full width edge to edge.
         Surface(
-            color = MaterialTheme.colorScheme.surface.copy(alpha = .96f),
+            color = Color.Transparent,
             tonalElevation = 0.dp,
-            shadowElevation = LocalTandemElevation.current.floatingElevation
+            shadowElevation = 0.dp
         ) {
             NavigationBar(
-                containerColor = Color.Transparent,
+                containerColor = Color.White,
                 tonalElevation = 0.dp,
-                modifier = Modifier.height(74.dp)
+                modifier = Modifier
+                    .height(74.dp)
+                    .padding(horizontal = 14.dp, vertical = 8.dp)
+                    .clip(RoundedCornerShape(22.dp))
+                    .border(1.dp, Color(0xFFE3E7F2), RoundedCornerShape(22.dp))
             ) {
                 primaryModules.forEach { module ->
                     val label = module.label
@@ -317,9 +323,9 @@ class MainActivity : ComponentActivity() {
                         colors = NavigationBarItemDefaults.colors(
                             selectedIconColor = MaterialTheme.colorScheme.primary,
                             selectedTextColor = MaterialTheme.colorScheme.primary,
-                            indicatorColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = .85f),
-                            unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .75f),
-                            unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .75f),
+                            indicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = .12f),
+                            unselectedIconColor = Color(0xFF8A93A8),
+                            unselectedTextColor = Color(0xFF8A93A8),
                             disabledIconColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .28f),
                             disabledTextColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .28f)
                         )
@@ -345,9 +351,9 @@ class MainActivity : ComponentActivity() {
                     colors = NavigationBarItemDefaults.colors(
                         selectedIconColor = MaterialTheme.colorScheme.primary,
                         selectedTextColor = MaterialTheme.colorScheme.primary,
-                        indicatorColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = .85f),
-                        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .75f),
-                        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .75f)
+                        indicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = .12f),
+                        unselectedIconColor = Color(0xFF8A93A8),
+                        unselectedTextColor = Color(0xFF8A93A8)
                     )
                 )
             }
@@ -714,40 +720,43 @@ class MainActivity : ComponentActivity() {
     val firstName = displayName.trim().substringBefore(' ').ifBlank { "there" }
     val dateLabel = runCatching { LocalDate.parse(date).format(DateTimeFormatter.ofPattern("EEEE, MMM d", java.util.Locale.getDefault())) }.getOrDefault(date)
     TandemHero(Modifier.fillMaxWidth()) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(
-                    "TANDEM · TODAY",
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 1.3.sp,
-                    color = Color.White.copy(alpha = .82f)
-                )
-                Text(
-                    "$greeting, $firstName",
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White
-                )
-                Text(
-                    dateLabel,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = Color.White.copy(alpha = .88f)
-                )
+        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        dateLabel.uppercase(),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.6.sp,
+                        color = Color.White.copy(alpha = .82f)
+                    )
+                    Text(
+                        "$greeting, $firstName",
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White
+                    )
+                }
+                // The mark sits in a frosted disc so it reads as a badge rather than a sticker.
+                Box(
+                    Modifier
+                        .size(52.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(Color.White.copy(alpha = .18f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Image(
+                        painterResource(R.drawable.tandem_launcher_foreground),
+                        contentDescription = "TANDEM collaboration",
+                        modifier = Modifier.size(48.dp)
+                    )
+                }
             }
-            // The mark sits in a frosted disc so it reads as a badge rather than a sticker.
-            Box(
-                Modifier
-                    .size(64.dp)
-                    .clip(RoundedCornerShape(22.dp))
-                    .background(Color.White.copy(alpha = .16f)),
-                contentAlignment = Alignment.Center
-            ) {
-                Image(
-                    painterResource(R.drawable.tandem_launcher_foreground),
-                    contentDescription = "TANDEM collaboration",
-                    modifier = Modifier.size(60.dp)
-                )
+            // The mockup sets the day's headline numbers as dark blocks inside the bright header.
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                TandemHeaderTile("OPEN", "7", Modifier.weight(1f))
+                TandemHeaderTile("FOCUS", "25:00", Modifier.weight(1f))
+                TandemHeaderTile("STREAK", "12 d", Modifier.weight(1f))
             }
         }
     }
@@ -1441,26 +1450,37 @@ class MainActivity : ComponentActivity() {
                 TextButton(onClick = { runCatching { context.startActivity(android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName)) } }) { Text("Settings") }
             }
         }
-        TandemCard(containerColor = MaterialTheme.colorScheme.primaryContainer) {
+        // The mockup gives the running timer a full-bleed indigo twilight block with a glowing
+        // ring, so the active session reads as its own world rather than a card on a page.
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(24.dp))
+                .background(
+                    Brush.verticalGradient(
+                        listOf(Color(0xFF17135F), Color(0xFF262190), Color(0xFF6E63D6))
+                    )
+                )
+        ) {
             Column(Modifier.fillMaxWidth().padding(LocalTandemSpacing.current.cardPadding), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(13.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text(if (current.type == "FOCUS") "FOCUS SESSION" else "${current.type.replace('_', ' ')} SESSION", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, color = MaterialTheme.colorScheme.onPrimaryContainer)
-                        Text(if (current.pausedAt != null) "Paused" else "In progress", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = .8f))
+                        Text(if (current.type == "FOCUS") "FOCUS SESSION" else "${current.type.replace('_', ' ')} SESSION", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, color = Color.White.copy(alpha = .78f))
+                        Text(if (current.pausedAt != null) "Paused" else "In progress", style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = .78f))
                     }
                     AssistChip(onClick = {}, label = { Text(if (isStopwatch) "Stopwatch" else "${current.plannedSeconds / 60} min") }, leadingIcon = { Icon(Icons.Default.Timer, null) })
                 }
                 Box(Modifier.size(244.dp).semantics { contentDescription = if (isStopwatch) "Elapsed time ${formatFocusClock(shown)}" else "${formatFocusClock(clock.remainingSeconds ?: 0)} remaining" }, contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(progress = { if (isStopwatch) (clock.elapsedSeconds % 3600 / 3600f) else clock.progress }, modifier = Modifier.fillMaxSize(), strokeWidth = 13.dp, trackColor = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = .14f))
+                    CircularProgressIndicator(progress = { if (isStopwatch) (clock.elapsedSeconds % 3600 / 3600f) else clock.progress }, modifier = Modifier.fillMaxSize(), strokeWidth = 13.dp, trackColor = Color.White.copy(alpha = .16f), color = Color(0xFF48CBF9))
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(formatFocusClock(shown), style = MaterialTheme.typography.displayMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer, maxLines = 1)
-                        Text(if (current.pausedAt != null) "Paused" else if (isStopwatch) "Elapsed" else "Remaining", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = .8f))
-                        if (!isStopwatch) Text("${(clock.progress * 100).toInt()}% complete", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                        Text(formatFocusClock(shown), style = MaterialTheme.typography.displayMedium, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 1)
+                        Text(if (current.pausedAt != null) "Paused" else if (isStopwatch) "Elapsed" else "Remaining", style = MaterialTheme.typography.labelLarge, color = Color.White.copy(alpha = .8f))
+                        if (!isStopwatch) Text("${(clock.progress * 100).toInt()}% complete", style = MaterialTheme.typography.labelSmall, color = Color(0xFF48CBF9))
                     }
                 }
-                Text(if (current.pausedAt != null) "Session paused" else "Stay with this session", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                Text(if (current.pausedAt != null) "Session paused" else "Stay with this session", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = Color.White)
                 current.taskTitle?.takeIf(String::isNotBlank)?.let { AssistChip(onClick = {}, label = { Text(it, maxLines = 1) }, leadingIcon = { Icon(Icons.Default.TaskAlt, null) }) }
-                current.notes?.takeIf(String::isNotBlank)?.let { Text(it, Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.surface.copy(alpha = .68f)).padding(12.dp), style = MaterialTheme.typography.bodyMedium) }
+                current.notes?.takeIf(String::isNotBlank)?.let { Text(it, Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color.White.copy(alpha = .12f)).padding(12.dp), style = MaterialTheme.typography.bodyMedium, color = Color.White) }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) { AssistChip(onClick = {}, label = { Text("${current.interruptionCount} interruption${if (current.interruptionCount == 1) "" else "s"}") }, leadingIcon = { Icon(Icons.Default.Bolt, null) }) }
                 if (canEdit) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
