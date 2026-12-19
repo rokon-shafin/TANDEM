@@ -16,10 +16,12 @@ import org.springframework.security.web.authentication.rememberme.PersistentToke
 import org.springframework.test.web.servlet.MockMvc;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.startsWith;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -136,6 +138,27 @@ class ApiAuthContractTest {
         // The controller must not insert the session row itself: the token service persists it
         // after setting the NOT NULL token columns.
         verify(sessions, never()).save(any(MobileSession.class));
+    }
+
+    @Test
+    void revokedSessionsAreNotListedAmongTheActiveSessions() throws Exception {
+        UserAccount account = new UserAccount();
+        account.setEmail("member@example.test");
+        account.setDisplayName("Member");
+        MobileSession active = session(account);
+
+        when(tokens.resolve(startsWith("Bearer ")))
+                .thenReturn(Optional.of(active));
+        // Only the live sessions are returned; a revoked session has been filtered out by the query.
+        when(sessions.findAllByUserIdAndRevokedAtIsNullOrderByCreatedAtDesc(any()))
+                .thenReturn(List.of(active));
+
+        mvc.perform(get("/api/v1/auth/sessions").header(HttpHeaders.AUTHORIZATION, "Bearer abc.def"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].sessionId").value("session-1"));
+
+        verify(sessions, never()).findAllByUserIdOrderByCreatedAtDesc(any());
     }
 
     private MobileSession session(UserAccount account) {

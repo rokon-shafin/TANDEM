@@ -108,7 +108,7 @@ public class AuthApiController extends ApiController {
         UserAccount user = actor(request);
         MobileSession current = ApiAuthContext.session(request);
         String currentId = current == null ? null : current.getSessionId();
-        return sessions.findAllByUserIdOrderByCreatedAtDesc(user.getId()).stream()
+        return sessions.findAllByUserIdAndRevokedAtIsNullOrderByCreatedAtDesc(user.getId()).stream()
                 .map(session -> sessionDto(session, currentId))
                 .toList();
     }
