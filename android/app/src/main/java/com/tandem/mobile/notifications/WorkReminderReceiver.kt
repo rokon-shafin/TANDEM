@@ -1,0 +1,165 @@
+package com.tandem.mobile.notifications
+
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.media.AudioAttributes
+import android.os.Build
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
+import com.tandem.mobile.MainActivity
+import com.tandem.mobile.R
+
+/**
+ * Posts the heads-up work alert when an exact alarm fires.
+ *
+ * <p>Unlike the polled server notices, this notification carries the real work
+ * title the user asked to be reminded about, plays the sound the user picked
+ * (one high-importance channel per sound, because a channel's sound cannot be
+ * changed after creation), and offers Open, Snooze 5 min and Done actions.
+ */
+class WorkReminderReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent?) {
+        val itemKey = intent?.getStringExtra(EXTRA_ITEM_KEY) ?: return
+        val phase = runCatching {
+            WorkReminderPhase.valueOf(intent.getStringExtra(EXTRA_PHASE) ?: return)
+        }.getOrNull() ?: return
+        when (intent.action) {
+            ACTION_FIRE -> {
+                val reminder = WorkReminderScheduler.find(context, itemKey, phase) ?: return
+                WorkReminderScheduler.removePhase(context, itemKey, phase)
+                showAlert(context, reminder)
+            }
+            ACTION_SNOOZE -> {
+                NotificationManagerCompat.from(context)
+                    .cancel(workReminderNotificationId(itemKey, phase))
+                // The fired phase was already removed, so store a fresh snoozed copy.
+                WorkReminderScheduler.scheduleItem(
+                    context = context,
+                    itemKey = "$itemKey-snoozed-${System.currentTimeMillis()}",
+                    title = intent.getStringExtra(EXTRA_TITLE) ?: "Work reminder",
+                    startMillis = System.currentTimeMillis() + 5 * 60_000L,
+                    endMillis = null,
+                    settings = WorkReminderSettings(
+                        beforeEnabled = false,
+                        atStartEnabled = true,
+                        afterEnabled = false,
+                        vibrationEnabled = intent.getBooleanExtra(EXTRA_VIBRATION, true)
+                    ),
+                    soundChoice = runCatching {
+                        NotificationSoundChoice.valueOf(
+                            intent.getStringExtra(EXTRA_SOUND) ?: NotificationSoundChoice.CHIME.name
+                        )
+                    }.getOrDefault(NotificationSoundChoice.CHIME)
+                )
+            }
+            ACTION_DONE -> {
+                NotificationManagerCompat.from(context)
+                    .cancel(workReminderNotificationId(itemKey, phase))
+                WorkReminderScheduler.cancelItem(context, itemKey)
+            }
+        }
+    }
+
+    private fun showAlert(context: Context, reminder: StoredWorkReminder) {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) return
+        val channelId = channelIdFor(reminder.soundChoice)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val selection = NotificationSoundStore.read(context)
+                .copy(choice = reminder.soundChoice, name = reminder.soundChoice.label)
+            val channel = NotificationChannel(
+                channelId,
+                "Work alerts · ${reminder.soundChoice.label}",
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                description = "Before, at the time, and after finishing your work"
+                setSound(
+                    NotificationSoundStore.uri(context, selection),
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                        .build()
+                )
+                enableVibration(reminder.vibrationEnabled)
+                if (reminder.vibrationEnabled) vibrationPattern = longArrayOf(0, 250, 150, 250)
+            }
+            context.getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+        }
+        val (headline, message) = workReminderMessage(reminder.phase, reminder.title, reminder.beforeMinutes)
+        val open = PendingIntent.getActivity(
+            context,
+            workReminderRequestCode(reminder.itemKey, reminder.phase),
+            Intent(context, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val snooze = actionPendingIntent(context, reminder, ACTION_SNOOZE, 1)
+        val done = actionPendingIntent(context, reminder, ACTION_DONE, 2)
+        val builder = NotificationCompat.Builder(context, channelId)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle(headline)
+            .setContentText(message)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(message))
+            .setContentIntent(open)
+            .setAutoCancel(true)
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .addAction(0, "Open", open)
+            .addAction(0, "Snooze 5 min", snooze)
+            .addAction(0, "Done", done)
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+            val selection = NotificationSoundStore.read(context)
+                .copy(choice = reminder.soundChoice, name = reminder.soundChoice.label)
+            NotificationSoundStore.uri(context, selection)?.let { builder.setSound(it) }
+            if (reminder.vibrationEnabled) builder.setVibrate(longArrayOf(0, 250, 150, 250))
+        }
+        runCatching {
+            NotificationManagerCompat.from(context)
+                .notify(workReminderNotificationId(reminder.itemKey, reminder.phase), builder.build())
+        }.onFailure {
+            android.util.Log.w("TandemWorkReminder", "alert_unavailable type=${it.javaClass.simpleName}")
+        }
+    }
+
+    private fun actionPendingIntent(
+        context: Context,
+        reminder: StoredWorkReminder,
+        action: String,
+        offset: Int
+    ): PendingIntent = PendingIntent.getBroadcast(
+        context,
+        workReminderRequestCode(reminder.itemKey, reminder.phase) + offset,
+        Intent(context, WorkReminderReceiver::class.java).apply {
+            this.action = action
+            putExtra(EXTRA_ITEM_KEY, reminder.itemKey)
+            putExtra(EXTRA_PHASE, reminder.phase.name)
+            putExtra(EXTRA_TITLE, reminder.title)
+            putExtra(EXTRA_SOUND, reminder.soundChoice.name)
+            putExtra(EXTRA_VIBRATION, reminder.vibrationEnabled)
+        },
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+    )
+
+    companion object {
+        const val ACTION_FIRE = "com.tandem.mobile.WORK_REMINDER_FIRE"
+        const val ACTION_SNOOZE = "com.tandem.mobile.WORK_REMINDER_SNOOZE"
+        const val ACTION_DONE = "com.tandem.mobile.WORK_REMINDER_DONE"
+        const val EXTRA_ITEM_KEY = "work_reminder_item_key"
+        const val EXTRA_PHASE = "work_reminder_phase"
+        const val EXTRA_TITLE = "work_reminder_title"
+        const val EXTRA_SOUND = "work_reminder_sound"
+        const val EXTRA_VIBRATION = "work_reminder_vibration"
+
+        /** One channel per sound: a channel's sound is immutable once created. */
+        internal fun channelIdFor(choice: NotificationSoundChoice): String =
+            "tandem_work_alerts_v1_${choice.name.lowercase()}"
+    }
+}

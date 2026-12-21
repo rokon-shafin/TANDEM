@@ -1,0 +1,366 @@
+package com.tandem.mobile.ui
+
+import android.app.TimePickerDialog
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.os.PowerManager
+import android.provider.Settings
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import com.tandem.mobile.notifications.NotificationSoundChoice
+import com.tandem.mobile.notifications.WorkReminderDefaults
+import com.tandem.mobile.notifications.WorkReminderScheduler
+import com.tandem.mobile.notifications.WorkReminderSettings
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+
+/**
+ * The three user-set work alerts, shared by the task/planner sheets and Settings:
+ * before the work, at the time of the work, and after finishing the work, each
+ * with its own switch, plus the alert sound and vibration choices.
+ */
+@Composable
+internal fun WorkReminderControls(
+    settings: WorkReminderSettings,
+    onSettingsChange: (WorkReminderSettings) -> Unit,
+    soundChoice: NotificationSoundChoice,
+    onSoundChange: (NotificationSoundChoice) -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            "ALERTS WITH SOUND",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            fontWeight = FontWeight.Bold
+        )
+        ReminderSwitchRow("Before the work", settings.beforeEnabled) {
+            onSettingsChange(settings.copy(beforeEnabled = it))
+        }
+        if (settings.beforeEnabled) {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                listOf(5, 15, 30, 60).forEach { minutes ->
+                    FilterChip(
+                        selected = settings.beforeMinutes == minutes,
+                        onClick = { onSettingsChange(settings.copy(beforeMinutes = minutes)) },
+                        label = { Text("$minutes min") }
+                    )
+                }
+            }
+            var custom by remember(settings.beforeMinutes) {
+                mutableStateOf(
+                    if (settings.beforeMinutes in listOf(5, 15, 30, 60)) "" else settings.beforeMinutes.toString()
+                )
+            }
+            OutlinedTextField(
+                value = custom,
+                onValueChange = { value ->
+                    custom = value.filter { it.isDigit() }.take(4)
+                    custom.toIntOrNull()?.let { minutes ->
+                        if (minutes in 1..(24 * 60)) {
+                            onSettingsChange(settings.copy(beforeMinutes = minutes))
+                        }
+                    }
+                },
+                label = { Text("Custom minutes before") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+        ReminderSwitchRow("At the time of the work", settings.atStartEnabled) {
+            onSettingsChange(settings.copy(atStartEnabled = it))
+        }
+        ReminderSwitchRow("After finishing the work", settings.afterEnabled) {
+            onSettingsChange(settings.copy(afterEnabled = it))
+        }
+        ReminderSwitchRow("Vibration", settings.vibrationEnabled) {
+            onSettingsChange(settings.copy(vibrationEnabled = it))
+        }
+        Text(
+            "Alert sound",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        FeatureChipRow(
+            options = NotificationSoundChoice.entries
+                .filter { it != NotificationSoundChoice.CUSTOM }
+                .map { it.name },
+            selected = soundChoice.name,
+            labelFor = { name ->
+                NotificationSoundChoice.entries.firstOrNull { it.name == name }?.label ?: name
+            },
+            onSelect = { name ->
+                NotificationSoundChoice.entries.firstOrNull { it.name == name }?.let(onSoundChange)
+            }
+        )
+    }
+}
+
+@Composable
+private fun ReminderSwitchRow(label: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+        Switch(checked = checked, onCheckedChange = onCheckedChange)
+    }
+}
+
+/**
+ * Settings card for work alerts: global defaults, quiet hours, the permission
+ * states Android requires for on-time alerts, the next scheduled alerts, and a
+ * test alert so the user can verify sound without waiting for real work.
+ */
+@Composable
+internal fun WorkReminderSettingsCard(onRequestNotificationPermission: () -> Unit) {
+    val context = LocalContext.current
+    var defaults by remember { mutableStateOf(WorkReminderScheduler.readDefaults(context)) }
+    var upcoming by remember { mutableStateOf(WorkReminderScheduler.upcoming(context)) }
+    var message by remember { mutableStateOf<String?>(null) }
+
+    fun save(updated: WorkReminderDefaults) {
+        defaults = updated
+        WorkReminderScheduler.writeDefaults(context, updated)
+    }
+
+    fun chooseQuietTime(currentMinute: Int?, update: (Int) -> Unit) {
+        val hour = (currentMinute ?: 22 * 60) / 60
+        val minute = (currentMinute ?: 22 * 60) % 60
+        TimePickerDialog(context, { _, pickedHour, pickedMinute ->
+            update(pickedHour * 60 + pickedMinute)
+        }, hour, minute, false).show()
+    }
+
+    val notificationsAllowed = Build.VERSION.SDK_INT < 33 ||
+        ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) ==
+        PackageManager.PERMISSION_GRANTED
+    val exactAllowed = WorkReminderScheduler.hasExactAlarmAccess(context)
+    val batteryUnrestricted = remember {
+        val power = context.getSystemService(PowerManager::class.java)
+        power?.isIgnoringBatteryOptimizations(context.packageName) ?: true
+    }
+
+    FeatureCard(Modifier.fillMaxWidth()) {
+        Column(
+            Modifier.fillMaxWidth().padding(LocalTandemSpacing.current.cardPadding),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text(
+                "Work alerts",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                "Defaults for new tasks and activities. Each item can change its own " +
+                    "before, at-the-time and after-finishing alerts when you create or edit it.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            WorkReminderControls(
+                settings = defaults.settings,
+                onSettingsChange = { save(defaults.copy(settings = it)) },
+                soundChoice = defaults.soundChoice,
+                onSoundChange = { save(defaults.copy(soundChoice = it)) }
+            )
+            Text(
+                "Quiet hours for work alerts",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(
+                    onClick = {
+                        chooseQuietTime(defaults.quietStartMinute) { minute ->
+                            save(defaults.copy(quietStartMinute = minute))
+                        }
+                    },
+                    modifier = Modifier.weight(1f)
+                ) { Text("From ${formatMinuteOfDay(defaults.quietStartMinute)}") }
+                OutlinedButton(
+                    onClick = {
+                        chooseQuietTime(defaults.quietEndMinute) { minute ->
+                            save(defaults.copy(quietEndMinute = minute))
+                        }
+                    },
+                    modifier = Modifier.weight(1f)
+                ) { Text("Until ${formatMinuteOfDay(defaults.quietEndMinute)}") }
+            }
+            if (defaults.quietStartMinute != null || defaults.quietEndMinute != null) {
+                TextButton(onClick = {
+                    save(defaults.copy(quietStartMinute = null, quietEndMinute = null))
+                }) { Text("Turn work-alert quiet hours off") }
+            }
+            PermissionStatusRow(
+                label = "Notifications",
+                granted = notificationsAllowed,
+                actionLabel = "Allow",
+                onAction = onRequestNotificationPermission
+            )
+            PermissionStatusRow(
+                label = "Exact alarms (on-time alerts)",
+                granted = exactAllowed,
+                actionLabel = "Open settings",
+                onAction = {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        runCatching {
+                            context.startActivity(
+                                Intent(
+                                    Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
+                                    Uri.parse("package:${context.packageName}")
+                                )
+                            )
+                        }
+                    }
+                }
+            )
+            PermissionStatusRow(
+                label = "Battery optimisation unrestricted",
+                granted = batteryUnrestricted,
+                actionLabel = "Open settings",
+                onAction = {
+                    runCatching {
+                        context.startActivity(
+                            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                                data = Uri.parse("package:${context.packageName}")
+                            }
+                        )
+                    }
+                }
+            )
+            Button(
+                onClick = {
+                    WorkReminderScheduler.scheduleTestAlert(context)
+                    upcoming = WorkReminderScheduler.upcoming(context)
+                    message = "Test alert scheduled — it will sound in about 10 seconds."
+                },
+                modifier = Modifier.fillMaxWidth()
+            ) { Text("Send a test alert") }
+            message?.let {
+                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+            }
+            Text(
+                "Next scheduled alerts",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold
+            )
+            if (upcoming.isEmpty()) {
+                Text(
+                    "No work alerts are scheduled on this phone yet.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else {
+                val formatter = DateTimeFormatter.ofPattern("EEE d MMM, h:mm a")
+                upcoming.take(12).forEach { reminder ->
+                    val whenText = Instant.ofEpochMilli(reminder.triggerAtMillis)
+                        .atZone(ZoneId.systemDefault()).format(formatter)
+                    Text(
+                        "• $whenText — ${reminder.title} (${reminder.phase.name.lowercase().replace('_', ' ')})",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PermissionStatusRow(
+    label: String,
+    granted: Boolean,
+    actionLabel: String,
+    onAction: () -> Unit
+) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            "$label: ${if (granted) "allowed" else "not allowed"}",
+            Modifier.weight(1f),
+            style = MaterialTheme.typography.bodyMedium,
+            color = if (granted) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error
+        )
+        if (!granted) TextButton(onClick = onAction) { Text(actionLabel) }
+    }
+}
+
+private fun formatMinuteOfDay(minuteOfDay: Int?): String {
+    if (minuteOfDay == null) return "off"
+    val hour24 = (minuteOfDay / 60) % 24
+    val minute = minuteOfDay % 60
+    val suffix = if (hour24 < 12) "AM" else "PM"
+    val hour12 = when {
+        hour24 == 0 -> 12
+        hour24 > 12 -> hour24 - 12
+        else -> hour24
+    }
+    return "%d:%02d %s".format(hour12, minute, suffix)
+}
+
+/**
+ * Schedules the before/at/after alerts for one item from its local date and
+ * times. A blank or unparseable date cancels the item's alerts instead, so
+ * editing an item to remove its date never leaves stale alarms behind.
+ */
+internal fun scheduleWorkAlerts(
+    context: android.content.Context,
+    itemKey: String,
+    title: String,
+    date: String?,
+    startTime: String?,
+    endTime: String?,
+    settings: WorkReminderSettings,
+    soundChoice: NotificationSoundChoice
+) {
+    val parsedDate = date?.take(10)?.let {
+        runCatching { java.time.LocalDate.parse(it) }.getOrNull()
+    }
+    if (parsedDate == null || title.isBlank()) {
+        WorkReminderScheduler.cancelItem(context, itemKey)
+        return
+    }
+    val zone = ZoneId.systemDefault()
+    fun millis(time: String?, fallbackHour: Int): Long {
+        val parsed = time?.take(5)?.let {
+            runCatching { java.time.LocalTime.parse(it) }.getOrNull()
+        } ?: java.time.LocalTime.of(fallbackHour, 0)
+        return parsedDate.atTime(parsed).atZone(zone).toInstant().toEpochMilli()
+    }
+    val startMillis = millis(startTime, 9)
+    val endMillis = endTime?.let { millis(it, 10) }?.takeIf { it > startMillis }
+        ?: (startMillis + 60 * 60_000L)
+    WorkReminderScheduler.scheduleItem(
+        context = context,
+        itemKey = itemKey,
+        title = title.trim(),
+        startMillis = startMillis,
+        endMillis = endMillis,
+        settings = settings,
+        soundChoice = soundChoice,
+        zone = zone
+    )
+}

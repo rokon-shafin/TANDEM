@@ -63,6 +63,9 @@ internal fun tandemSpring() = spring<Float>(dampingRatio = 0.82f, stiffness = 38
 /** A tighter spring for small elements that should feel immediate but not mechanical. */
 internal fun tandemSnappySpring() = spring<Float>(dampingRatio = 0.68f, stiffness = 620f)
 
+/** The bottom-sheet spring: fast and snappy, landing clean in about 340 ms with a touch of overshoot. */
+internal fun tandemSheetSpring() = spring<Float>(dampingRatio = 0.78f, stiffness = 750f)
+
 /** A bouncier spring for celebratory moments such as a badge being earned. */
 internal fun tandemCelebrationSpring() = spring<Float>(dampingRatio = 0.52f, stiffness = 460f)
 
@@ -71,6 +74,9 @@ internal object TandemMotion {
     const val MEDIUM = 240
     const val SLOW = 380
     const val AMBIENT = 700
+    /** Bottom-sheet popup entrance target; dismissals run 180-220 ms. */
+    const val SHEET_ENTER = 340
+    const val SHEET_EXIT = 200
 
     /**
      * Slide-and-fade used when a screen enters from the trailing edge.
