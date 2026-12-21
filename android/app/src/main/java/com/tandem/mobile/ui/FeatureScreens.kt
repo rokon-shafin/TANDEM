@@ -38,7 +38,6 @@ import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.WbSunny
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -354,7 +353,7 @@ internal fun JournalEditorDialog(
     var content by rememberSaveable { mutableStateOf(initialContent) }
     var date by rememberSaveable { mutableStateOf(initialDate) }
     var mood by rememberSaveable { mutableStateOf(initialMood) }
-    AlertDialog(
+    TandemPopup(
         onDismissRequest = onDismiss,
         title = { Text(if (initialTitle.isBlank()) "New journal entry" else "Edit entry") },
         text = {
@@ -676,7 +675,7 @@ private fun LearningPathCard(path: LearningPathDto, vm: AppViewModel) {
     }
     if (addingTopic) {
         var topicTitle by remember { mutableStateOf("") }
-        AlertDialog(
+        TandemPopup(
             onDismissRequest = { addingTopic = false },
             title = { Text("Add topic") },
             text = { OutlinedTextField(topicTitle, { topicTitle = it }, label = { Text("Topic title") }, modifier = Modifier.fillMaxWidth()) },
@@ -790,14 +789,51 @@ private fun ChallengeCard(challenge: ChallengeDto, vm: AppViewModel) {
     }
 }
 
-// ---- calendar month view -------------------------------------------------------------------------
+// ---- calendar -------------------------------------------------------------------
+
+/** One calendar entry flattened for display, with its type colour. */
+private data class CalendarDisplayEntry(
+    val kind: String,
+    val title: String,
+    val startTime: String?,
+    val endTime: String?,
+    val ownerName: String?
+)
+
+private fun calendarEntries(day: CalendarDayDto): List<CalendarDisplayEntry> {
+    val entries = mutableListOf<CalendarDisplayEntry>()
+    listOf(day.mine, day.shared).forEach { summary ->
+        summary?.classes.orEmpty().forEach {
+            entries += CalendarDisplayEntry("Class", it.title, it.startTime, it.endTime, it.ownerName)
+        }
+        summary?.activities.orEmpty().forEach {
+            entries += CalendarDisplayEntry("Activity", it.title, it.startTime, it.endTime, it.ownerName)
+        }
+        summary?.tasks.orEmpty().forEach {
+            entries += CalendarDisplayEntry("Task", it.title, it.startTime, it.endTime, it.ownerName)
+        }
+        summary?.goals.orEmpty().forEach {
+            entries += CalendarDisplayEntry("Goal", it.title, it.startTime, it.endTime, it.ownerName)
+        }
+    }
+    return entries.sortedBy { it.startTime ?: "99:99" }
+}
+
+@Composable
+private fun calendarKindColor(kind: String): Color = when (kind) {
+    "Class" -> Color(0xFF3EC5F7)
+    "Activity" -> Color(0xFF6E63D6)
+    "Task" -> Color(0xFF17B97B)
+    else -> Color(0xFFE8613C)
+}
 
 /**
- * The calendar workspace.
+ * The calendar workspace: Month, Week and Agenda over the same month data.
  *
- * <p>Two views share the screen: a month grid that shows everything scheduled at a glance, and
- * the agenda list of the selected day. Switching between them keeps the selection, so moving
- * from the grid into a day never loses the user's place.
+ * <p>Entry types are colour-graded (class sky, activity indigo, task mint, goal
+ * ember) with a legend, today carries a ring, the selected day a gradient, and
+ * tapping a day springs its entries up in a bottom sheet. Adding an event reuses
+ * the existing planner editor callbacks, so no API surface changes.
  */
 @Composable
 internal fun CalendarWorkspaceScreen(
@@ -810,112 +846,314 @@ internal fun CalendarWorkspaceScreen(
     canCreate: Boolean,
     onOpenPlanner: ((String) -> Unit)? = null
 ) {
-    var showMonth by rememberSaveable { mutableStateOf(true) }
+    var view by rememberSaveable { mutableStateOf("Month") }
+    var selectedDate by rememberSaveable(state.calendarDate) { mutableStateOf(state.calendarDate) }
+    var sheetDate by rememberSaveable { mutableStateOf<String?>(null) }
+    val month = state.calendarMonth
     FeaturePage {
         FeatureHeading("Calendar", "Your schedule and everything shared with you")
         FeatureChipRow(
-            listOf("Month", "Agenda"),
-            if (showMonth) "Month" else "Agenda",
-            onSelect = { showMonth = it == "Month" }
+            listOf("Month", "Week", "Agenda"),
+            view,
+            onSelect = { view = it }
         )
-        if (showMonth) {
-            CalendarMonthGrid(state)
+        if (month == null) {
+            FeatureEmpty("Loading the calendar…")
         } else {
-            CalendarAgenda(state, onAdd, onAddAt, onEdit, onEditRoutine, canCreate, onOpenPlanner)
+            CalendarMonthHeader(
+                month = month,
+                onPrevious = {
+                    val target = runCatching { LocalDate.parse(selectedDate) }.getOrDefault(LocalDate.now())
+                        .minusMonths(1).withDayOfMonth(1)
+                    selectedDate = target.toString()
+                    vm.calendarMonth(target.toString())
+                },
+                onNext = {
+                    val target = runCatching { LocalDate.parse(selectedDate) }.getOrDefault(LocalDate.now())
+                        .plusMonths(1).withDayOfMonth(1)
+                    selectedDate = target.toString()
+                    vm.calendarMonth(target.toString())
+                },
+                onToday = {
+                    val today = month.today.take(10)
+                    selectedDate = today
+                    vm.calendarMonth(today)
+                }
+            )
+            CalendarLegend()
+            when (view) {
+                "Week" -> CalendarWeekView(month, selectedDate) { day ->
+                    selectedDate = day.date.take(10)
+                    sheetDate = day.date.take(10)
+                }
+                "Agenda" -> CalendarAgendaView(month, selectedDate) { day ->
+                    selectedDate = day.date.take(10)
+                    sheetDate = day.date.take(10)
+                }
+                else -> CalendarMonthGrid(month, selectedDate) { day ->
+                    selectedDate = day.date.take(10)
+                    sheetDate = day.date.take(10)
+                }
+            }
+            if (canCreate) {
+                Button(
+                    onClick = {
+                        val date = runCatching { LocalDate.parse(selectedDate) }.getOrDefault(LocalDate.now())
+                        onAddAt(date, LocalTime.of(9, 0))
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("Add event on ${formatDate(selectedDate)}") }
+            }
+            onOpenPlanner?.let { open ->
+                TextButton(onClick = { open(selectedDate) }) { Text("Open the full planner") }
+            }
+        }
+    }
+    val sheetDay = sheetDate?.let { date -> month?.days?.firstOrNull { it.date.take(10) == date } }
+    if (sheetDay != null) {
+        CalendarDaySheet(
+            day = sheetDay,
+            canCreate = canCreate,
+            onDismiss = { sheetDate = null },
+            onAdd = {
+                val date = runCatching { LocalDate.parse(sheetDay.date.take(10)) }.getOrDefault(LocalDate.now())
+                sheetDate = null
+                onAddAt(date, LocalTime.of(9, 0))
+            }
+        )
+    }
+}
+
+@Composable
+private fun CalendarMonthHeader(
+    month: CalendarMonthDto,
+    onPrevious: () -> Unit,
+    onNext: () -> Unit,
+    onToday: () -> Unit
+) {
+    val label = runCatching {
+        java.time.YearMonth.parse(month.month.take(7))
+            .format(DateTimeFormatter.ofPattern("MMMM yyyy", Locale.getDefault()))
+    }.getOrDefault(month.month)
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        TextButton(onClick = onPrevious) { Text("‹ Prev") }
+        Text(
+            label,
+            Modifier.weight(1f),
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold
+        )
+        TextButton(onClick = onToday) { Text("Today") }
+        TextButton(onClick = onNext) { Text("Next ›") }
+    }
+}
+
+@Composable
+private fun CalendarLegend() {
+    Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        listOf("Class", "Activity", "Task", "Goal").forEach { kind ->
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    Modifier
+                        .size(8.dp)
+                        .clip(CircleShape)
+                        .background(calendarKindColor(kind))
+                )
+                Text(kind, style = MaterialTheme.typography.labelSmall)
+            }
         }
     }
 }
 
-/** The month grid, including the day-by-day breakdown below it. */
 @Composable
-private fun CalendarMonthGrid(state: AppState) {
-    val month = state.calendarMonth
-    if (month == null) {
-        FeatureEmpty("Loading the calendar…")
-        return
-    }
+private fun CalendarMonthGrid(
+    month: CalendarMonthDto,
+    selectedDate: String,
+    onSelectDay: (CalendarDayDto) -> Unit
+) {
     val leadingBlanks = month.days.firstOrNull()?.date?.take(10)
         ?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
         ?.dayOfWeek?.value?.minus(1) ?: 0
     FeatureCard(Modifier.fillMaxWidth()) {
-        Column(Modifier.fillMaxWidth().padding(LocalTandemSpacing.current.cardPadding), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(
+            Modifier.fillMaxWidth().padding(LocalTandemSpacing.current.cardPadding),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
             Row(Modifier.fillMaxWidth()) {
                 listOf("M", "T", "W", "T", "F", "S", "S").forEach { label ->
-                    Text(label, Modifier.weight(1f), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(
+                        label,
+                        Modifier.weight(1f),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
             var dayIndex = 0
             while (dayIndex < leadingBlanks + month.days.size) {
                 Row(Modifier.fillMaxWidth()) {
                     repeat(7) {
-                        val cell = if (dayIndex < leadingBlanks) null else month.days.getOrNull(dayIndex - leadingBlanks)
-                        CalendarCell(cell, Modifier.weight(1f))
+                        val cell = if (dayIndex < leadingBlanks) null
+                        else month.days.getOrNull(dayIndex - leadingBlanks)
+                        CalendarCell(cell, selectedDate, Modifier.weight(1f)) {
+                            if (cell != null) onSelectDay(cell)
+                        }
                         dayIndex++
                     }
                 }
             }
         }
     }
-    month.days.filter { countEntries(it) > 0 }.take(30).forEachIndexed { index, day ->
-        StaggeredReveal(index) { CalendarDayRow(day) }
-    }
 }
 
-/** The agenda view: the selected day's planner blocks, routines and shared items. */
+/** The week containing the selected day, one row per day with its entries. */
 @Composable
-private fun CalendarAgenda(
-    state: AppState,
-    onAdd: () -> Unit,
-    onAddAt: (LocalDate, LocalTime) -> Unit,
-    onEdit: (com.tandem.mobile.data.PlannerDto) -> Unit,
-    onEditRoutine: (com.tandem.mobile.data.RoutineDto) -> Unit,
-    canCreate: Boolean,
-    onOpenPlanner: ((String) -> Unit)?
+private fun CalendarWeekView(
+    month: CalendarMonthDto,
+    selectedDate: String,
+    onSelectDay: (CalendarDayDto) -> Unit
 ) {
-    val selected = state.calendarPlanner
-    val routines = state.routines.filter { routine ->
-        runCatching { LocalDate.parse(state.calendarDate).dayOfWeek.name }.getOrNull() == routine.weekday
-    }
-    FeatureCard(Modifier.fillMaxWidth()) {
-        Column(Modifier.fillMaxWidth().padding(LocalTandemSpacing.current.cardPadding), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(formatDate(state.calendarDate), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-            if (selected.isEmpty() && routines.isEmpty()) {
-                Text("Nothing scheduled for this day.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            selected.forEach { item ->
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(item.title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+    val selected = runCatching { LocalDate.parse(selectedDate) }.getOrDefault(LocalDate.now())
+    val monday = selected.minusDays((selected.dayOfWeek.value - 1).toLong())
+    val byDate = month.days.associateBy { it.date.take(10) }
+    (0L..6L).forEach { offset ->
+        val date = monday.plusDays(offset)
+        val day = byDate[date.toString()]
+        StaggeredReveal(offset.toInt()) {
+            FeatureCard(Modifier.fillMaxWidth()) {
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .clickable { if (day != null) onSelectDay(day) }
+                        .padding(LocalTandemSpacing.current.cardPadding),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        date.format(DateTimeFormatter.ofPattern("EEEE d MMM", Locale.getDefault())),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = if (day?.today == true) FontWeight.Bold else FontWeight.SemiBold,
+                        color = if (day?.today == true) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.onSurface
+                    )
+                    val entries = day?.let { calendarEntries(it) }.orEmpty()
+                    if (entries.isEmpty()) {
                         Text(
-                            listOfNotNull(item.start?.take(5), item.ownerName).joinToString(" · "),
-                            style = MaterialTheme.typography.labelSmall,
+                            "Nothing scheduled",
+                            style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                    } else {
+                        entries.forEach { entry -> CalendarEntryLine(entry) }
                     }
-                    TextButton(onClick = { onEdit(item) }) { Text("Edit") }
                 }
-            }
-            routines.forEach { routine ->
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(routine.subject, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
-                        Text(
-                            listOfNotNull(routine.start?.take(5), routine.ownerName).joinToString(" · "),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    TextButton(onClick = { onEditRoutine(routine) }) { Text("Edit") }
-                }
-            }
-            if (canCreate) {
-                TextButton(onClick = onAdd) { Text("Add to this day") }
             }
         }
     }
-    onOpenPlanner?.let { open ->
-        TextButton(onClick = { open(state.calendarDate) }) { Text("Open the full planner") }
+}
+
+/** Every day with entries, grouped in date order. */
+@Composable
+private fun CalendarAgendaView(
+    month: CalendarMonthDto,
+    selectedDate: String,
+    onSelectDay: (CalendarDayDto) -> Unit
+) {
+    val daysWithEntries = month.days.filter { calendarEntries(it).isNotEmpty() }
+    if (daysWithEntries.isEmpty()) {
+        FeatureEmpty("Nothing scheduled this month yet.")
+        return
     }
+    daysWithEntries.forEachIndexed { index, day ->
+        StaggeredReveal(index) {
+            FeatureCard(Modifier.fillMaxWidth()) {
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .clickable { onSelectDay(day) }
+                        .padding(LocalTandemSpacing.current.cardPadding),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        formatDate(day.date) + if (day.today) " · Today" else "",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    calendarEntries(day).forEach { entry -> CalendarEntryLine(entry) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CalendarEntryLine(entry: CalendarDisplayEntry) {
+    Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            Modifier
+                .size(width = 4.dp, height = 22.dp)
+                .clip(RoundedCornerShape(2.dp))
+                .background(calendarKindColor(entry.kind))
+        )
+        Column(Modifier.weight(1f)) {
+            Text(entry.title, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                listOfNotNull(
+                    entry.startTime?.let { formatClock(it.take(5)) },
+                    entry.kind,
+                    entry.ownerName
+                ).joinToString(" · "),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+/** The selected day's entries in a bottom sheet, with an add-event action. */
+@Composable
+private fun CalendarDaySheet(
+    day: CalendarDayDto,
+    canCreate: Boolean,
+    onDismiss: () -> Unit,
+    onAdd: () -> Unit
+) {
+    val entries = calendarEntries(day)
+    TandemPopup(
+        onDismissRequest = onDismiss,
+        title = { Text(formatDate(day.date) + if (day.today) " · Today" else "") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (entries.isEmpty()) {
+                    Text(
+                        "Nothing scheduled for this day.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                } else {
+                    entries.forEach { entry -> CalendarEntryLine(entry) }
+                }
+            }
+        },
+        confirmButton = {
+            if (canCreate) {
+                Button(onClick = onAdd) { Text("Add event") }
+            } else {
+                TextButton(onClick = onDismiss) { Text("Done") }
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } }
+    )
 }
 
 @Composable
@@ -926,89 +1164,93 @@ internal fun CalendarMonthScreen(state: AppState, vm: AppViewModel) = FeaturePag
         FeatureEmpty("Loading the calendar…")
         return@FeaturePage
     }
-    val byDate = month.days.groupBy { it.date }
-    val first = month.days.firstOrNull()?.date?.take(10)?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
-    val leadingBlanks = first?.dayOfWeek?.value?.minus(1) ?: 0
-    FeatureCard(Modifier.fillMaxWidth()) {
-        Column(Modifier.fillMaxWidth().padding(LocalTandemSpacing.current.cardPadding), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Row(Modifier.fillMaxWidth()) {
-                listOf("M", "T", "W", "T", "F", "S", "S").forEach { label ->
-                    Text(label, Modifier.weight(1f), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    CalendarLegend()
+    CalendarMonthGrid(month, state.calendarDate) { day -> vm.calendarMonth(day.date.take(10)) }
+    month.days.filter { it.today || calendarEntries(it).isNotEmpty() }.take(40).forEach { day ->
+        CalendarDayRow(day)
+    }
+}
+
+@Composable
+private fun CalendarCell(
+    day: CalendarDayDto?,
+    selectedDate: String,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    val entries = day?.let { calendarEntries(it) }.orEmpty()
+    val selected = day != null && day.date.take(10) == selectedDate
+    val gradient = Brush.linearGradient(
+        listOf(Color(0xFF014B8C), Color(0xFF0B9CE8), Color(0xFF48CBF9))
+    )
+    Box(
+        modifier
+            .height(46.dp)
+            .padding(2.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .then(
+                when {
+                    selected -> Modifier.background(gradient)
+                    day?.today == true -> Modifier.background(
+                        MaterialTheme.colorScheme.primaryContainer
+                    )
+                    entries.isNotEmpty() -> Modifier.background(
+                        MaterialTheme.colorScheme.surfaceContainerHigh
+                    )
+                    else -> Modifier
                 }
-            }
-            var dayIndex = 0
-            while (dayIndex < leadingBlanks + month.days.size) {
-                Row(Modifier.fillMaxWidth()) {
-                    repeat(7) {
-                        val cell = if (dayIndex < leadingBlanks) null else month.days.getOrNull(dayIndex - leadingBlanks)
-                        CalendarCell(cell, Modifier.weight(1f))
-                        dayIndex++
+            )
+            .then(
+                if (day?.today == true && !selected) {
+                    Modifier.background(Color.Transparent)
+                } else Modifier
+            )
+            .clickable(enabled = day != null) { onClick() },
+        contentAlignment = Alignment.Center
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                day?.date?.takeLast(2)?.toIntOrNull()?.toString() ?: "",
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = if (day?.today == true || selected) FontWeight.Bold else FontWeight.Normal,
+                color = when {
+                    selected -> Color.White
+                    day?.today == true -> MaterialTheme.colorScheme.onPrimaryContainer
+                    else -> MaterialTheme.colorScheme.onSurface
+                }
+            )
+            if (entries.isNotEmpty()) {
+                Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                    entries.map { it.kind }.distinct().take(4).forEach { kind ->
+                        Box(
+                            Modifier
+                                .size(5.dp)
+                                .clip(CircleShape)
+                                .background(if (selected) Color.White else calendarKindColor(kind))
+                        )
+                    }
+                    if (entries.size > 4) {
+                        Text(
+                            "+${entries.size - 4}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
             }
         }
     }
-    month.days.filter { it.today || countEntries(it) > 0 }.take(40).forEach { day ->
-        CalendarDayRow(day)
-    }
-}
-
-private fun countEntries(day: CalendarDayDto): Int {
-    val mine = day.mine
-    val shared = day.shared
-    return (mine?.tasks?.size ?: 0) + (mine?.goals?.size ?: 0) + (mine?.activities?.size ?: 0) + (mine?.classes?.size ?: 0) +
-        (shared?.tasks?.size ?: 0) + (shared?.goals?.size ?: 0) + (shared?.activities?.size ?: 0) + (shared?.classes?.size ?: 0)
-}
-
-@Composable
-private fun CalendarCell(day: CalendarDayDto?, modifier: Modifier = Modifier) {
-    val count = day?.let { countEntries(it) } ?: 0
-    Box(
-        modifier
-            .height(38.dp)
-            .padding(2.dp)
-            .clip(RoundedCornerShape(8.dp))
-            .background(
-                when {
-                    day?.today == true -> MaterialTheme.colorScheme.primaryContainer
-                    count > 0 -> MaterialTheme.colorScheme.surfaceContainerHigh
-                    else -> Color.Transparent
-                }
-            ),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            day?.date?.takeLast(2)?.toIntOrNull()?.toString() ?: "",
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = if (day?.today == true) FontWeight.Bold else FontWeight.Normal,
-            color = if (day?.today == true) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
-        )
-    }
 }
 
 @Composable
 private fun CalendarDayRow(day: CalendarDayDto) {
-    val mine = day.mine
-    val shared = day.shared
     FeatureCard(Modifier.fillMaxWidth()) {
-        Column(Modifier.fillMaxWidth().padding(LocalTandemSpacing.current.cardPadding), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Column(
+            Modifier.fillMaxWidth().padding(LocalTandemSpacing.current.cardPadding),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
             Text(formatDate(day.date), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-            mine?.tasks.orEmpty().forEach { entry ->
-                Text("· ${entry.title}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface)
-            }
-            mine?.activities.orEmpty().forEach { entry ->
-                Text(
-                    "· ${entry.startTime?.let { formatClock(it) } ?: "All day"} ${entry.title}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-            }
-            shared?.tasks.orEmpty().forEach { entry ->
-                Text("· ${entry.ownerName ?: "Shared"}: ${entry.title}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            shared?.activities.orEmpty().forEach { entry ->
-                Text("· ${entry.ownerName ?: "Shared"}: ${entry.title}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
+            calendarEntries(day).forEach { entry -> CalendarEntryLine(entry) }
         }
     }
 }

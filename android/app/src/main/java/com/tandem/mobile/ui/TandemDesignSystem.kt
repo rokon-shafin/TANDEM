@@ -335,7 +335,7 @@ internal fun tandemColorScheme(appearance: TandemAppearance) = run {
     val background = backgroundColor(appearance.background, dark, appearance.mode == TandemColorMode.GRADIENT)
     val surface = when {
         appearance.mode == TandemColorMode.GRADIENT -> Color(0xFF16233F).copy(alpha = .92f)
-        dark -> Color(0xFF1A1E27)
+        dark -> Color(0xFF14213A)
         else -> Color(0xFFFFFFFF)
     }
     val surfaceLow = if (dark) surface.lighter(.04f) else Color(0xFFFBFCFE)
@@ -368,7 +368,7 @@ internal fun tandemColorScheme(appearance: TandemAppearance) = run {
         surface = surface,
         onSurface = if (dark) Color(0xFFF2F1F7) else Color(0xFF191B22),
         surfaceVariant = if (dark) surface.lighter(.06f) else Color(0xFFEDEFF5),
-        onSurfaceVariant = if (dark) Color(0xFFBDBAC9) else Color(0xFF5C5F6E),
+        onSurfaceVariant = if (dark) Color(0xFFB9C6DE) else Color(0xFF5C5F6E),
         surfaceDim = if (dark) background.darker(.04f) else Color(0xFFE2E5EE),
         surfaceBright = if (dark) background.lighter(.22f) else Color.White,
         surfaceContainerLowest = if (dark) background.darker(.02f) else Color.White,
@@ -377,7 +377,7 @@ internal fun tandemColorScheme(appearance: TandemAppearance) = run {
         surfaceContainerHigh = surfaceHigh,
         surfaceContainerHighest = surfaceHighest,
         outline = if (dark) Color(0xFF7E8496) else Color(0xFF7B8090),
-        outlineVariant = if (dark) Color(0xFF3F3D4C) else Color(0xFFD8DBE6),
+        outlineVariant = if (dark) Color(0xFF2A3A57) else Color(0xFFD8DBE6),
         error = if (dark) Color(0xFFFFB4AB) else Color(0xFFB3261E),
         errorContainer = if (dark) Color(0xFF5C1A16) else Color(0xFFFFDAD6),
         onError = if (dark) Color(0xFF690005) else Color.White,
@@ -419,7 +419,7 @@ private fun backgroundColor(style: String, dark: Boolean, gradient: Boolean): Co
     gradient -> Color(0xFF0D1728)
     dark && style == "PAPER" -> Color(0xFF1F1C17)
     dark && style == "DUSK" -> Color(0xFF16131F)
-    dark -> Color(0xFF12151C)
+    dark -> Color(0xFF0B1220)
     style == "PAPER" -> Color(0xFFFAF7F0)
     style == "DUSK" -> Color(0xFFF0EEFA)
     else -> TandemPageGround
