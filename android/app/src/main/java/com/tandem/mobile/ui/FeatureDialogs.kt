@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -37,7 +36,7 @@ internal fun KnowledgeEditorDialog(onDismiss: () -> Unit, onSave: (KnowledgeCrea
     var category by rememberSaveable { mutableStateOf("General") }
     var tags by rememberSaveable { mutableStateOf("") }
     var url by rememberSaveable { mutableStateOf("") }
-    AlertDialog(
+    TandemPopup(
         onDismissRequest = onDismiss,
         title = { Text("New knowledge note") },
         text = {
@@ -81,7 +80,7 @@ internal fun QuickCaptureEditorDialog(onDismiss: () -> Unit, onSave: (String, St
     var title by rememberSaveable { mutableStateOf("") }
     var details by rememberSaveable { mutableStateOf("") }
     var type by rememberSaveable { mutableStateOf("NOTE") }
-    AlertDialog(
+    TandemPopup(
         onDismissRequest = onDismiss,
         title = { Text("Quick capture") },
         text = {
@@ -111,7 +110,7 @@ internal fun WeeklyPlanEditorDialog(plan: WeeklyPlanDto?, onDismiss: () -> Unit,
     var targetTasks by rememberSaveable { mutableStateOf((plan?.targetTasks ?: 0).toString()) }
     var plannedFocus by rememberSaveable { mutableStateOf((plan?.plannedFocusMinutes ?: 0).toString()) }
     val weekStart = plan?.weekStart ?: LocalDate.now().with(java.time.DayOfWeek.MONDAY).toString()
-    AlertDialog(
+    TandemPopup(
         onDismissRequest = onDismiss,
         title = { Text("Plan this week") },
         text = {
@@ -147,7 +146,7 @@ internal fun LearningPathEditorDialog(onDismiss: () -> Unit, onSave: (LearningPa
     var description by rememberSaveable { mutableStateOf("") }
     var category by rememberSaveable { mutableStateOf("Learning") }
     var targetDate by rememberSaveable { mutableStateOf("") }
-    AlertDialog(
+    TandemPopup(
         onDismissRequest = onDismiss,
         title = { Text("New learning path") },
         text = {
@@ -185,7 +184,7 @@ internal fun ChallengeEditorDialog(onDismiss: () -> Unit, onSave: (ChallengeCrea
     var targetValue by rememberSaveable { mutableStateOf("10") }
     var unit by rememberSaveable { mutableStateOf("") }
     var endDate by rememberSaveable { mutableStateOf("") }
-    AlertDialog(
+    TandemPopup(
         onDismissRequest = onDismiss,
         title = { Text("New challenge") },
         text = {
@@ -222,7 +221,7 @@ internal fun ChallengeEditorDialog(onDismiss: () -> Unit, onSave: (ChallengeCrea
 @Composable
 internal fun StudyNotebookEditorDialog(onDismiss: () -> Unit, onSave: (String) -> Unit) {
     var title by rememberSaveable { mutableStateOf("") }
-    AlertDialog(
+    TandemPopup(
         onDismissRequest = onDismiss,
         title = { Text("New study notebook") },
         text = { OutlinedTextField(title, { title = it }, label = { Text("Title") }, singleLine = true, modifier = Modifier.fillMaxWidth()) },
