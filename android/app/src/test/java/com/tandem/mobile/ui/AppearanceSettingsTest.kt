@@ -47,7 +47,7 @@ class AppearanceSettingsTest {
         val gradient = tandemColorScheme(resolveAppearance("GRADIENT", "OCEAN", "DUSK", false, false, false))
         assertEquals(Color(0xFF0B9CE8), light.primary)
         assertEquals(Color(0xFFF3F5FE), light.background)
-        assertEquals(Color(0xFF12151C), dark.background)
+        assertEquals(Color(0xFF0B1220), dark.background)
         assertEquals(Color(0xFF0D1728), gradient.background)
         assertEquals(Color(0xFF16233F).copy(alpha = .92f), gradient.surface)
         assertEquals(Color(0xFFBDBAC9), dark.onSurfaceVariant)
