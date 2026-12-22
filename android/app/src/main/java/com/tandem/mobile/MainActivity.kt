@@ -247,8 +247,15 @@ class MainActivity : ComponentActivity() {
     var challengeDialog by remember { mutableStateOf(false) }
     var notebookDialog by remember { mutableStateOf(false) }; var passwordDialog by remember { mutableStateOf(false) }
     Scaffold(containerColor = Color.Transparent, topBar = if (distractionFree) ({ }) else ({
-        TopAppBar(colors = TopAppBarDefaults.topAppBarColors(containerColor = (TandemPalettes[appearance.accent] ?: TandemPalettes.getValue("OCEAN")).gradient[0], titleContentColor = Color.White, actionIconContentColor = Color.White), title = { Column(verticalArrangement = Arrangement.spacedBy(1.dp)) { Text("TANDEM", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, letterSpacing = 1.6.sp, color = Color(0xFF48CBF9)); Text(if (moreOpen) "Your workspace" else displayModule, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Color.White) } },
-            actions = {
+        // Preview has no solid app bar band: the screen hero starts at the top and
+        // theme / notifications / account float as circular surface buttons on the
+        // page ground, so the header never fights the hero gradient below it.
+        Row(
+            Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 18.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surface, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
                 IconButton(onClick = { vm.updateAppearance(theme = nextTheme(state.deviceAppearance.theme)) }) {
                     val theme = state.deviceAppearance.theme.uppercase()
                     val themeIcon = when (theme) {
@@ -257,23 +264,28 @@ class MainActivity : ComponentActivity() {
                         "GRADIENT" -> Icons.Default.Palette
                         else -> Icons.Default.SettingsBrightness
                     }
-                    Icon(themeIcon, contentDescription = "Change appearance · ${theme.lowercase()}")
+                    Icon(themeIcon, contentDescription = "Change appearance · ${theme.lowercase()}", tint = MaterialTheme.colorScheme.onSurface)
                 }
-                if (visibleModules.any { it.label == "Notifications" }) IconButton(onClick = { visibleModules.firstOrNull { it.label == "Notifications" }?.let { moreOpen = false; vm.select(it.label); navController.navigate(it.route) { launchSingleTop = true } } }) { BadgedBox(badge = { if (state.notificationUnread > 0) Badge { Text(if (state.notificationUnread > 9) "9+" else state.notificationUnread.toString()) } }) { Icon(Icons.Default.NotificationsNone, "Notifications") } }
-                Box {
-                    IconButton(onClick = { accountMenu = true }) { Icon(Icons.Default.AccountCircle, "Account options") }
-                    DropdownMenu(expanded = accountMenu, onDismissRequest = { accountMenu = false }) {
-                        Text(state.displayName, Modifier.padding(horizontal = 16.dp, vertical = 12.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        HorizontalDivider()
-                        if (visibleModules.any { it.label == "Settings" }) DropdownMenuItem(text = { Text("Settings") }, leadingIcon = { Icon(Icons.Default.Settings, null) }, onClick = {
-                            accountMenu = false
-                            visibleModules.firstOrNull { it.label == "Settings" }?.let { module -> moreOpen = false; vm.select(module.label); navController.navigate(module.route) { launchSingleTop = true } }
-                        })
-                        DropdownMenuItem(text = { Text("Refresh data") }, leadingIcon = { Icon(Icons.Default.Refresh, null) }, onClick = { accountMenu = false; vm.refresh() })
-                        DropdownMenuItem(text = { Text("Sign out") }, leadingIcon = { Icon(Icons.Default.Logout, null) }, onClick = { accountMenu = false; vm.logout() })
-                    }
+            }
+            if (visibleModules.any { it.label == "Notifications" }) Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surface, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
+                IconButton(onClick = { visibleModules.firstOrNull { it.label == "Notifications" }?.let { moreOpen = false; vm.select(it.label); navController.navigate(it.route) { launchSingleTop = true } } }) { BadgedBox(badge = { if (state.notificationUnread > 0) Badge { Text(if (state.notificationUnread > 9) "9+" else state.notificationUnread.toString()) } }) { Icon(Icons.Default.NotificationsNone, "Notifications", tint = MaterialTheme.colorScheme.onSurface) } }
+            }
+            Box {
+                Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surface, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
+                    IconButton(onClick = { accountMenu = true }) { Icon(Icons.Default.AccountCircle, "Account options", tint = MaterialTheme.colorScheme.onSurface) }
                 }
-            })
+                DropdownMenu(expanded = accountMenu, onDismissRequest = { accountMenu = false }) {
+                    Text(state.displayName, Modifier.padding(horizontal = 16.dp, vertical = 12.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    HorizontalDivider()
+                    if (visibleModules.any { it.label == "Settings" }) DropdownMenuItem(text = { Text("Settings") }, leadingIcon = { Icon(Icons.Default.Settings, null) }, onClick = {
+                        accountMenu = false
+                        visibleModules.firstOrNull { it.label == "Settings" }?.let { module -> moreOpen = false; vm.select(module.label); navController.navigate(module.route) { launchSingleTop = true } }
+                    })
+                    DropdownMenuItem(text = { Text("Refresh data") }, leadingIcon = { Icon(Icons.Default.Refresh, null) }, onClick = { accountMenu = false; vm.refresh() })
+                    DropdownMenuItem(text = { Text("Sign out") }, leadingIcon = { Icon(Icons.Default.Logout, null) }, onClick = { accountMenu = false; vm.logout() })
+                }
+            }
+        }
     }), bottomBar = if (distractionFree) ({ }) else ({
         val primaryModules = mobileNavigationModules(visibleModules)
         // The mockup floats the navigation as a rounded white bar with a hairline border,
