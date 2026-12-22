@@ -59,7 +59,7 @@ import androidx.compose.ui.unit.sp
 @Composable
 internal fun TandemHero(
     modifier: Modifier = Modifier,
-    shape: Shape = RoundedCornerShape(bottomStart = 24.dp, bottomEnd = 24.dp),
+    shape: Shape = RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp),
     content: @Composable ColumnScope.() -> Unit
 ) {
     val palette = TandemPalettes[LocalTandemAppearance.current.accent] ?: TandemPalettes.getValue("OCEAN")
@@ -82,6 +82,22 @@ internal fun TandemHero(
             .clip(shape)
             .background(brush)
     ) {
+        // Preview hero carries soft light discs bleeding off the top corner.
+        Box(
+            Modifier
+                .align(Alignment.TopEnd)
+                .size(150.dp)
+                .clip(RoundedCornerShape(50))
+                .background(Color.White.copy(alpha = .10f))
+        )
+        Box(
+            Modifier
+                .align(Alignment.TopEnd)
+                .padding(top = 46.dp, end = 58.dp)
+                .size(72.dp)
+                .clip(RoundedCornerShape(50))
+                .background(Color.White.copy(alpha = .12f))
+        )
         Column(Modifier.padding(horizontal = 20.dp, vertical = 22.dp), content = content)
     }
 }
@@ -101,7 +117,7 @@ internal fun TandemHeaderTile(
 ) {
     Column(
         modifier
-            .clip(RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(16.dp))
             .background(TandemDeepNavy.copy(alpha = .92f))
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp)
@@ -141,16 +157,16 @@ internal fun TandemPageHeader(
     Column(
         modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(bottomStart = 24.dp, bottomEnd = 24.dp))
+            .clip(RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp))
             .background(brush)
-            .padding(horizontal = 20.dp, vertical = 20.dp),
+            .padding(horizontal = 20.dp, vertical = 22.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(
                     title,
-                    style = MaterialTheme.typography.headlineSmall,
+                    style = MaterialTheme.typography.headlineMedium,
                     fontWeight = FontWeight.Bold,
                     color = Color.White
                 )
@@ -184,9 +200,9 @@ internal fun TandemPageHeader(
 internal fun TandemPanel(
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
-    containerColor: Color = Color.White,
-    borderColor: Color = Color(0xFFE3E7F2),
-    shape: Shape = RoundedCornerShape(18.dp),
+    containerColor: Color = MaterialTheme.colorScheme.surface,
+    borderColor: Color = MaterialTheme.colorScheme.outlineVariant,
+    shape: Shape = RoundedCornerShape(20.dp),
     content: @Composable ColumnScope.() -> Unit
 ) {
     val elevation = LocalTandemElevation.current
@@ -267,14 +283,14 @@ internal fun TandemTile(
     modifier: Modifier = Modifier,
     icon: ImageVector? = null,
     accent: Color = MaterialTheme.colorScheme.primary,
-    containerColor: Color = Color.White,
-    shape: Shape = RoundedCornerShape(14.dp)
+    containerColor: Color = MaterialTheme.colorScheme.surface,
+    shape: Shape = RoundedCornerShape(16.dp)
 ) {
     Column(
         modifier
             .clip(shape)
             .background(containerColor)
-            .border(1.dp, Color(0xFFE3E7F2), shape)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
             .padding(horizontal = 13.dp, vertical = 11.dp),
         verticalArrangement = Arrangement.spacedBy(3.dp)
     ) {
@@ -306,8 +322,8 @@ internal fun TandemTile(
 internal fun TandemRow(
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
-    containerColor: Color = Color.White,
-    shape: Shape = RoundedCornerShape(14.dp),
+    containerColor: Color = MaterialTheme.colorScheme.surface,
+    shape: Shape = RoundedCornerShape(16.dp),
     content: @Composable RowScope.() -> Unit
 ) {
     val interaction = remember { MutableInteractionSource() }
@@ -321,7 +337,7 @@ internal fun TandemRow(
         modifier
             .clip(shape)
             .background(tint)
-            .border(1.dp, Color(0xFFE3E7F2), shape)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
             .then(if (onClick != null) Modifier.clickable(interactionSource = interaction, indication = null, onClick = onClick) else Modifier)
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -347,7 +363,7 @@ internal fun TandemChip(
         modifier
             .clip(shape)
             .background(if (filled) tint else tint.copy(alpha = .12f))
-            .padding(horizontal = 10.dp, vertical = 5.dp),
+            .padding(horizontal = 11.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(

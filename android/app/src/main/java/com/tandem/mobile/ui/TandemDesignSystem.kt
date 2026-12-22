@@ -98,28 +98,28 @@ internal val TandemPalettes = mapOf(
         gradient = listOf(Color(0xFF014B8C), Color(0xFF0B9CE8), Color(0xFF48CBF9))
     ),
     "SAGE" to TandemPalette(
-        primary = Color(0xFF17B97B),
-        secondary = Color(0xFF3EC5F7),
-        tertiary = Color(0xFF0B9CE8),
-        gradient = listOf(Color(0xFF0A5B4E), Color(0xFF17B97B), Color(0xFF7FE3C0))
+        primary = Color(0xFF2F7D5B),
+        secondary = Color(0xFF7FC8A9),
+        tertiary = Color(0xFF17B97B),
+        gradient = listOf(Color(0xFF12362A), Color(0xFF2F7D5B), Color(0xFF7FC8A9))
     ),
     "VIOLET" to TandemPalette(
-        primary = Color(0xFF8B7BFF),
-        secondary = Color(0xFF48CBF9),
-        tertiary = Color(0xFF17B97B),
-        gradient = listOf(Color(0xFF17135F), Color(0xFF262190), Color(0xFF6E63D6))
+        primary = Color(0xFF5B4CE0),
+        secondary = Color(0xFF9B8CFF),
+        tertiary = Color(0xFF12B5A0),
+        gradient = listOf(Color(0xFF17135F), Color(0xFF262190), Color(0xFF6D5EF0))
     ),
     "GRAPHITE" to TandemPalette(
-        primary = Color(0xFF4A5A68),
-        secondary = Color(0xFF6B7C90),
+        primary = Color(0xFF3D5A80),
+        secondary = Color(0xFF8FB8DD),
         tertiary = Color(0xFF17B97B),
-        gradient = listOf(Color(0xFF1F2E3C), Color(0xFF39495A), Color(0xFF6B7C90))
+        gradient = listOf(Color(0xFF0F172A), Color(0xFF2C3E57), Color(0xFF5B7A9E))
     ),
     "EMBER" to TandemPalette(
-        primary = Color(0xFFE8613C),
-        secondary = Color(0xFFF0913C),
-        tertiary = Color(0xFF0B9CE8),
-        gradient = listOf(Color(0xFF6E1F14), Color(0xFFE8613C), Color(0xFFF5A05C))
+        primary = Color(0xFFE85D26),
+        secondary = Color(0xFFFF9A56),
+        tertiary = Color(0xFF17B97B),
+        gradient = listOf(Color(0xFF5C1A05), Color(0xFFC74312), Color(0xFFFF9A56))
     )
 )
 
@@ -203,11 +203,11 @@ private fun tandemTypography(): Typography {
  * but the scale stays monotonic so nested surfaces always look deliberate.
  */
 private fun tandemShapes() = Shapes(
-    extraSmall = RoundedCornerShape(8.dp),
-    small = RoundedCornerShape(12.dp),
-    medium = RoundedCornerShape(16.dp),
-    large = RoundedCornerShape(20.dp),
-    extraLarge = RoundedCornerShape(24.dp)
+    extraSmall = RoundedCornerShape(10.dp),
+    small = RoundedCornerShape(14.dp),
+    medium = RoundedCornerShape(18.dp),
+    large = RoundedCornerShape(22.dp),
+    extraLarge = RoundedCornerShape(28.dp)
 )
 
 data class TandemSettings(val theme: String?, val accent: String?, val background: String?, val compact: Boolean, val reduceMotion: Boolean)
@@ -233,7 +233,7 @@ fun TandemAppBackground(content: @Composable BoxScope.() -> Unit) {
                 end = Offset(1400f, 2600f)
             )
             appearance.isDark -> Brush.linearGradient(
-                listOf(Color(0xFF14171F), Color(0xFF10131A)),
+                listOf(Color(0xFF071627), Color(0xFF0A1C30)),
                 start = Offset.Zero,
                 end = Offset(900f, 2000f)
             )
@@ -335,11 +335,11 @@ internal fun tandemColorScheme(appearance: TandemAppearance) = run {
     val background = backgroundColor(appearance.background, dark, appearance.mode == TandemColorMode.GRADIENT)
     val surface = when {
         appearance.mode == TandemColorMode.GRADIENT -> Color(0xFF16233F).copy(alpha = .92f)
-        dark -> Color(0xFF14213A)
+        dark -> Color(0xFF0D2138)
         else -> Color(0xFFFFFFFF)
     }
-    val surfaceLow = if (dark) surface.lighter(.04f) else Color(0xFFFBFCFE)
-    val surfaceContainer = if (dark) surface.lighter(.075f) else Color(0xFFF4F6FB)
+    val surfaceLow = if (dark) surface.lighter(.04f) else Color(0xFFFFFFFF)
+    val surfaceContainer = if (dark) surface.lighter(.075f) else Color(0xFFE9EEF9)
     val surfaceHigh = if (dark) surface.lighter(.115f) else Color(0xFFEFF2F8)
     val surfaceHighest = if (dark) surface.lighter(.16f) else Color(0xFFE8ECF4)
 
@@ -364,11 +364,11 @@ internal fun tandemColorScheme(appearance: TandemAppearance) = run {
         tertiaryContainer = tertiaryContainer,
         onTertiaryContainer = if (dark) Color(0xFFFFE2C4) else palette.tertiary.darker(.66f),
         background = background,
-        onBackground = if (dark) Color(0xFFF2F1F7) else Color(0xFF191B22),
+        onBackground = if (dark) Color(0xFFE8F3FC) else Color(0xFF0A1C30),
         surface = surface,
-        onSurface = if (dark) Color(0xFFF2F1F7) else Color(0xFF191B22),
-        surfaceVariant = if (dark) surface.lighter(.06f) else Color(0xFFEDEFF5),
-        onSurfaceVariant = if (dark) Color(0xFFB9C6DE) else Color(0xFF5C5F6E),
+        onSurface = if (dark) Color(0xFFE8F3FC) else Color(0xFF0A1C30),
+        surfaceVariant = if (dark) Color(0xFF122C47) else Color(0xFFE9EEF9),
+        onSurfaceVariant = if (dark) Color(0xFF93AEC6) else Color(0xFF64748F),
         surfaceDim = if (dark) background.darker(.04f) else Color(0xFFE2E5EE),
         surfaceBright = if (dark) background.lighter(.22f) else Color.White,
         surfaceContainerLowest = if (dark) background.darker(.02f) else Color.White,
@@ -376,10 +376,10 @@ internal fun tandemColorScheme(appearance: TandemAppearance) = run {
         surfaceContainer = surfaceContainer,
         surfaceContainerHigh = surfaceHigh,
         surfaceContainerHighest = surfaceHighest,
-        outline = if (dark) Color(0xFF7E8496) else Color(0xFF7B8090),
-        outlineVariant = if (dark) Color(0xFF2A3A57) else Color(0xFFD8DBE6),
-        error = if (dark) Color(0xFFFFB4AB) else Color(0xFFB3261E),
-        errorContainer = if (dark) Color(0xFF5C1A16) else Color(0xFFFFDAD6),
+        outline = if (dark) Color(0xFF637D96) else Color(0xFF94A3BB),
+        outlineVariant = if (dark) Color(0xFF1E3A56) else Color(0xFFE3E7F2),
+        error = if (dark) Color(0xFFFF8A8E) else Color(0xFFE5484D),
+        errorContainer = if (dark) Color(0xFF4A1E22) else Color(0xFFFDECEC),
         onError = if (dark) Color(0xFF690005) else Color.White,
         onErrorContainer = if (dark) Color(0xFFFFDAD6) else Color(0xFF410002),
         inverseSurface = if (dark) Color(0xFFE8E1F1) else Color(0xFF2B2D36),
@@ -393,7 +393,7 @@ internal fun tandemColorScheme(appearance: TandemAppearance) = run {
 internal fun tandemSpacing(compact: Boolean) = if (compact) {
     TandemSpacing(pagePadding = 15.dp, pageGap = 11.dp, cardPadding = 15.dp)
 } else {
-    TandemSpacing(pagePadding = 20.dp, pageGap = 14.dp, cardPadding = 19.dp)
+    TandemSpacing(pagePadding = 18.dp, pageGap = 12.dp, cardPadding = 16.dp)
 }
 
 internal fun tandemElevation(compact: Boolean) = if (compact) {
@@ -419,7 +419,7 @@ private fun backgroundColor(style: String, dark: Boolean, gradient: Boolean): Co
     gradient -> Color(0xFF0D1728)
     dark && style == "PAPER" -> Color(0xFF1F1C17)
     dark && style == "DUSK" -> Color(0xFF16131F)
-    dark -> Color(0xFF0B1220)
+    dark -> Color(0xFF071627)
     style == "PAPER" -> Color(0xFFFAF7F0)
     style == "DUSK" -> Color(0xFFF0EEFA)
     else -> TandemPageGround
