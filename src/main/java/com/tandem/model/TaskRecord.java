@@ -17,6 +17,7 @@ public class TaskRecord {
     @Enumerated(EnumType.STRING) @Column(nullable=false,length=16) private Priority priority=Priority.MEDIUM;
     @Enumerated(EnumType.STRING) @Column(nullable=false,length=20) private Status status=Status.PENDING;
     @Column(name="deadline") private LocalDate deadline;
+    @Column(name="deadline_time") private LocalTime deadlineTime;
     @Column(name="created_at",nullable=false) private Instant createdAt=Instant.now();
     @Column(name="updated_at",nullable=false) private Instant updatedAt=Instant.now();
     @Column(name="completed_at") private Instant completedAt;
@@ -33,7 +34,8 @@ public class TaskRecord {
     public String getCategory(){return category;} public void setCategory(String v){category=v;}
     public Priority getPriority(){return priority;} public void setPriority(Priority v){priority=v;}
     public Status getStatus(){return status;} public void setStatus(Status v){status=v; if(v==Status.COMPLETED)completedAt=Instant.now(); else completedAt=null;}
-    public LocalDate getDeadline(){return deadline;} public void setDeadline(LocalDate v){deadline=v;}
+    public LocalDate getDeadline(){return deadline;} public void setDeadline(LocalDate v){deadline=v; if(v==null)deadlineTime=null;}
+    public LocalTime getDeadlineTime(){return deadlineTime;} public void setDeadlineTime(LocalTime v){deadlineTime=deadline==null?null:v;}
     public Instant getCreatedAt(){return createdAt;} public Instant getUpdatedAt(){return updatedAt;}
     public Instant getCompletedAt(){return completedAt;}
     public Integer getEstimatedMinutes(){return estimatedMinutes;}public void setEstimatedMinutes(Integer value){if(value!=null&&(value<1||value>14400))throw new IllegalArgumentException("Estimated minutes must be from 1 to 14,400.");estimatedMinutes=value;}

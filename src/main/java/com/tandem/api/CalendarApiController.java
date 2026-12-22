@@ -129,7 +129,8 @@ public class CalendarApiController extends ApiController {
                         .filter(task -> mine == task.getOwner().getId().equals(ownerId))
                         .map(task -> new ApiDtos.CalendarEntryDto(
                                 "TASK", task.getId(), task.getTitle(),
-                                task.getOwner().getDisplayName(), null, null, null))
+                                task.getOwner().getDisplayName(),
+                                isoTime(task.getDeadlineTime()), null, null))
                         .toList(),
                 goals.stream()
                         .filter(goal -> mine == goal.getOwner().getId().equals(ownerId))

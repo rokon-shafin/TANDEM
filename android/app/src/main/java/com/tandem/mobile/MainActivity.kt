@@ -3104,7 +3104,7 @@ private fun appearanceOptionLabel(value: String?): String = value.orEmpty().lowe
                         PreviewChipLabel(task.category.ifBlank { "Unassigned" }, MaterialTheme.colorScheme.primary)
                         if (task.priority.uppercase() in listOf("HIGH", "CRITICAL")) PreviewChipLabel(task.priority.lowercase().replaceFirstChar { it.uppercase() }, priorityColor)
                         Icon(if (task.deadline == null) Icons.Default.Schedule else Icons.Default.Event, null, modifier = Modifier.size(13.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(task.deadline?.let { "Due ${it.take(10)}" } ?: "No due date", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                        Text(task.deadline?.let { "Due ${it.take(10)}" + (it.takeIf { d -> d.length > 15 }?.substring(11, 16)?.let { tm -> " · ${displayTime(tm)}" } ?: "") } ?: "No due date", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                     }
                     Text("${task.ownerName} · ${task.status.replace('_', ' ').lowercase().replaceFirstChar { it.uppercase() }}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                 }
@@ -3128,7 +3128,7 @@ private fun appearanceOptionLabel(value: String?): String = value.orEmpty().lowe
                 AssistChip(onClick = {}, label = { Text(task.category) }, leadingIcon = { Icon(Icons.Default.FolderOpen, null) })
                 AssistChip(onClick = {}, label = { Text(task.priority.lowercase().replaceFirstChar { it.uppercase() }) }, leadingIcon = { Icon(Icons.Default.Flag, null) })
             }
-            TaskDetailLine(Icons.Default.Event, "Due date", task.deadline?.take(10) ?: "No due date")
+            TaskDetailLine(Icons.Default.Event, "Due date", task.deadline?.let { it.take(10) + (it.takeIf { d -> d.length > 15 }?.substring(11, 16)?.let { tm -> " · ${displayTime(tm)}" } ?: "") } ?: "No due date")
             TaskDetailLine(Icons.Default.PersonOutline, "Owner", task.ownerName)
             TaskDetailLine(Icons.Default.CheckCircle, "Status", task.status.replace('_', ' ').lowercase().replaceFirstChar { it.uppercase() })
             task.estimatedMinutes?.let { TaskDetailLine(Icons.Default.Timer, "Estimated time", "$it min") }
@@ -3461,7 +3461,8 @@ private fun displayTime(value: String?): String = runCatching {
 @Composable private fun CreateTaskDialog(onDismiss: () -> Unit, onCreate: (String,String,String,String?) -> Unit) {
     val context = rememberTandemDialogContext()
     var title by remember { mutableStateOf("") }; var category by remember { mutableStateOf("Personal") }; var priority by remember { mutableStateOf("MEDIUM") }; var deadline by remember { mutableStateOf("") }
-    var alertTime by remember { mutableStateOf("09:00") }
+    var dueTime by remember { mutableStateOf("19:00") }
+    var setTime by remember { mutableStateOf(false) }
     val reminderDefaults = remember { com.tandem.mobile.notifications.WorkReminderScheduler.readDefaults(context) }
     var alertSettings by remember { mutableStateOf(reminderDefaults.settings) }
     var alertSound by remember { mutableStateOf(reminderDefaults.soundChoice) }
@@ -3479,16 +3480,18 @@ private fun displayTime(value: String?): String = runCatching {
                 DatePickerDialog(context, { _, year, month, day -> deadline = LocalDate.of(year, month + 1, day).toString() }, date.year, date.monthValue - 1, date.dayOfMonth).show()
             }, Modifier.fillMaxWidth()) { Icon(Icons.Default.Event, null); Spacer(Modifier.width(8.dp)); Text(if (deadline.isBlank()) "Add due date (optional)" else "Due · $deadline"); if (deadline.isNotBlank()) Spacer(Modifier.weight(1f)); if (deadline.isNotBlank()) IconButton(onClick = { deadline = "" }) { Icon(Icons.Default.Close, "Remove due date") } }
             if (deadline.isNotBlank()) {
-                OutlinedButton(onClick = {
-                    val parsed = runCatching { LocalTime.parse(alertTime) }.getOrDefault(LocalTime.of(9, 0))
-                    TimePickerDialog(context, { _, hour, minute -> alertTime = "%02d:%02d".format(hour, minute) }, parsed.hour, parsed.minute, false).show()
-                }, Modifier.fillMaxWidth()) { Icon(Icons.Default.Schedule, null); Spacer(Modifier.width(8.dp)); Text("Work starts · ${displayTime(alertTime)}") }
+                Row(verticalAlignment = Alignment.CenterVertically) { Text("Set your own time", Modifier.weight(1f)); Switch(setTime, { setTime = it }) }
+                if (setTime) OutlinedButton(onClick = {
+                    val parsed = runCatching { LocalTime.parse(dueTime) }.getOrDefault(LocalTime.of(19, 0))
+                    TimePickerDialog(context, { _, hour, minute -> dueTime = "%02d:%02d".format(hour, minute) }, parsed.hour, parsed.minute, false).show()
+                }, Modifier.fillMaxWidth()) { Icon(Icons.Default.Schedule, null); Spacer(Modifier.width(8.dp)); Text("Due at · ${displayTime(dueTime)}") }
+                else Text("No time set — due any time that day. Turn on to pick your own time.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 WorkReminderControls(alertSettings, { alertSettings = it }, alertSound) { alertSound = it }
             }
         } },
         confirmButton = { Button(onClick = {
-            if (deadline.isNotBlank()) scheduleWorkAlerts(context, "task:new:${title.trim()}:$deadline", title, deadline, alertTime, null, alertSettings, alertSound)
-            onCreate(title.trim(), category.trim(), priority, deadline.ifBlank { null }) }, enabled = title.isNotBlank() && category.isNotBlank()) { Icon(Icons.Default.Add, null); Text("Create task") } },
+            if (deadline.isNotBlank()) scheduleWorkAlerts(context, "task:new:${title.trim()}:$deadline", title, deadline, if (setTime) dueTime else "09:00", null, alertSettings, alertSound)
+            onCreate(title.trim(), category.trim(), priority, if (deadline.isBlank()) null else if (setTime) "$deadline" + "T" + dueTime else deadline) }, enabled = title.isNotBlank() && category.isNotBlank()) { Icon(Icons.Default.Add, null); Text("Create task") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } })
 }
 @Composable private fun PlannerEditorDialog(initial: PlannerDto?, defaultDate: String, defaultStart: String, defaultEnd: String, owners: List<PlannerOwnerOption>, accountId: Long?, onDismiss: () -> Unit, onSave: (Long?, Long?, PlannerCreate) -> Unit) {
@@ -3534,13 +3537,15 @@ private fun displayTime(value: String?): String = runCatching {
                     selectedOwner = owners.firstOrNull { option -> (if (option.id == accountId) "My plan" else "${option.label} (#${option.id})") == label }?.id
                 }
             }
-            OutlinedTextField(description, { description = it }, Modifier.fillMaxWidth(), label = { Text("Description") }, minLines = 2)
             OutlinedButton(onClick = { chooseDate(date) { date = it } }, Modifier.fillMaxWidth()) { Icon(Icons.Default.CalendarMonth, null); Spacer(Modifier.width(8.dp)); Text("Date · $date") }
-            Row(verticalAlignment = Alignment.CenterVertically) { Text("All-day activity", Modifier.weight(1f)); Switch(allDay, { allDay = it }) }
+            Text("SET YOUR TIME", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
             if (!allDay) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = { chooseTime(start) { start = it } }, Modifier.weight(1f)) { Text("Starts ${displayTime(start)}") }
-                OutlinedButton(onClick = { chooseTime(end) { end = it } }, Modifier.weight(1f)) { Text("Ends ${displayTime(end)}") }
+                OutlinedButton(onClick = { chooseTime(start) { picked -> start = picked; if (runCatching { !LocalTime.parse(end).isAfter(LocalTime.parse(picked)) }.getOrDefault(true)) end = runCatching { LocalTime.parse(picked).plusMinutes(60).toString().take(5) }.getOrDefault(end) } }, Modifier.weight(1f)) { Icon(Icons.Default.Schedule, null); Spacer(Modifier.width(6.dp)); Text("Starts ${displayTime(start)}") }
+                OutlinedButton(onClick = { chooseTime(end) { end = it } }, Modifier.weight(1f)) { Icon(Icons.Default.Schedule, null); Spacer(Modifier.width(6.dp)); Text("Ends ${displayTime(end)}") }
             }
+            if (!allDay && runCatching { !LocalTime.parse(end).isAfter(LocalTime.parse(start)) }.getOrDefault(false)) Text("End time must be after start time.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            Row(verticalAlignment = Alignment.CenterVertically) { Text("All-day activity (no set time)", Modifier.weight(1f)); Switch(allDay, { allDay = it }) }
+            OutlinedTextField(description, { description = it }, Modifier.fillMaxWidth(), label = { Text("Description") }, minLines = 2)
             OutlinedTextField(category, { category = it }, Modifier.fillMaxWidth(), label = { Text("Category") }, singleLine = true)
             OptionRow("Priority", priority, listOf("LOW", "MEDIUM", "HIGH", "CRITICAL")) { priority = it }
             OptionRow("Repeat", recurrence, listOf("NONE", "DAILY", "WEEKLY", "WEEKDAYS", "WEEKENDS", "CUSTOM")) { recurrence = it }
@@ -3662,7 +3667,8 @@ private fun displayTime(value: String?): String = runCatching {
     var title by remember(task) { mutableStateOf(task.title) }; var description by remember(task) { mutableStateOf(task.description.orEmpty()) }
     var category by remember(task) { mutableStateOf(task.category) }; var priority by remember(task) { mutableStateOf(task.priority) }
     var deadline by remember(task) { mutableStateOf(task.deadline?.take(10).orEmpty()) }
-    var alertTime by remember(task) { mutableStateOf("09:00") }
+    var dueTime by remember(task) { mutableStateOf(task.deadline?.takeIf { it.length > 15 }?.substring(11, 16) ?: "19:00") }
+    var setTime by remember(task) { mutableStateOf((task.deadline?.length ?: 0) > 15) }
     val context = rememberTandemDialogContext()
     val reminderDefaults = remember { com.tandem.mobile.notifications.WorkReminderScheduler.readDefaults(context) }
     var alertSettings by remember(task) { mutableStateOf(reminderDefaults.settings) }
@@ -3680,16 +3686,18 @@ private fun displayTime(value: String?): String = runCatching {
                 DatePickerDialog(context, { _, year, month, day -> deadline = LocalDate.of(year, month + 1, day).toString() }, date.year, date.monthValue - 1, date.dayOfMonth).show()
             }, Modifier.fillMaxWidth()) { Icon(Icons.Default.Event, null); Spacer(Modifier.width(8.dp)); Text(if (deadline.isBlank()) "Add due date" else "Due · ${deadline.take(10)}") }
             if (deadline.isNotBlank()) {
-                OutlinedButton(onClick = {
-                    val parsed = runCatching { LocalTime.parse(alertTime) }.getOrDefault(LocalTime.of(9, 0))
-                    TimePickerDialog(context, { _, hour, minute -> alertTime = "%02d:%02d".format(hour, minute) }, parsed.hour, parsed.minute, false).show()
-                }, Modifier.fillMaxWidth()) { Icon(Icons.Default.Schedule, null); Spacer(Modifier.width(8.dp)); Text("Work starts · ${displayTime(alertTime)}") }
+                Row(verticalAlignment = Alignment.CenterVertically) { Text("Set your own time", Modifier.weight(1f)); Switch(setTime, { setTime = it }) }
+                if (setTime) OutlinedButton(onClick = {
+                    val parsed = runCatching { LocalTime.parse(dueTime) }.getOrDefault(LocalTime.of(19, 0))
+                    TimePickerDialog(context, { _, hour, minute -> dueTime = "%02d:%02d".format(hour, minute) }, parsed.hour, parsed.minute, false).show()
+                }, Modifier.fillMaxWidth()) { Icon(Icons.Default.Schedule, null); Spacer(Modifier.width(8.dp)); Text("Due at · ${displayTime(dueTime)}") }
+                else Text("No time set — due any time that day. Turn on to pick your own time.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 WorkReminderControls(alertSettings, { alertSettings = it }, alertSound) { alertSound = it }
             }
         } },
         confirmButton = { Button(onClick = {
-            scheduleWorkAlerts(context, "task:${task.id}", title, deadline.ifBlank { null }, alertTime, null, alertSettings, alertSound)
-            onSave(TaskUpdate(title.trim(), description.ifBlank { null }, category.trim(), priority, deadline.ifBlank { null }, task.estimatedMinutes)) }, enabled = title.isNotBlank() && category.isNotBlank()) { Icon(Icons.Default.Check, null); Text("Save changes") } },
+            scheduleWorkAlerts(context, "task:${task.id}", title, deadline.ifBlank { null }, if (setTime) dueTime else "09:00", null, alertSettings, alertSound)
+            onSave(TaskUpdate(title.trim(), description.ifBlank { null }, category.trim(), priority, if (deadline.isBlank()) null else if (setTime) "$deadline" + "T" + dueTime else deadline, task.estimatedMinutes)) }, enabled = title.isNotBlank() && category.isNotBlank()) { Icon(Icons.Default.Check, null); Text("Save changes") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } })
 }
 @Composable private fun ChangePasswordDialog(onDismiss: () -> Unit, onChange: (String,String) -> Unit) {
