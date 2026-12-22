@@ -6,6 +6,7 @@ import retrofit2.http.*
 interface TandemApi {
     @POST("api/v1/auth/login") suspend fun login(@Body request: LoginRequest): TokenResponse
     @POST("api/v1/auth/refresh") suspend fun refresh(@Body request: RefreshRequest): TokenResponse
+    @POST("api/v1/auth/register") suspend fun register(@Body request: RegisterRequest): Response<Unit>
     @POST("api/v1/auth/logout") suspend fun logout(): Response<Unit>
     @POST("api/v1/auth/logout-all") suspend fun logoutAll(): Response<Unit>
     @GET("api/v1/auth/me") suspend fun me(): ApiUser

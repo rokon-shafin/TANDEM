@@ -352,25 +352,25 @@ private fun tandemTypography(): Typography {
     )
     return Typography(
         // Stat-card percentage (40px/800, -0.03em) and page titles (26–27px/800, -0.025em).
-        displayLarge = style(40.0, 40.0, FontWeight.ExtraBold, -1.2),
-        displayMedium = style(32.0, 36.0, FontWeight.ExtraBold, -0.8),
-        displaySmall = style(28.0, 32.0, FontWeight.ExtraBold, -0.7),
-        headlineLarge = style(26.0, 30.0, FontWeight.ExtraBold, -0.65),
+        displayLarge = style(36.0, 38.0, FontWeight.ExtraBold, -1.0),
+        displayMedium = style(29.0, 33.0, FontWeight.ExtraBold, -0.7),
+        displaySmall = style(25.0, 29.0, FontWeight.ExtraBold, -0.6),
+        headlineLarge = style(24.0, 28.0, FontWeight.ExtraBold, -0.55),
         // Hero headline (25px/800, -0.02em, line-height 1.18).
-        headlineMedium = style(25.0, 29.5, FontWeight.ExtraBold, -0.5),
-        headlineSmall = style(22.0, 27.0, FontWeight.ExtraBold, -0.33),
+        headlineMedium = style(22.0, 26.0, FontWeight.ExtraBold, -0.44),
+        headlineSmall = style(20.0, 24.0, FontWeight.Bold, -0.3),
         // Sheet title (19px) and section head / greeting (17px).
-        titleLarge = style(19.0, 24.0, FontWeight.ExtraBold, -0.28),
-        titleMedium = style(17.0, 22.0, FontWeight.ExtraBold, -0.17),
-        titleSmall = style(15.0, 20.0, FontWeight.Bold),
+        titleLarge = style(17.0, 21.0, FontWeight.Bold, -0.2),
+        titleMedium = style(15.5, 20.0, FontWeight.Bold, -0.12),
+        titleSmall = style(14.0, 18.0, FontWeight.Bold),
         // Field text (15px/600), row titles and body (13–13.5px/600–700), meta (11.5–12.5px/600).
-        bodyLarge = style(15.0, 22.0, FontWeight.SemiBold),
-        bodyMedium = style(13.5, 19.0, FontWeight.SemiBold),
-        bodySmall = style(12.5, 17.0, FontWeight.SemiBold),
+        bodyLarge = style(14.0, 20.0, FontWeight.SemiBold),
+        bodyMedium = style(13.0, 18.0, FontWeight.Medium),
+        bodySmall = style(12.0, 16.0, FontWeight.Medium),
         // Buttons (13.5px/800), chips (12.5px/700), uppercase labels (11px/800).
-        labelLarge = style(13.5, 18.0, FontWeight.ExtraBold),
-        labelMedium = style(12.5, 16.0, FontWeight.Bold),
-        labelSmall = style(11.0, 14.0, FontWeight.ExtraBold, 0.6)
+        labelLarge = style(13.0, 17.0, FontWeight.Bold),
+        labelMedium = style(12.0, 15.0, FontWeight.SemiBold),
+        labelSmall = style(10.5, 13.0, FontWeight.Bold, 0.5)
     )
 }
 
@@ -441,13 +441,19 @@ private fun TandemSystemBars() {
     val view = LocalView.current
     val window = remember(context) { context.activityOrNull()?.window }
     val colors = MaterialTheme.colorScheme
-    val dark = LocalTandemAppearance.current.isDark
+    val appearance = LocalTandemAppearance.current
+    val dark = appearance.isDark
+    // The hero gradient starts at the very top of every screen (login included),
+    // so the status bar must be painted with the palette gradient start colour —
+    // never the pale page ground, which left a white strip above the blue hero.
+    val heroTop = tandemPaletteFor(appearance.accent).gradient[0]
     SideEffect {
         window?.let {
-            it.statusBarColor = colors.background.toArgb()
+            it.statusBarColor = heroTop.toArgb()
             it.navigationBarColor = colors.background.toArgb()
             WindowCompat.getInsetsController(it, view).apply {
-                isAppearanceLightStatusBars = !dark
+                // Status icons sit on the deep hero colour in every theme/palette.
+                isAppearanceLightStatusBars = false
                 isAppearanceLightNavigationBars = !dark
             }
         }

@@ -28,6 +28,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -58,6 +59,9 @@ import com.tandem.mobile.data.AuthDiagnostics
 internal fun LoginScreenContent(state: AppState, vm: AppViewModel) {
     var email by rememberSaveable { mutableStateOf("") }
     var password by rememberSaveable { mutableStateOf("") }
+    var registering by rememberSaveable { mutableStateOf(false) }
+    var displayName by rememberSaveable { mutableStateOf("") }
+    var invitationCode by rememberSaveable { mutableStateOf("") }
     var brandVisible by remember { mutableStateOf(false) }
     var formVisible by remember { mutableStateOf(false) }
     val reduced = LocalTandemAppearance.current.reduceMotion
@@ -131,6 +135,21 @@ internal fun LoginScreenContent(state: AppState, vm: AppViewModel) {
                 shape = RoundedCornerShape(28.dp)
             ) {
                 Column(Modifier.padding(22.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Text(
+                        if (registering) "Create your account" else "Welcome back",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+                    if (registering) {
+                        OutlinedTextField(
+                            value = displayName,
+                            onValueChange = { displayName = it },
+                            modifier = Modifier.fillMaxWidth(),
+                            label = { Text("Your name") },
+                            singleLine = true,
+                            shape = RoundedCornerShape(16.dp)
+                        )
+                    }
                     OutlinedTextField(
                         value = email,
                         onValueChange = { email = it },
@@ -150,6 +169,17 @@ internal fun LoginScreenContent(state: AppState, vm: AppViewModel) {
                         shape = RoundedCornerShape(16.dp),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password)
                     )
+                    if (registering) {
+                        OutlinedTextField(
+                            value = invitationCode,
+                            onValueChange = { invitationCode = it },
+                            modifier = Modifier.fillMaxWidth(),
+                            label = { Text("Invitation code") },
+                            supportingText = { Text("Ask your workspace admin for an invitation code. Password needs at least 12 characters.") },
+                            singleLine = true,
+                            shape = RoundedCornerShape(16.dp)
+                        )
+                    }
                     state.error?.let { error ->
                         Row(
                             Modifier
@@ -175,12 +205,17 @@ internal fun LoginScreenContent(state: AppState, vm: AppViewModel) {
                     }
                     Button(
                         onClick = {
-                            val span = AuthDiagnostics.start("login_button")
-                            AuthDiagnostics.complete(span)
-                            vm.login(email, password)
+                            if (registering) {
+                                vm.register(email, displayName, password, invitationCode)
+                            } else {
+                                val span = AuthDiagnostics.start("login_button")
+                                AuthDiagnostics.complete(span)
+                                vm.login(email, password)
+                            }
                         },
                         modifier = Modifier.fillMaxWidth().height(52.dp),
-                        enabled = !state.authenticating && email.isNotBlank() && password.isNotBlank(),
+                        enabled = !state.authenticating && email.isNotBlank() && password.isNotBlank() &&
+                            (!registering || (displayName.trim().length >= 2 && invitationCode.isNotBlank() && password.length >= 12)),
                         shape = RoundedCornerShape(16.dp)
                     ) {
                         if (state.authenticating) {
@@ -190,8 +225,17 @@ internal fun LoginScreenContent(state: AppState, vm: AppViewModel) {
                                 color = MaterialTheme.colorScheme.onPrimary
                             )
                         } else {
-                            Text("Sign in", fontWeight = FontWeight.SemiBold)
+                            Text(if (registering) "Create account" else "Sign in", fontWeight = FontWeight.SemiBold)
                         }
+                    }
+                    TextButton(
+                        onClick = { registering = !registering },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            if (registering) "Already have an account? Sign in"
+                            else "Have an invitation? Create an account"
+                        )
                     }
                     Row(
                         Modifier.fillMaxWidth(),
@@ -215,3 +259,4 @@ internal fun LoginScreenContent(state: AppState, vm: AppViewModel) {
         }
     }
 }
+
