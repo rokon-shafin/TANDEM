@@ -25,7 +25,7 @@ val androidKeyAlias = providers.gradleProperty("TANDEM_ANDROID_KEY_ALIAS")
     .orElse(providers.environmentVariable("TANDEM_ANDROID_KEY_ALIAS")).orElse("")
 val androidKeyPassword = providers.gradleProperty("TANDEM_ANDROID_KEY_PASSWORD")
     .orElse(providers.environmentVariable("TANDEM_ANDROID_KEY_PASSWORD")).orElse("")
-val productionApiDefault = "https://tandem-production-68310957.up.railway.app/"
+val productionApiDefault = "https://tandem-35h5.onrender.com/"
 val releaseApiBaseUrl = providers.provider { configuredApiBaseUrl.get().trim().ifBlank { productionApiDefault } }
 // Debug APKs are commonly installed on physical phones, where 10.0.2.2 is not the host laptop.
 // Keep local development available through TANDEM_API_BASE_URL, but make an unconfigured APK usable.
