@@ -62,6 +62,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
@@ -168,10 +169,24 @@ internal fun StaggeredReveal(
 @Composable
 internal fun FeatureHeading(title: String, subtitle: String? = null) {
     // The mockup opens every module with a full-width colour band carrying the screen name.
+    // Compose padding cannot be negative, so widen the header past the page padding
+    // with a layout modifier instead of crashing on a negative padding value.
+    val pagePadding = LocalTandemSpacing.current.pagePadding
     TandemPageHeader(
         title = title,
         subtitle = subtitle,
-        modifier = Modifier.padding(horizontal = (-LocalTandemSpacing.current.pagePadding))
+        modifier = Modifier.layout { measurable, constraints ->
+            val extra = pagePadding.roundToPx() * 2
+            val placeable = measurable.measure(
+                constraints.copy(
+                    minWidth = constraints.maxWidth + extra,
+                    maxWidth = constraints.maxWidth + extra
+                )
+            )
+            layout(constraints.maxWidth, placeable.height) {
+                placeable.place(-extra / 2, 0)
+            }
+        }
     )
 }
 
