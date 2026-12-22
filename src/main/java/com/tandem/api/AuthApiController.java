@@ -5,6 +5,9 @@ import com.tandem.model.UserAccount;
 import com.tandem.repository.MobileSessionRepository;
 import com.tandem.repository.UserAccountRepository;
 import com.tandem.security.LoginRateLimiter;
+import com.tandem.security.PasswordPolicy;
+import com.tandem.security.RegistrationRateLimiter;
+import com.tandem.service.RegistrationService;
 import com.tandem.service.AccountService;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.ResponseEntity;
@@ -25,16 +28,54 @@ public class AuthApiController extends ApiController {
     private final PasswordEncoder passwords;
     private final LoginRateLimiter loginLimiter;
     private final AccountService accounts;
+    private final RegistrationService registration;
+    private final RegistrationRateLimiter registrationLimiter;
 
     public AuthApiController(UserAccountRepository users, MobileSessionRepository sessions,
                              MobileTokenService tokens, PasswordEncoder passwords,
-                             LoginRateLimiter loginLimiter, AccountService accounts) {
+                             LoginRateLimiter loginLimiter, AccountService accounts,
+                             RegistrationService registration, RegistrationRateLimiter registrationLimiter) {
         super(users);
         this.sessions = sessions;
         this.tokens = tokens;
         this.passwords = passwords;
         this.loginLimiter = loginLimiter;
         this.accounts = accounts;
+        this.registration = registration;
+        this.registrationLimiter = registrationLimiter;
+    }
+
+    /**
+     * Invitation-code registration for the Android client, mirroring the web
+     * /register flow: same validation, same RegistrationService (hashed
+     * invitations), same rate limiter and generic failure message.
+     */
+    @PostMapping("/register")
+    ResponseEntity<Void> register(@RequestBody ApiRequests.RegisterRequest request, HttpServletRequest http) {
+        String email = request == null || request.email() == null ? "" : request.email().trim().toLowerCase(java.util.Locale.ROOT);
+        String ip = http.getRemoteAddr();
+        if (registrationLimiter.isBlocked(email, ip)) {
+            throw ApiException.badRequest(RegistrationService.GENERIC_FAILURE);
+        }
+        boolean valid = request != null
+                && email.length() <= 254 && email.contains("@") && !email.startsWith("@") && !email.endsWith("@")
+                && request.displayName() != null && request.displayName().trim().length() >= 2
+                && request.displayName().trim().length() <= 100
+                && PasswordPolicy.isValid(request.password())
+                && request.invitationCode() != null && !request.invitationCode().isBlank()
+                && request.invitationCode().length() <= 80;
+        if (!valid) {
+            registrationLimiter.failed(email, ip);
+            throw ApiException.badRequest(PasswordPolicy.isValid(request == null ? null : request.password())
+                    ? RegistrationService.GENERIC_FAILURE : PasswordPolicy.MESSAGE);
+        }
+        String error = registration.register(email, request.displayName().trim(), request.password(), request.invitationCode());
+        if (error != null) {
+            registrationLimiter.failed(email, ip);
+            throw ApiException.badRequest(error);
+        }
+        registrationLimiter.succeeded(email, ip);
+        return ResponseEntity.status(org.springframework.http.HttpStatus.CREATED).build();
     }
 
     @PostMapping("/login")
@@ -136,3 +177,4 @@ public class AuthApiController extends ApiController {
                 session.getSessionId().equals(currentSessionId));
     }
 }
+

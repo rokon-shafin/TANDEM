@@ -230,6 +230,23 @@ internal class AppViewModel(private val repository: WorkspaceRepository, private
             }
         }
     }
+    fun register(email: String, displayName: String, password: String, invitationCode: String) {
+        if (state.value.authenticating) return
+        mutable.value = state.value.copy(authenticating = true, loading = false, error = null)
+        viewModelScope.launch {
+            try {
+                repository.register(email, displayName, password, invitationCode)
+                mutable.value = mutable.value.copy(authenticating = false)
+                login(email, password)
+            } catch (cancelled: CancellationException) {
+                mutable.value = mutable.value.copy(authenticating = false, error = "Registration was interrupted. Please try again.")
+                throw cancelled
+            } catch (failure: Exception) {
+                mutable.value = mutable.value.copy(authenticating = false, signedIn = false,
+                    error = failure.message?.takeIf { it.isNotBlank() } ?: requestErrorMessage(failure))
+            }
+        }
+    }
     fun logout() {
         invalidateAccountSettings()
         work { repository.logout(); mutable.value = AppState(deviceAppearance = tokens.readDeviceAppearance() ?: mutable.value.deviceAppearance) }

@@ -50,6 +50,15 @@ class WorkspaceRepository(private val api: TandemApi, private val vault: Session
         }
         return tokens
     }
+    suspend fun register(email: String, displayName: String, password: String, invitationCode: String) {
+        val response = api.register(RegisterRequest(email.trim(), displayName.trim(), password, invitationCode.trim()))
+        if (!response.isSuccessful) {
+            val message = runCatching {
+                response.errorBody()?.string()?.let { gson.fromJson(it, ApiError::class.java)?.message }
+            }.getOrNull()
+            throw IllegalStateException(message?.takeIf { it.isNotBlank() } ?: "Unable to register with these details.")
+        }
+    }
     suspend fun logout() {
         val saved = vault.read()
         if (saved != null) {
