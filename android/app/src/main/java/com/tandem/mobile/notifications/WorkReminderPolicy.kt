@@ -15,7 +15,9 @@ data class WorkReminderSettings(
     val beforeMinutes: Int = 15,
     val atStartEnabled: Boolean = true,
     val afterEnabled: Boolean = true,
-    val vibrationEnabled: Boolean = true
+    val vibrationEnabled: Boolean = true,
+    /** Global Settings toggle: play through the alarm stream so it rings on silent. */
+    val ringEvenOnSilent: Boolean = false
 ) {
     /** Clamps the before-offset into the range the UI offers (custom values included). */
     fun normalised(): WorkReminderSettings = copy(beforeMinutes = beforeMinutes.coerceIn(1, 24 * 60))

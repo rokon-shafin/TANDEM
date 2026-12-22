@@ -188,6 +188,16 @@ internal fun WorkReminderSettingsCard(onRequestNotificationPermission: () -> Uni
                 soundChoice = defaults.soundChoice,
                 onSoundChange = { save(defaults.copy(soundChoice = it)) }
             )
+            ReminderSwitchRow("Ring even on silent", defaults.settings.ringEvenOnSilent) {
+                save(defaults.copy(settings = defaults.settings.copy(ringEvenOnSilent = it)))
+            }
+            Text(
+                "When on, work alerts ring through the alarm volume like an alarm clock, " +
+                    "even if the phone is on silent or vibrate. Quiet hours still apply. " +
+                    "Do Not Disturb can still silence alarms depending on your DND settings.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
             Text(
                 "Quiet hours for work alerts",
                 style = MaterialTheme.typography.labelMedium,
