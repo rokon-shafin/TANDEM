@@ -41,5 +41,6 @@
             </intent-filter>
         </receiver>
         <service android:name=".notifications.FocusAlarmPlaybackService" android:exported="false" android:stopWithTask="false" android:foregroundServiceType="mediaPlayback" />
+        <service android:name=".notifications.WorkAlarmPlaybackService" android:exported="false" android:stopWithTask="false" android:foregroundServiceType="mediaPlayback" />
     </application>
 </manifest>

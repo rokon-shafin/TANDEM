@@ -49,6 +49,7 @@ object WorkReminderScheduler {
     private const val KEY_AT_START_ENABLED = "at_start_enabled"
     private const val KEY_AFTER_ENABLED = "after_enabled"
     private const val KEY_VIBRATION = "vibration"
+    private const val KEY_RING_EVEN_ON_SILENT = "ring_even_on_silent"
     private const val KEY_SOUND = "sound"
     private const val KEY_QUIET_START = "quiet_start_minute"
     private const val KEY_QUIET_END = "quiet_end_minute"
@@ -64,7 +65,8 @@ object WorkReminderScheduler {
                 beforeMinutes = prefs.getInt(KEY_BEFORE_MINUTES, 15),
                 atStartEnabled = prefs.getBoolean(KEY_AT_START_ENABLED, true),
                 afterEnabled = prefs.getBoolean(KEY_AFTER_ENABLED, true),
-                vibrationEnabled = prefs.getBoolean(KEY_VIBRATION, true)
+                vibrationEnabled = prefs.getBoolean(KEY_VIBRATION, true),
+                ringEvenOnSilent = prefs.getBoolean(KEY_RING_EVEN_ON_SILENT, false)
             ),
             soundChoice = sound,
             quietStartMinute = prefs.getInt(KEY_QUIET_START, -1).takeIf { it >= 0 },
@@ -81,6 +83,7 @@ object WorkReminderScheduler {
                 .putBoolean(KEY_AT_START_ENABLED, defaults.settings.atStartEnabled)
                 .putBoolean(KEY_AFTER_ENABLED, defaults.settings.afterEnabled)
                 .putBoolean(KEY_VIBRATION, defaults.settings.vibrationEnabled)
+                .putBoolean(KEY_RING_EVEN_ON_SILENT, defaults.settings.ringEvenOnSilent)
                 .putString(KEY_SOUND, defaults.soundChoice.name)
                 .putInt(KEY_QUIET_START, defaults.quietStartMinute ?: -1)
                 .putInt(KEY_QUIET_END, defaults.quietEndMinute ?: -1)
