@@ -29,6 +29,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.animation.core.tween
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -246,7 +247,7 @@ class MainActivity : ComponentActivity() {
     var challengeDialog by remember { mutableStateOf(false) }
     var notebookDialog by remember { mutableStateOf(false) }; var passwordDialog by remember { mutableStateOf(false) }
     Scaffold(containerColor = Color.Transparent, topBar = if (distractionFree) ({ }) else ({
-        TopAppBar(colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface), title = { Column(verticalArrangement = Arrangement.spacedBy(1.dp)) { Text("TANDEM", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp, color = MaterialTheme.colorScheme.primary); Text(if (moreOpen) "Your workspace" else displayModule, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold) } },
+        TopAppBar(colors = TopAppBarDefaults.topAppBarColors(containerColor = (TandemPalettes[appearance.accent] ?: TandemPalettes.getValue("OCEAN")).gradient[0], titleContentColor = Color.White, actionIconContentColor = Color.White), title = { Column(verticalArrangement = Arrangement.spacedBy(1.dp)) { Text("TANDEM", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, letterSpacing = 1.6.sp, color = Color(0xFF48CBF9)); Text(if (moreOpen) "Your workspace" else displayModule, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Color.White) } },
             actions = {
                 IconButton(onClick = { vm.updateAppearance(theme = nextTheme(state.deviceAppearance.theme)) }) {
                     val theme = state.deviceAppearance.theme.uppercase()
@@ -283,13 +284,13 @@ class MainActivity : ComponentActivity() {
             shadowElevation = 0.dp
         ) {
             NavigationBar(
-                containerColor = Color.White,
+                containerColor = MaterialTheme.colorScheme.surface,
                 tonalElevation = 0.dp,
                 modifier = Modifier
                     .height(74.dp)
                     .padding(horizontal = 14.dp, vertical = 8.dp)
-                    .clip(RoundedCornerShape(22.dp))
-                    .border(1.dp, Color(0xFFE3E7F2), RoundedCornerShape(22.dp))
+                    .clip(RoundedCornerShape(24.dp))
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(24.dp))
             ) {
                 primaryModules.forEach { module ->
                     val label = module.label
@@ -323,9 +324,9 @@ class MainActivity : ComponentActivity() {
                         colors = NavigationBarItemDefaults.colors(
                             selectedIconColor = MaterialTheme.colorScheme.primary,
                             selectedTextColor = MaterialTheme.colorScheme.primary,
-                            indicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = .12f),
-                            unselectedIconColor = Color(0xFF8A93A8),
-                            unselectedTextColor = Color(0xFF8A93A8),
+                            indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                            unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
                             disabledIconColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .28f),
                             disabledTextColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .28f)
                         )
@@ -351,9 +352,9 @@ class MainActivity : ComponentActivity() {
                     colors = NavigationBarItemDefaults.colors(
                         selectedIconColor = MaterialTheme.colorScheme.primary,
                         selectedTextColor = MaterialTheme.colorScheme.primary,
-                        indicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = .12f),
-                        unselectedIconColor = Color(0xFF8A93A8),
-                        unselectedTextColor = Color(0xFF8A93A8)
+                        indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 )
             }
@@ -602,7 +603,7 @@ class MainActivity : ComponentActivity() {
         PressableCard(
             modifier = Modifier.fillMaxWidth(),
             onClick = { onOpen(module) },
-            containerColor = if (module.label == currentModule) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLow
+            containerColor = if (module.label == currentModule) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface
         ) {
             Row(Modifier.fillMaxWidth().padding(LocalTandemSpacing.current.cardPadding), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 Box(Modifier.size(46.dp).clip(RoundedCornerShape(16.dp)).background(if (module.label == currentModule) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.primaryContainer), contentAlignment = Alignment.Center) {
@@ -619,10 +620,23 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable private fun ModuleHeading(title: String, subtitle: String? = null, modifier: Modifier = Modifier) {
-    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold, letterSpacing = (-.35).sp)
-        subtitle?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-    }
+    // Preview opens every module with the deep-sea gradient band. Full-bleed is done with a
+    // layout modifier widening past the page padding — never negative padding (Compose crashes).
+    val pagePadding = LocalTandemSpacing.current.pagePadding
+    TandemPageHeader(
+        title = title,
+        subtitle = subtitle,
+        modifier = modifier.layout { measurable, constraints ->
+            val extra = pagePadding.roundToPx() * 2
+            val placeable = measurable.measure(
+                constraints.copy(
+                    minWidth = constraints.maxWidth + extra,
+                    maxWidth = constraints.maxWidth + extra
+                )
+            )
+            layout(constraints.maxWidth, placeable.height) { placeable.place(-extra / 2, 0) }
+        }
+    )
 }
 
 @Composable private fun OverviewScreen(state: AppState, vm: AppViewModel, onAddTask: () -> Unit, onAddPlanner: () -> Unit, onStartFocus: () -> Unit) = PageColumn {
@@ -645,7 +659,7 @@ class MainActivity : ComponentActivity() {
             val focusCreate = quickActions.focus
             val notificationView = sections.notifications
             val insightsView = sections.insights
-            DashboardGreeting(state.displayName, overview.date)
+            DashboardGreeting(state.displayName, overview.date, overview)
             var panelIndex by remember { mutableStateOf(0) }
             if (taskView || notificationView) StaggeredReveal(panelIndex++) { DashboardMetricsCard(overview, taskView, notificationView) }
             if (focusView) StaggeredReveal(panelIndex++) { DashboardFocusSummary(overview, focusCreate, onStartFocus) }
@@ -717,7 +731,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-@Composable private fun DashboardGreeting(displayName: String, date: String) {
+@Composable private fun DashboardGreeting(displayName: String, date: String, overview: OverviewDto) {
     val greeting = when (LocalTime.now().hour) { in 5..11 -> "Good morning"; in 12..16 -> "Good afternoon"; else -> "Good evening" }
     val firstName = displayName.trim().substringBefore(' ').ifBlank { "there" }
     val dateLabel = runCatching { LocalDate.parse(date).format(DateTimeFormatter.ofPattern("EEEE, MMM d", java.util.Locale.getDefault())) }.getOrDefault(date)
@@ -756,19 +770,20 @@ class MainActivity : ComponentActivity() {
             }
             // The mockup sets the day's headline numbers as dark blocks inside the bright header.
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                TandemHeaderTile("OPEN", "7", Modifier.weight(1f))
-                TandemHeaderTile("FOCUS", "25:00", Modifier.weight(1f))
-                TandemHeaderTile("STREAK", "12 d", Modifier.weight(1f))
+                val summary = overview.taskSummary ?: DashboardTaskSummary()
+                TandemHeaderTile("OPEN", "${summary.pending + summary.inProgress}", Modifier.weight(1f), accent = Color(0xFF48CBF9))
+                TandemHeaderTile("FOCUS TODAY", "${overview.focusMinutes} min", Modifier.weight(1f), accent = Color(0xFF2EE6A8))
+                TandemHeaderTile("UNREAD", "${overview.unreadNotifications}", Modifier.weight(1f), accent = Color(0xFF48CBF9))
             }
         }
     }
 }
 
 @Composable private fun DashboardPanel(title: String, subtitle: String, content: @Composable ColumnScope.() -> Unit) {
-    Card(shape = MaterialTheme.shapes.large,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = .55f)),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)) {
+    Card(shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)) {
         Column(Modifier.fillMaxWidth().padding(LocalTandemSpacing.current.cardPadding), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
@@ -781,15 +796,15 @@ class MainActivity : ComponentActivity() {
 
 @Composable private fun TandemCard(
     modifier: Modifier = Modifier,
-    containerColor: Color = MaterialTheme.colorScheme.surfaceContainerLow,
+    containerColor: Color = MaterialTheme.colorScheme.surface,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val elevation = LocalTandemElevation.current
     Card(
         modifier = modifier.then(if (LocalTandemAppearance.current.reduceMotion) Modifier else Modifier.animateContentSize(tween(150))),
-        shape = MaterialTheme.shapes.medium,
+        shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(containerColor = containerColor),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = .42f)),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         elevation = CardDefaults.cardElevation(defaultElevation = elevation.cardElevation),
         content = content
     )
@@ -1063,15 +1078,15 @@ class MainActivity : ComponentActivity() {
     val pageDone = state.tasks.size - pageOpen
     val pageOverdue = state.tasks.count { task -> task.status != "COMPLETED" && task.deadline?.take(10)?.let { runCatching { LocalDate.parse(it).isBefore(pageToday) }.getOrDefault(false) } == true }
     var details by remember { mutableStateOf<TaskDto?>(null) }
-    TandemCard(Modifier.fillMaxWidth(), MaterialTheme.colorScheme.primaryContainer) {
-        Column(Modifier.fillMaxWidth().padding(LocalTandemSpacing.current.cardPadding), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    TandemHero(Modifier.fillMaxWidth()) {
+        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Box(Modifier.size(48.dp).clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surface.copy(alpha = .82f)), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Default.TaskAlt, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(25.dp))
+                Box(Modifier.size(48.dp).clip(RoundedCornerShape(16.dp)).background(Color.White.copy(alpha = .18f)), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Default.TaskAlt, null, tint = Color.White, modifier = Modifier.size(25.dp))
                 }
                 Column(Modifier.weight(1f)) {
-                    Text("YOUR WORKBOARD", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onPrimaryContainer, letterSpacing = 1.sp, fontWeight = FontWeight.Bold)
-                    Text("Tasks & Projects", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onPrimaryContainer, fontWeight = FontWeight.Bold)
+                    Text("YOUR WORKBOARD", style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = .82f), letterSpacing = 1.2.sp, fontWeight = FontWeight.Bold)
+                    Text("Tasks & Projects", style = MaterialTheme.typography.headlineSmall, color = Color.White, fontWeight = FontWeight.Bold)
                 }
                 if (canCreate) FilledTonalButton(onClick = onAdd) { Icon(Icons.Default.Add, null); Text("New") }
             }
@@ -1122,9 +1137,9 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable private fun TaskOverviewStat(label: String, value: Int, modifier: Modifier = Modifier, highlight: Boolean = false) {
-    Column(modifier.clip(RoundedCornerShape(14.dp)).background(if (highlight) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surface.copy(alpha = .72f)).padding(horizontal = 10.dp, vertical = 9.dp), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-        AnimatedCount(value.toLong(), style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold, color = if (highlight) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary))
-        Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Column(modifier.clip(RoundedCornerShape(16.dp)).background(if (highlight) Color(0xFF7A1F24) else TandemDeepNavy.copy(alpha = .92f)).padding(horizontal = 12.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+        AnimatedCount(value.toLong(), style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold, color = if (highlight) Color(0xFFFF8A8E) else Color(0xFF48CBF9)))
+        Text(label, style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = .72f))
     }
 }
 
@@ -1132,13 +1147,12 @@ class MainActivity : ComponentActivity() {
     calendarMode: Boolean, selected: LocalDate, today: LocalDate, itemCount: Int, classCount: Int,
     onPrevious: () -> Unit, onToday: () -> Unit, onNext: () -> Unit, onAdd: (() -> Unit)?
 ) {
-    val background = if (calendarMode) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.primaryContainer
-    val foreground = if (calendarMode) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onPrimaryContainer
-    TandemCard(Modifier.fillMaxWidth(), background) {
-        Column(Modifier.fillMaxWidth().padding(LocalTandemSpacing.current.cardPadding), verticalArrangement = Arrangement.spacedBy(11.dp)) {
+    val foreground = Color.White
+    TandemHero(Modifier.fillMaxWidth()) {
+        Column(verticalArrangement = Arrangement.spacedBy(11.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                Box(Modifier.size(40.dp).clip(RoundedCornerShape(13.dp)).background(MaterialTheme.colorScheme.surface.copy(alpha = .76f)), contentAlignment = Alignment.Center) {
-                    Icon(if (calendarMode) Icons.Default.CalendarMonth else Icons.Default.Schedule, null, tint = MaterialTheme.colorScheme.primary)
+                Box(Modifier.size(40.dp).clip(RoundedCornerShape(13.dp)).background(Color.White.copy(alpha = .18f)), contentAlignment = Alignment.Center) {
+                    Icon(if (calendarMode) Icons.Default.CalendarMonth else Icons.Default.Schedule, null, tint = Color.White)
                 }
                 Column(Modifier.weight(1f)) {
                     Text(if (calendarMode) "MONTH AT A GLANCE" else "YOUR DAILY PLAN", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, color = foreground.copy(alpha = .78f))
@@ -1148,10 +1162,10 @@ class MainActivity : ComponentActivity() {
                 else onAdd?.let { FilledTonalButton(onClick = it) { Icon(Icons.Default.Add, null); Text("Plan") } }
             }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                IconButton(onClick = onPrevious, modifier = Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.surface.copy(alpha = .65f))) { Icon(Icons.Default.ChevronLeft, "Previous ${if (calendarMode) "month" else "day"}") }
-                TextButton(onClick = onToday, modifier = Modifier.weight(1f)) { Text(if (selected == today) "Today" else "Go to today") }
+                IconButton(onClick = onPrevious, modifier = Modifier.clip(CircleShape).background(Color.White.copy(alpha = .18f))) { Icon(Icons.Default.ChevronLeft, "Previous ${if (calendarMode) "month" else "day"}", tint = Color.White) }
+                TextButton(onClick = onToday, modifier = Modifier.weight(1f)) { Text(if (selected == today) "Today" else "Go to today", color = Color.White, fontWeight = FontWeight.Bold) }
                 if (!calendarMode) Text("$itemCount plans · $classCount classes", style = MaterialTheme.typography.labelMedium, color = foreground.copy(alpha = .85f))
-                IconButton(onClick = onNext, modifier = Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.surface.copy(alpha = .65f))) { Icon(Icons.Default.ChevronRight, "Next ${if (calendarMode) "month" else "day"}") }
+                IconButton(onClick = onNext, modifier = Modifier.clip(CircleShape).background(Color.White.copy(alpha = .18f))) { Icon(Icons.Default.ChevronRight, "Next ${if (calendarMode) "month" else "day"}", tint = Color.White) }
             }
         }
     }
@@ -1302,7 +1316,8 @@ class MainActivity : ComponentActivity() {
 @Composable private fun HabitsScreen(state: AppState, vm: AppViewModel, onAddHabit: () -> Unit, onAddRoutine: () -> Unit, onEditRoutine: (RoutineDto) -> Unit, canCreate: Boolean, onEditHabit: (HabitDto) -> Unit) = PageColumn {
     var pendingRoutineDelete by remember { mutableStateOf<RoutineDto?>(null) }
     var pendingHabitDelete by remember { mutableStateOf<HabitDto?>(null) }
-    Row(verticalAlignment = Alignment.CenterVertically) { ModuleHeading("Habits & Routines", "Build consistency with routines and small daily wins.", Modifier.weight(1f)); if (canCreate) FilledTonalButton(onClick = onAddHabit) { Icon(Icons.Default.Add, null); Text("Habit") } }
+    ModuleHeading("Habits & Routines", "Build consistency with routines and small daily wins.")
+    if (canCreate) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) { FilledTonalButton(onClick = onAddHabit) { Icon(Icons.Default.Add, null); Text("New habit") } }
     Text("Build consistency and keep your weekly schedule visible.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     val habitToday = accountToday(state.timezone)
     val activeHabits = state.habits.filterNot { it.paused || it.archived }
@@ -1400,13 +1415,13 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    TandemCard(Modifier.fillMaxWidth(), MaterialTheme.colorScheme.primaryContainer) {
-        Row(Modifier.fillMaxWidth().padding(LocalTandemSpacing.current.cardPadding), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(13.dp)) {
-            Box(Modifier.size(48.dp).clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surface.copy(alpha = .8f)), contentAlignment = Alignment.Center) { Icon(Icons.Default.CenterFocusStrong, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(26.dp)) }
+    Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp)).background(Brush.verticalGradient(listOf(Color(0xFF17135F), Color(0xFF262190), Color(0xFF6D5EF0))))) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 22.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(13.dp)) {
+            Box(Modifier.size(48.dp).clip(RoundedCornerShape(16.dp)).background(Color.White.copy(alpha = .18f)), contentAlignment = Alignment.Center) { Icon(Icons.Default.CenterFocusStrong, null, tint = Color.White, modifier = Modifier.size(26.dp)) }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("FOCUS ROOM", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onPrimaryContainer, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
-                Text("Focus", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onPrimaryContainer, fontWeight = FontWeight.Bold)
-                Text("Protect your attention, one session at a time.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                Text("FOCUS ROOM", style = MaterialTheme.typography.labelSmall, color = Color(0xFF9B8CFF), fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
+                Text("Focus", style = MaterialTheme.typography.headlineSmall, color = Color.White, fontWeight = FontWeight.Bold)
+                Text("Protect your attention, one session at a time.", style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = .82f))
             }
             if (current != null) IconButton(onClick = onToggleDistractionFree) { Icon(if (distractionFree) Icons.Default.FullscreenExit else Icons.Default.Fullscreen, if (distractionFree) "Exit focus mode" else "Enter distraction-free focus") }
         }
@@ -2308,7 +2323,7 @@ private fun appearanceOptionLabel(value: String?): String = value.orEmpty().lowe
     val actions = habitActions(habit, today)
     val history = habitHistory(habit, today)
     var showHistory by remember(habit.id) { mutableStateOf(false) }
-    Card(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) { Column(Modifier.fillMaxWidth().padding(LocalTandemSpacing.current.cardPadding), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) { Column(Modifier.fillMaxWidth().padding(LocalTandemSpacing.current.cardPadding), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) { Text(habit.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold); Text("${habit.category} · ${habit.frequency.replace('_', ' ').lowercase().replaceFirstChar { it.uppercase() }} · ${habit.ownerName}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             if (habit.paused) AssistChip(onClick = {}, label = { Text("Paused") })
@@ -2355,7 +2370,7 @@ private fun appearanceOptionLabel(value: String?): String = value.orEmpty().lowe
 @Composable private fun MetricCard(title: String, value: String, modifier: Modifier = Modifier) { TandemCard(modifier) { Column(Modifier.padding(LocalTandemSpacing.current.cardPadding), verticalArrangement = Arrangement.spacedBy(4.dp)) { Text(title, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant); Text(value, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary) } } }
 @Composable private fun ProgressCard(label: String, value: Int, max: Int) { TandemCard { Column(Modifier.fillMaxWidth().padding(LocalTandemSpacing.current.cardPadding), verticalArrangement = Arrangement.spacedBy(8.dp)) { Row { Text(label, Modifier.weight(1f)); Text(value.toString(), fontWeight = FontWeight.SemiBold) }; LinearProgressIndicator(progress = { (value.toFloat() / max.coerceAtLeast(1)).coerceIn(0f,1f) }, Modifier.fillMaxWidth()) } } }
 @Composable private fun EmptyCard(message: String) { TandemCard(Modifier.fillMaxWidth()) { Row(Modifier.fillMaxWidth().padding(LocalTandemSpacing.current.cardPadding), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) { Icon(Icons.Default.Inbox, null, tint = MaterialTheme.colorScheme.primary); Text(message, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium) } } }
-@Composable private fun SectionTitle(text: String) { Text(text, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 4.dp)) }
+@Composable private fun SectionTitle(text: String) { Text(text.uppercase(), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, letterSpacing = 1.1.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp)) }
 @Composable private fun Avatar(name: String) { Box(Modifier.size(40.dp).clip(CircleShape).background(MaterialTheme.colorScheme.secondaryContainer), contentAlignment = Alignment.Center) { Text(name.take(1).uppercase(), color = MaterialTheme.colorScheme.onSecondaryContainer, fontWeight = FontWeight.Bold) } }
 @Composable private fun PageColumn(content: @Composable ColumnScope.() -> Unit) {
     val spacing = LocalTandemSpacing.current
