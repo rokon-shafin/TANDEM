@@ -4,6 +4,7 @@ import android.os.Bundle
 import android.app.TimePickerDialog
 import android.app.DatePickerDialog
 import androidx.activity.ComponentActivity
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -71,7 +72,7 @@ import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
     private val vm by viewModels<AppViewModel> { AppViewModelFactory((application as TandemApplication).repository, (application as TandemApplication).tokens) }
-    override fun onCreate(savedInstanceState: Bundle?) { super.onCreate(savedInstanceState); setContent { TandemApp(vm, intent?.getBooleanExtra(EXTRA_OPEN_NOTIFICATIONS, false) == true) } }
+    override fun onCreate(savedInstanceState: Bundle?) { super.onCreate(savedInstanceState); enableEdgeToEdge(); setContent { TandemApp(vm, intent?.getBooleanExtra(EXTRA_OPEN_NOTIFICATIONS, false) == true) } }
     override fun onNewIntent(intent: android.content.Intent) { super.onNewIntent(intent); setIntent(intent); if (intent.getBooleanExtra(EXTRA_OPEN_NOTIFICATIONS, false)) vm.select("Notifications") }
     companion object { const val EXTRA_OPEN_NOTIFICATIONS = "tandem_open_notifications" }
 }
@@ -100,8 +101,8 @@ class MainActivity : ComponentActivity() {
         Surface(Modifier.fillMaxSize(), color = Color.Transparent) {
             Box(Modifier.fillMaxSize()) {
                 when {
-                    !state.signedIn -> LoginScreen(state, vm)
-                    !state.accessLoaded -> AccessMatrixScreen(state, vm)
+                    !state.signedIn -> Box(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) { LoginScreen(state, vm) }
+                    !state.accessLoaded -> Box(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) { AccessMatrixScreen(state, vm) }
                     else -> WorkspaceScreen(state, vm) { if (android.os.Build.VERSION.SDK_INT >= 33) notificationPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS) else appContext.startActivity(android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, appContext.packageName)) }
                 }
                 // Toasts float above everything, including the navigation bar.
@@ -246,51 +247,13 @@ class MainActivity : ComponentActivity() {
     var learningDialog by remember { mutableStateOf(false) }
     var challengeDialog by remember { mutableStateOf(false) }
     var notebookDialog by remember { mutableStateOf(false) }; var passwordDialog by remember { mutableStateOf(false) }
-    Scaffold(containerColor = Color.Transparent, topBar = if (distractionFree) ({ }) else ({
-        // Preview has no solid app bar band: the screen hero starts at the top and
-        // theme / notifications / account float as circular surface buttons on the
-        // page ground, so the header never fights the hero gradient below it.
-        Row(
-            Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 18.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surface, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
-                IconButton(onClick = { vm.updateAppearance(theme = nextTheme(state.deviceAppearance.theme)) }) {
-                    val theme = state.deviceAppearance.theme.uppercase()
-                    val themeIcon = when (theme) {
-                        "LIGHT" -> Icons.Default.LightMode
-                        "DARK" -> Icons.Default.DarkMode
-                        "GRADIENT" -> Icons.Default.Palette
-                        else -> Icons.Default.SettingsBrightness
-                    }
-                    Icon(themeIcon, contentDescription = "Change appearance · ${theme.lowercase()}", tint = MaterialTheme.colorScheme.onSurface)
-                }
-            }
-            if (visibleModules.any { it.label == "Notifications" }) Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surface, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
-                IconButton(onClick = { visibleModules.firstOrNull { it.label == "Notifications" }?.let { moreOpen = false; vm.select(it.label); navController.navigate(it.route) { launchSingleTop = true } } }) { BadgedBox(badge = { if (state.notificationUnread > 0) Badge { Text(if (state.notificationUnread > 9) "9+" else state.notificationUnread.toString()) } }) { Icon(Icons.Default.NotificationsNone, "Notifications", tint = MaterialTheme.colorScheme.onSurface) } }
-            }
-            Box {
-                Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surface, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
-                    IconButton(onClick = { accountMenu = true }) { Icon(Icons.Default.AccountCircle, "Account options", tint = MaterialTheme.colorScheme.onSurface) }
-                }
-                DropdownMenu(expanded = accountMenu, onDismissRequest = { accountMenu = false }) {
-                    Text(state.displayName, Modifier.padding(horizontal = 16.dp, vertical = 12.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    HorizontalDivider()
-                    if (visibleModules.any { it.label == "Settings" }) DropdownMenuItem(text = { Text("Settings") }, leadingIcon = { Icon(Icons.Default.Settings, null) }, onClick = {
-                        accountMenu = false
-                        visibleModules.firstOrNull { it.label == "Settings" }?.let { module -> moreOpen = false; vm.select(module.label); navController.navigate(module.route) { launchSingleTop = true } }
-                    })
-                    DropdownMenuItem(text = { Text("Refresh data") }, leadingIcon = { Icon(Icons.Default.Refresh, null) }, onClick = { accountMenu = false; vm.refresh() })
-                    DropdownMenuItem(text = { Text("Sign out") }, leadingIcon = { Icon(Icons.Default.Logout, null) }, onClick = { accountMenu = false; vm.logout() })
-                }
-            }
-        }
-    }), bottomBar = if (distractionFree) ({ }) else ({
+    Box(Modifier.fillMaxSize()) {
+    Scaffold(containerColor = Color.Transparent, bottomBar = if (distractionFree) ({ }) else ({
         val primaryModules = mobileNavigationModules(visibleModules)
         // The mockup floats the navigation as a rounded white bar with a hairline border,
         // sitting on the pale page ground rather than spanning the full width edge to edge.
         Surface(
+            modifier = Modifier.navigationBarsPadding(),
             color = Color.Transparent,
             tonalElevation = 0.dp,
             shadowElevation = 0.dp
@@ -461,6 +424,48 @@ class MainActivity : ComponentActivity() {
                 composable("no-access") { ModuleUnavailableScreen() }
             }
         }
+    }
+    if (!distractionFree) {
+        // Planned preview design: no app bar. Theme / notifications / account sit
+        // inside each screen's gradient hero, top-right, as frosted 42dp tiles
+        // aligned to the hero's 20dp padding; heroes reserve the top space.
+        Row(
+            Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = 10.dp, end = 20.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Surface(shape = RoundedCornerShape(14.dp), color = Color.White.copy(alpha = .18f), border = BorderStroke(1.dp, Color.White.copy(alpha = .30f))) {
+                IconButton(onClick = { vm.updateAppearance(theme = nextTheme(state.deviceAppearance.theme)) }, modifier = Modifier.size(42.dp)) {
+                    val theme = state.deviceAppearance.theme.uppercase()
+                    val themeIcon = when (theme) {
+                        "LIGHT" -> Icons.Default.LightMode
+                        "DARK" -> Icons.Default.DarkMode
+                        "GRADIENT" -> Icons.Default.Palette
+                        else -> Icons.Default.SettingsBrightness
+                    }
+                    Icon(themeIcon, contentDescription = "Change appearance · ${theme.lowercase()}", tint = Color.White, modifier = Modifier.size(21.dp))
+                }
+            }
+            if (visibleModules.any { it.label == "Notifications" }) Surface(shape = RoundedCornerShape(14.dp), color = Color.White.copy(alpha = .18f), border = BorderStroke(1.dp, Color.White.copy(alpha = .30f))) {
+                IconButton(onClick = { visibleModules.firstOrNull { it.label == "Notifications" }?.let { moreOpen = false; vm.select(it.label); navController.navigate(it.route) { launchSingleTop = true } } }, modifier = Modifier.size(42.dp)) { BadgedBox(badge = { if (state.notificationUnread > 0) Badge { Text(if (state.notificationUnread > 9) "9+" else state.notificationUnread.toString()) } }) { Icon(Icons.Default.NotificationsNone, "Notifications", tint = Color.White, modifier = Modifier.size(21.dp)) } }
+            }
+            Box {
+                Surface(shape = RoundedCornerShape(14.dp), color = Color.White.copy(alpha = .18f), border = BorderStroke(1.dp, Color.White.copy(alpha = .30f))) {
+                    IconButton(onClick = { accountMenu = true }, modifier = Modifier.size(42.dp)) { Icon(Icons.Default.AccountCircle, "Account options", tint = Color.White, modifier = Modifier.size(21.dp)) }
+                }
+                DropdownMenu(expanded = accountMenu, onDismissRequest = { accountMenu = false }) {
+                    Text(state.displayName, Modifier.padding(horizontal = 16.dp, vertical = 12.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    HorizontalDivider()
+                    if (visibleModules.any { it.label == "Settings" }) DropdownMenuItem(text = { Text("Settings") }, leadingIcon = { Icon(Icons.Default.Settings, null) }, onClick = {
+                        accountMenu = false
+                        visibleModules.firstOrNull { it.label == "Settings" }?.let { module -> moreOpen = false; vm.select(module.label); navController.navigate(module.route) { launchSingleTop = true } }
+                    })
+                    DropdownMenuItem(text = { Text("Refresh data") }, leadingIcon = { Icon(Icons.Default.Refresh, null) }, onClick = { accountMenu = false; vm.refresh() })
+                    DropdownMenuItem(text = { Text("Sign out") }, leadingIcon = { Icon(Icons.Default.Logout, null) }, onClick = { accountMenu = false; vm.logout() })
+                }
+            }
+        }
+    }
     }
     if (taskDialog) CreateTaskDialog(onDismiss = { taskDialog = false }, onCreate = { title, category, priority, date -> vm.createTask(title, category, priority, date, taskRefreshModule); taskDialog = false })
     taskToEdit?.let { selected -> EditTaskDialog(selected, { taskToEdit = null }) { value -> vm.updateTask(selected.id, value); taskToEdit = null } }
@@ -1877,7 +1882,7 @@ private fun durationLabel(start: String?, end: String?): String {
                 .background(Brush.radialGradient(listOf(Color(0xFF3EC5F7).copy(alpha = .30f), Color.Transparent)))
         )
         Column(
-            Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 22.dp),
+            Modifier.fillMaxWidth().padding(start = 22.dp, end = 22.dp, top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 62.dp, bottom = 22.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
@@ -3177,7 +3182,7 @@ private fun appearanceOptionLabel(value: String?): String = value.orEmpty().lowe
 
 @Composable private fun PageColumn(content: @Composable ColumnScope.() -> Unit) {
     val spacing = LocalTandemSpacing.current
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).imePadding().padding(horizontal = spacing.pagePadding, vertical = spacing.pagePadding), verticalArrangement = Arrangement.spacedBy(spacing.pageGap), content = content)
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).imePadding().padding(start = spacing.pagePadding, end = spacing.pagePadding, bottom = spacing.pagePadding), verticalArrangement = Arrangement.spacedBy(spacing.pageGap), content = content)
 }
 private fun iconFor(module: String) = when (module) {
     "Today" -> Icons.Default.Dashboard

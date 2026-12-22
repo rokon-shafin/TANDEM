@@ -19,6 +19,9 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -150,7 +153,7 @@ internal fun FeaturePage(content: @Composable ColumnScope.() -> Unit) {
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .imePadding()
-            .padding(horizontal = spacing.pagePadding, vertical = spacing.pagePadding),
+            .padding(start = spacing.pagePadding, end = spacing.pagePadding, bottom = spacing.pagePadding),
         verticalArrangement = Arrangement.spacedBy(spacing.pageGap),
         content = content
     )
@@ -363,7 +366,7 @@ private fun FeatureHero(
             .fillMaxWidth()
             .clip(RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp))
             .background(previewGradient())
-            .padding(horizontal = 20.dp, vertical = 22.dp),
+            .padding(start = 20.dp, end = 20.dp, top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 62.dp, bottom = 22.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

@@ -20,7 +20,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
@@ -109,7 +112,7 @@ internal fun TandemHeroDiscs(modifier: Modifier = Modifier) {
         val center = Offset(size.width - 40.dp.toPx(), 10.dp.toPx())
         drawCircle(
             brush = Brush.radialGradient(
-                colors = listOf(Color.White.copy(alpha = .14f), Color.Transparent),
+                colors = listOf(Color.White.copy(alpha = .10f), Color.White.copy(alpha = 0f)),
                 center = center,
                 radius = 85.dp.toPx()
             ),
@@ -120,7 +123,7 @@ internal fun TandemHeroDiscs(modifier: Modifier = Modifier) {
             color = Color.White,
             radius = 130.dp.toPx(),
             center = center,
-            alpha = .22f,
+            alpha = .18f,
             style = Stroke(width = 1.5.dp.toPx())
         )
         drawCircle(
@@ -151,7 +154,11 @@ internal fun TandemHero(
             .background(rememberTandemHeroBrush())
     ) {
         TandemHeroDiscs()
-        Column(Modifier.padding(horizontal = 20.dp, vertical = 22.dp), content = content)
+        // Top reserve: status bar + the overlaid frosted action row (42dp) that
+        // WorkspaceScreen draws inside the hero, preview-style. Hero content
+        // starts below the actions, never underneath them.
+        val heroTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 62.dp
+        Column(Modifier.padding(start = 20.dp, end = 20.dp, top = heroTop, bottom = 22.dp), content = content)
     }
 }
 
@@ -303,8 +310,9 @@ internal fun TandemPageHeader(
             .background(rememberTandemHeroBrush())
     ) {
         TandemHeroDiscs()
+        val heroTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 62.dp
         Column(
-            Modifier.padding(horizontal = 20.dp, vertical = 22.dp),
+            Modifier.padding(start = 20.dp, end = 20.dp, top = heroTop, bottom = 22.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
