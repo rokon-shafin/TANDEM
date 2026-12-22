@@ -9,18 +9,22 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -33,6 +37,24 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.ChevronLeft
+import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Flag
+import androidx.compose.material.icons.filled.Lightbulb
+import androidx.compose.material.icons.filled.List
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.RadioButtonUnchecked
+import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.School
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.ViewWeek
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.MenuBook
@@ -68,6 +90,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -85,9 +108,11 @@ import com.tandem.mobile.data.StudyPageRevisionDto
 import com.tandem.mobile.data.TimeTrackerDto
 import com.tandem.mobile.data.WeeklyPlanDto
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlinx.coroutines.delay
 
 /**
  * Screens for the workspace modules that the web application exposes but the phone client used to
@@ -285,19 +310,303 @@ private fun formatDuration(seconds: Long): String {
     return if (hours > 0) "%d:%02d:%02d".format(hours, minutes, secs) else "%02d:%02d".format(minutes, secs)
 }
 
+
+// ---- preview layout building blocks -------------------------------------------------
+// Structure mirrors the approved preview: gradient hero with a kicker, navy KPI
+// tiles, uppercase section labels, tag chips, gradient progress and a dashed
+// add button. Colours come from the active palette / colour scheme so both
+// light and dark modes stay correct; no surface is hardcoded white.
+
+private val PreviewSky = Color(0xFF3EC5F7)
+private val PreviewIndigo = Color(0xFF6D5EF0)
+private val PreviewMint = Color(0xFF17B97B)
+private val PreviewAmber = Color(0xFFF59E0B)
+private val PreviewEmber = Color(0xFFE8613C)
+
+/** Widens a hero past the page padding without negative padding (see FeatureHeading). */
+@Composable
+private fun Modifier.widenToPageEdge(): Modifier {
+    val pagePadding = LocalTandemSpacing.current.pagePadding
+    return this.layout { measurable, constraints ->
+        val extra = pagePadding.roundToPx() * 2
+        val placeable = measurable.measure(
+            constraints.copy(
+                minWidth = constraints.maxWidth + extra,
+                maxWidth = constraints.maxWidth + extra
+            )
+        )
+        layout(constraints.maxWidth, placeable.height) {
+            placeable.place(-extra / 2, 0)
+        }
+    }
+}
+
+@Composable
+private fun previewGradient(): Brush {
+    val palette = TandemPalettes[LocalTandemAppearance.current.accent]
+        ?: TandemPalettes.getValue("OCEAN")
+    return Brush.verticalGradient(palette.gradient)
+}
+
+/** Gradient hero heading: kicker, title, subtitle, optional trailing pill. */
+@Composable
+private fun FeatureHero(
+    kicker: String,
+    title: String,
+    subtitle: String,
+    trailingLabel: String? = null,
+    onTrailing: (() -> Unit)? = null
+) {
+    Column(
+        Modifier
+            .widenToPageEdge()
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp))
+            .background(previewGradient())
+            .padding(horizontal = 20.dp, vertical = 22.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                kicker.uppercase(Locale.getDefault()),
+                Modifier.weight(1f),
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.ExtraBold,
+                letterSpacing = 1.4.sp,
+                color = Color.White.copy(alpha = 0.78f)
+            )
+            if (trailingLabel != null && onTrailing != null) {
+                Box(
+                    Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(Color.White.copy(alpha = 0.18f))
+                        .clickable { onTrailing() }
+                        .padding(horizontal = 14.dp, vertical = 8.dp)
+                ) {
+                    Text(
+                        trailingLabel,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = Color.White
+                    )
+                }
+            }
+        }
+        Text(
+            title,
+            style = MaterialTheme.typography.headlineMedium,
+            fontWeight = FontWeight.Bold,
+            color = Color.White
+        )
+        Text(
+            subtitle,
+            style = MaterialTheme.typography.bodySmall,
+            color = Color.White.copy(alpha = 0.85f)
+        )
+    }
+}
+
+/** Uppercase section label with an optional trailing count, as in the preview. */
+@Composable
+private fun SectionLabel(text: String, count: String? = null) {
+    Row(
+        Modifier.fillMaxWidth().padding(top = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text.uppercase(Locale.getDefault()),
+            Modifier.weight(1f),
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.ExtraBold,
+            letterSpacing = 1.3.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        count?.let {
+            Text(
+                it,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary
+            )
+        }
+    }
+}
+
+/** Navy KPI tile: icon, big value, uppercase label. Value is always real data. */
+@Composable
+private fun KpiTile(icon: ImageVector, value: String, label: String, modifier: Modifier = Modifier) {
+    val palette = TandemPalettes[LocalTandemAppearance.current.accent]
+        ?: TandemPalettes.getValue("OCEAN")
+    Column(
+        modifier
+            .clip(RoundedCornerShape(18.dp))
+            .background(palette.gradient.first())
+            .padding(horizontal = 12.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        Icon(icon, null, tint = PreviewSky, modifier = Modifier.size(17.dp))
+        Text(
+            value,
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.ExtraBold,
+            color = Color.White,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Text(
+            label.uppercase(Locale.getDefault()),
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.ExtraBold,
+            letterSpacing = 0.7.sp,
+            color = Color.White.copy(alpha = 0.62f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+private fun TagChip(text: String, color: Color) {
+    Box(
+        Modifier
+            .clip(RoundedCornerShape(7.dp))
+            .background(color.copy(alpha = 0.14f))
+            .padding(horizontal = 8.dp, vertical = 3.dp)
+    ) {
+        Text(
+            text,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.ExtraBold,
+            color = color,
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+private fun IconTile(icon: ImageVector, color: Color, size: androidx.compose.ui.unit.Dp = 42.dp) {
+    Box(
+        Modifier.size(size).clip(RoundedCornerShape(14.dp)).background(color.copy(alpha = 0.14f)),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(icon, null, tint = color, modifier = Modifier.size(20.dp))
+    }
+}
+
+/** Gradient progress bar on a muted track, as in the preview. */
+@Composable
+private fun PreviewProgress(fraction: Float, modifier: Modifier = Modifier) {
+    Box(
+        modifier
+            .fillMaxWidth()
+            .height(8.dp)
+            .clip(RoundedCornerShape(999.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+    ) {
+        Box(
+            Modifier
+                .fillMaxHeight()
+                .fillMaxWidth(fraction.coerceIn(0f, 1f))
+                .clip(RoundedCornerShape(999.dp))
+                .background(
+                    Brush.horizontalGradient(
+                        listOf(MaterialTheme.colorScheme.primary, PreviewSky, Color(0xFF2EE6A8))
+                    )
+                )
+        )
+    }
+}
+
+/** Dashed-outline add button (solid hairline approximation) on a soft tint. */
+@Composable
+private fun PreviewAddButton(text: String, onClick: () -> Unit) {
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .height(52.dp)
+            .clip(RoundedCornerShape(17.dp))
+            .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f))
+            .border(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f), RoundedCornerShape(17.dp))
+            .clickable { onClick() },
+        contentAlignment = Alignment.Center
+    ) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(Icons.Default.Add, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(17.dp))
+            Text(
+                text,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.ExtraBold,
+                color = MaterialTheme.colorScheme.primary
+            )
+        }
+    }
+}
+
+/** Centred empty state with a bold headline, as in the preview. */
+@Composable
+private fun PreviewEmpty(title: String, message: String) {
+    FeatureCard(Modifier.fillMaxWidth()) {
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 30.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Icon(Icons.Default.AutoAwesome, null, tint = MaterialTheme.colorScheme.primary)
+            Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+            Text(
+                message,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+private fun prettyEnum(value: String?): String =
+    value?.lowercase()?.replace('_', ' ')?.replaceFirstChar { it.uppercase() } ?: ""
+
+private fun formatMinutesShort(minutes: Long): String {
+    val total = minutes.coerceAtLeast(0)
+    val hours = total / 60
+    val mins = total % 60
+    return if (hours > 0) "${hours}h ${mins}m" else "${mins}m"
+}
+
+
 // ---- journal ------------------------------------------------------------------------
 
 @Composable
 internal fun JournalScreen(state: AppState, vm: AppViewModel, onAdd: () -> Unit) = FeaturePage {
-    FeatureHeading("Journal", "Private reflections and daily notes")
-    if (state.journalEntries.isEmpty()) {
-        FeatureEmpty("No journal entries yet. Capture a thought to get started.")
+    FeatureHero(
+        kicker = "Private",
+        title = "Journal",
+        subtitle = "Yours only — never shared with the workspace unless you say so."
+    )
+    val entries = state.journalEntries
+    val thisMonth = LocalDate.now().toString().take(7)
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+        KpiTile(Icons.Default.MenuBook, entries.size.toString(), "Entries", Modifier.weight(1f))
+        KpiTile(Icons.Default.Lock, entries.count { it.hiddenFromMembers }.toString(), "Private", Modifier.weight(1f))
+        KpiTile(
+            Icons.Default.CalendarMonth,
+            entries.count { it.date.take(7) == thisMonth }.toString(),
+            "This month",
+            Modifier.weight(1f)
+        )
+    }
+    TagChip("Private by default · locked to your account", PreviewIndigo)
+    SectionLabel("Entries", if (entries.isEmpty()) null else entries.size.toString())
+    if (entries.isEmpty()) {
+        PreviewEmpty("No entries yet", "Capture a thought to get started.")
     } else {
-        state.journalEntries.forEachIndexed { index, entry ->
+        entries.forEachIndexed { index, entry ->
             StaggeredReveal(index) { JournalEntryCard(entry, vm) }
         }
     }
-    OutlinedButton(onClick = onAdd, modifier = Modifier.fillMaxWidth()) { Text("New entry") }
+    PreviewAddButton("Write tonight's entry", onAdd)
 }
 
 @Composable
@@ -305,30 +614,39 @@ private fun JournalEntryCard(entry: JournalEntryDto, vm: AppViewModel) {
     var expanded by rememberSaveable(entry.id) { mutableStateOf(false) }
     var editing by remember { mutableStateOf(false) }
     FeatureCard(Modifier.fillMaxWidth()) {
-        Column(Modifier.fillMaxWidth().padding(LocalTandemSpacing.current.cardPadding), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(entry.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Column(Modifier.fillMaxWidth().padding(LocalTandemSpacing.current.cardPadding), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Text(
-                        buildString {
-                            append(formatDate(entry.date))
-                            entry.mood?.let { append(" · ").append(it.lowercase().replaceFirstChar { c -> c.uppercase() }) }
-                            if (entry.hiddenFromMembers) append(" · Private")
-                        },
-                        style = MaterialTheme.typography.labelMedium,
+                        formatDate(entry.date).uppercase(Locale.getDefault()),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = 0.9.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                    Text(entry.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
+                entry.mood?.let { TagChip(prettyEnum(it), PreviewMint) }
                 if (entry.canEdit) {
                     IconButton(onClick = { editing = true }) { Icon(Icons.Default.MenuBook, "Edit entry") }
                 }
             }
+            if (entry.hiddenFromMembers) TagChip("Private", PreviewIndigo)
             AnimatedVisibility(
                 visible = expanded,
                 enter = TandemMotion.expand(),
                 exit = TandemMotion.collapse()
             ) {
                 Text(entry.content, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+            }
+            if (!expanded && entry.content.isNotBlank()) {
+                Text(
+                    entry.content,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TextButton(onClick = { expanded = !expanded }) { Text(if (expanded) "Collapse" else "Read") }
@@ -391,50 +709,70 @@ internal fun JournalEditorDialog(
     )
 }
 
+
 // ---- knowledge ----------------------------------------------------------------------
 
 @Composable
 internal fun KnowledgeScreen(state: AppState, vm: AppViewModel, onAdd: () -> Unit) = FeaturePage {
-    FeatureHeading("Knowledge", "Notes, links and references")
+    FeatureHero(
+        kicker = "Second brain",
+        title = "Knowledge",
+        subtitle = "Everything you've written down, findable in one search."
+    )
     var query by rememberSaveable(state.knowledgeQuery) { mutableStateOf(state.knowledgeQuery) }
     OutlinedTextField(
         value = query,
         onValueChange = { query = it },
-        label = { Text("Search") },
+        label = { Text("Search notes, tags, ideas…") },
         singleLine = true,
         modifier = Modifier.fillMaxWidth(),
+        leadingIcon = { Icon(Icons.Default.Search, null) },
         trailingIcon = {
             TextButton(onClick = { vm.searchKnowledge(query) }) { Text("Go") }
         }
     )
-    if (state.knowledgeItems.isEmpty()) {
-        FeatureEmpty("No notes match. Capture a reference to get started.")
+    val items = state.knowledgeItems
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+        KpiTile(Icons.Default.Lightbulb, items.size.toString(), "Notes", Modifier.weight(1f))
+        KpiTile(
+            Icons.Default.List,
+            items.mapNotNull { it.category?.takeIf { c -> c.isNotBlank() } }.distinct().size.toString(),
+            "Categories",
+            Modifier.weight(1f)
+        )
+        KpiTile(
+            Icons.Default.MenuBook,
+            items.count { !it.url.isNullOrBlank() }.toString(),
+            "Links",
+            Modifier.weight(1f)
+        )
+    }
+    SectionLabel("Notes", if (items.isEmpty()) null else items.size.toString())
+    if (items.isEmpty()) {
+        PreviewEmpty("Nothing found", "No notes match. Capture a reference to get started.")
     } else {
-        state.knowledgeItems.forEachIndexed { index, item ->
+        items.forEachIndexed { index, item ->
             StaggeredReveal(index) { KnowledgeCard(item, vm) }
         }
     }
-    OutlinedButton(onClick = onAdd, modifier = Modifier.fillMaxWidth()) { Text("New note") }
+    PreviewAddButton("New knowledge note", onAdd)
 }
 
 @Composable
 private fun KnowledgeCard(item: KnowledgeItemDto, vm: AppViewModel) {
     var expanded by rememberSaveable(item.id) { mutableStateOf(false) }
     FeatureCard(Modifier.fillMaxWidth()) {
-        Column(Modifier.fillMaxWidth().padding(LocalTandemSpacing.current.cardPadding), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(Modifier.fillMaxWidth().padding(LocalTandemSpacing.current.cardPadding), verticalArrangement = Arrangement.spacedBy(7.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(item.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Text(
-                        listOfNotNull(item.type?.lowercase()?.replaceFirstChar { c -> c.uppercase() }, item.category).joinToString(" · "),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    item.category?.takeIf { it.isNotBlank() }?.let { TagChip(it, MaterialTheme.colorScheme.primary) }
+                    item.type?.takeIf { it.isNotBlank() }?.let { TagChip(prettyEnum(it), PreviewAmber) }
                 }
                 if (item.canDelete) {
-                    IconButton(onClick = { vm.deleteKnowledgeItem(item.id) }) { Icon(Icons.Default.Check, "Delete note") }
+                    IconButton(onClick = { vm.deleteKnowledgeItem(item.id) }) { Icon(Icons.Default.DeleteOutline, "Delete note") }
                 }
             }
+            Text(item.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
             AnimatedVisibility(
                 visible = expanded,
                 enter = TandemMotion.expand(),
@@ -452,117 +790,282 @@ private fun KnowledgeCard(item: KnowledgeItemDto, vm: AppViewModel) {
                     }
                 }
             }
+            if (!expanded) {
+                item.content?.takeIf { it.isNotBlank() }?.let {
+                    Text(
+                        it,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
             TextButton(onClick = { expanded = !expanded }) { Text(if (expanded) "Collapse" else "Open") }
         }
     }
 }
+
 
 // ---- time tracking -----------------------------------------------------------------
 
 @Composable
 internal fun TimeTrackingScreen(state: AppState, vm: AppViewModel) = FeaturePage {
     val tracker = state.timeTracker
-    FeatureHeading("Time tracking", "Track how long you spend on a task")
-    FeatureCard(Modifier.fillMaxWidth()) {
-        Column(Modifier.fillMaxWidth().padding(LocalTandemSpacing.current.cardPadding), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            val active = tracker?.active
+    FeatureHero(
+        kicker = "Where it went",
+        title = "Time Tracking",
+        subtitle = "One running timer, honest logs, no spreadsheet."
+    )
+    val active = tracker?.active
+    // Tick once a second while a timer runs so the big clock stays live.
+    var nowTick by remember { mutableStateOf(LocalDateTime.now()) }
+    LaunchedEffect(active?.startedAt) {
+        while (active != null) {
+            nowTick = LocalDateTime.now()
+            delay(1000)
+        }
+    }
+    val elapsedSeconds = active?.startedAt?.let { started ->
+        runCatching {
+            val start = runCatching { LocalDateTime.parse(started.removeSuffix("Z")) }
+                .getOrElse { LocalDate.now().atTime(LocalTime.parse(started.substringAfter('T', started).take(8))) }
+            java.time.Duration.between(start, nowTick).seconds.coerceAtLeast(0)
+        }.getOrNull()
+    }
+    // Gradient tracker card, as in the preview.
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(24.dp))
+            .background(previewGradient())
+            .padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             if (active != null) {
-                Text(active.taskTitle ?: active.activityTitle ?: "Running timer", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                Text(
-                    "Started ${active.startedAt?.let { runCatching { LocalTime.parse(it.substringBefore('Z')).toString() }.getOrNull() } ?: ""}",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                Box(Modifier.size(8.dp).clip(CircleShape).background(Color(0xFF2EE6A8)))
+            }
+            Text(
+                if (active != null) "TRACKING NOW" else "PAUSED",
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.ExtraBold,
+                letterSpacing = 1.4.sp,
+                color = Color.White.copy(alpha = 0.82f)
+            )
+        }
+        Text(
+            formatDuration(elapsedSeconds ?: 0),
+            style = MaterialTheme.typography.displaySmall,
+            fontWeight = FontWeight.ExtraBold,
+            color = Color.White
+        )
+        Text(
+            active?.taskTitle ?: active?.activityTitle ?: "No timer running",
+            style = MaterialTheme.typography.bodySmall,
+            fontWeight = FontWeight.SemiBold,
+            color = Color.White.copy(alpha = 0.88f)
+        )
+        Spacer(Modifier.height(10.dp))
+        if (active != null) {
+            Button(
+                onClick = { vm.stopTimer() },
+                modifier = Modifier.fillMaxWidth().height(50.dp),
+                colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    contentColor = MaterialTheme.colorScheme.primary
                 )
-                Button(onClick = { vm.stopTimer() }, modifier = Modifier.fillMaxWidth()) { Text("Stop timer") }
-            } else {
-                Text("No timer running", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Button(onClick = { vm.startTimer(null, null) }, modifier = Modifier.fillMaxWidth()) { Text("Start timer") }
+            ) {
+                Icon(Icons.Default.Stop, null, modifier = Modifier.size(17.dp))
+                Spacer(Modifier.width(7.dp))
+                Text("Stop & log", fontWeight = FontWeight.ExtraBold)
+            }
+        } else {
+            Button(
+                onClick = { vm.startTimer(null, null) },
+                modifier = Modifier.fillMaxWidth().height(50.dp),
+                colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    contentColor = MaterialTheme.colorScheme.primary
+                )
+            ) {
+                Icon(Icons.Default.PlayArrow, null, modifier = Modifier.size(17.dp))
+                Spacer(Modifier.width(7.dp))
+                Text("Start timer", fontWeight = FontWeight.ExtraBold)
             }
         }
     }
     val recent = tracker?.recent.orEmpty()
+    val today = LocalDate.now().toString()
+    val todaySeconds = recent.filter { it.startedAt?.take(10) == today }.sumOf { it.durationSeconds }
+    val totalSeconds = recent.sumOf { it.durationSeconds }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+        KpiTile(Icons.Default.Schedule, formatMinutesShort(todaySeconds / 60), "Today", Modifier.weight(1f))
+        KpiTile(Icons.Default.List, recent.size.toString(), "Sessions", Modifier.weight(1f))
+        KpiTile(Icons.Default.Timer, formatMinutesShort(totalSeconds / 60), "Logged", Modifier.weight(1f))
+    }
+    SectionLabel("Recent logs", if (recent.isEmpty()) null else recent.size.toString())
     if (recent.isEmpty()) {
-        FeatureEmpty("No tracked time yet.")
+        PreviewEmpty("No tracked time yet", "Start the timer and your first log lands here.")
     } else {
-        recent.take(20).forEach { entry ->
-            FeatureCard(Modifier.fillMaxWidth()) {
-                Row(Modifier.fillMaxWidth().padding(LocalTandemSpacing.current.cardPadding), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.Timer, null, tint = MaterialTheme.colorScheme.primary)
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(entry.taskTitle ?: entry.activityTitle ?: "Tracked session", style = MaterialTheme.typography.bodyLarge)
-                        Text(formatDate(entry.startedAt?.substringBefore('T')), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        recent.take(20).forEachIndexed { index, entry ->
+            StaggeredReveal(index) {
+                FeatureCard(Modifier.fillMaxWidth()) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(LocalTandemSpacing.current.cardPadding),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(11.dp)
+                    ) {
+                        Box(
+                            Modifier
+                                .width(4.dp)
+                                .height(38.dp)
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(MaterialTheme.colorScheme.primary)
+                        )
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                entry.taskTitle ?: entry.activityTitle ?: "Tracked session",
+                                style = MaterialTheme.typography.bodyLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                formatDate(entry.startedAt?.substringBefore('T')),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Text(
+                            formatDuration(entry.durationSeconds),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
                     }
-                    Text(formatDuration(entry.durationSeconds), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
                 }
             }
         }
     }
 }
 
+
 // ---- quick capture -------------------------------------------------------------------
 
 @Composable
 internal fun QuickCaptureScreen(state: AppState, vm: AppViewModel, onAdd: () -> Unit) = FeaturePage {
-    FeatureHeading("Quick capture", "Catch a thought now, organise it later")
-    if (state.captures.isEmpty()) {
-        FeatureEmpty("Nothing captured yet. Use quick capture to park an idea.")
+    FeatureHero(
+        kicker = "No friction",
+        title = "Quick Capture",
+        subtitle = "Catch the thought before it leaves. Sort it when you're ready."
+    )
+    val captures = state.captures
+    val toSort = captures.count { !it.converted }
+    // Indigo capture hero; the existing capture dialog does the typing, so the
+    // button opens it rather than faking an inline field with no API behind it.
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(24.dp))
+            .background(
+                Brush.linearGradient(listOf(Color(0xFF17135F), Color(0xFF262190), Color(0xFF4B3FD1)))
+            )
+            .padding(19.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Text(
+            "What's on your mind?",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.ExtraBold,
+            color = Color.White
+        )
+        Text(
+            "One line is enough. It lands in the inbox below.",
+            style = MaterialTheme.typography.bodySmall,
+            color = Color.White.copy(alpha = 0.82f)
+        )
+        Spacer(Modifier.height(6.dp))
+        Button(
+            onClick = onAdd,
+            modifier = Modifier.fillMaxWidth().height(50.dp),
+            colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                containerColor = MaterialTheme.colorScheme.surface,
+                contentColor = Color(0xFF262190)
+            )
+        ) {
+            Icon(Icons.Default.Bolt, null, modifier = Modifier.size(17.dp))
+            Spacer(Modifier.width(7.dp))
+            Text("Capture it", fontWeight = FontWeight.ExtraBold)
+        }
+    }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+        KpiTile(Icons.Default.Bolt, toSort.toString(), "To sort", Modifier.weight(1f))
+        KpiTile(Icons.Default.CheckCircle, captures.count { it.converted }.toString(), "Organised", Modifier.weight(1f))
+        KpiTile(Icons.Default.List, captures.size.toString(), "Captured", Modifier.weight(1f))
+    }
+    SectionLabel("Inbox", "$toSort to sort")
+    if (captures.isEmpty()) {
+        PreviewEmpty("Inbox empty", "Everything captured has a home.")
     } else {
-        state.captures.forEachIndexed { index, item ->
+        captures.forEachIndexed { index, item ->
             StaggeredReveal(index) { CaptureCard(item, vm) }
         }
     }
-    OutlinedButton(onClick = onAdd, modifier = Modifier.fillMaxWidth()) { Text("Capture an item") }
 }
 
 @Composable
 private fun CaptureCard(item: QuickCaptureItemDto, vm: AppViewModel) {
     var menuOpen by remember { mutableStateOf(false) }
     FeatureCard(Modifier.fillMaxWidth()) {
-        Column(Modifier.fillMaxWidth().padding(LocalTandemSpacing.current.cardPadding), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(Modifier.fillMaxWidth().padding(LocalTandemSpacing.current.cardPadding), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(item.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                    Text(
-                        item.type?.lowercase()?.replaceFirstChar { it.uppercase() } ?: "Note",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
+                TagChip(
+                    prettyEnum(item.type).ifBlank { "Note" },
+                    if (item.type == "TASK") MaterialTheme.colorScheme.primary else PreviewIndigo
+                )
+                Spacer(Modifier.weight(1f))
                 if (item.converted) {
-                    AssistChip(onClick = {}, label = { Text("→ ${item.convertedType ?: "Organised"}") })
-                } else {
-                    Box {
-                        TextButton(onClick = { menuOpen = true }) { Text("Organise") }
-                        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                            listOf("TASK", "GOAL", "JOURNAL", "LEARNING", "KNOWLEDGE").forEach { target ->
-                                DropdownMenuItem(
-                                    text = { Text(target.lowercase().replaceFirstChar { it.uppercase() }) },
-                                    onClick = {
-                                        menuOpen = false
-                                        vm.convertQuickCapture(item.id, target)
-                                    }
-                                )
-                            }
+                    TagChip("→ ${prettyEnum(item.convertedType).ifBlank { "Organised" }}", PreviewMint)
+                }
+            }
+            Text(item.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            item.details?.takeIf { it.isNotBlank() }?.let {
+                Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (!item.converted) {
+                Box {
+                    Button(onClick = { menuOpen = true }) { Text("Organise") }
+                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                        listOf("TASK", "GOAL", "JOURNAL", "LEARNING", "KNOWLEDGE").forEach { target ->
+                            DropdownMenuItem(
+                                text = { Text(prettyEnum(target)) },
+                                onClick = {
+                                    menuOpen = false
+                                    vm.convertQuickCapture(item.id, target)
+                                }
+                            )
                         }
                     }
                 }
             }
-            item.details?.takeIf { it.isNotBlank() }?.let {
-                Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
         }
     }
 }
+
 
 // ---- weekly plan ----------------------------------------------------------------------
 
 @Composable
 internal fun WeeklyPlanScreen(state: AppState, vm: AppViewModel, onSave: () -> Unit) = FeaturePage {
     val plan = state.weeklyPlan
-    FeatureHeading("Weekly plan", "Priorities, allocation and the week in review")
+    FeatureHero(
+        kicker = "This week",
+        title = "Weekly Plan",
+        subtitle = "Priorities, allocation and the week in review."
+    )
     if (plan == null) {
-        FeatureEmpty("Loading your week…")
+        PreviewEmpty("Loading your week…", "Your priorities and allocations are on their way.")
         return@FeaturePage
     }
     if (plan.owners.size > 1) {
@@ -573,39 +1076,125 @@ internal fun WeeklyPlanScreen(state: AppState, vm: AppViewModel, onSave: () -> U
             onSelect = { vm.selectWeeklyOwner(it.toLongOrNull()) }
         )
     }
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        FeatureStat("Completed", (plan.review?.completedTasks ?: 0).toString(), Modifier.weight(1f), highlight = true)
-        FeatureStat("Remaining", (plan.review?.unfinishedTasks ?: 0).toString(), Modifier.weight(1f))
-        FeatureStat("Focus", "${plan.review?.focusMinutes ?: 0}m", Modifier.weight(1f))
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+        KpiTile(Icons.Default.CheckCircle, (plan.review?.completedTasks ?: 0).toString(), "Completed", Modifier.weight(1f))
+        KpiTile(Icons.Default.List, (plan.review?.unfinishedTasks ?: 0).toString(), "Remaining", Modifier.weight(1f))
+        KpiTile(Icons.Default.Timer, formatMinutesShort((plan.review?.focusMinutes ?: 0).toLong()), "Focus", Modifier.weight(1f))
     }
+    // Day rows for the current week, built from the real allocations: the bar
+    // shows each day's share of the busiest day, never invented load.
+    SectionLabel("Your week", "${plan.allocations.size} scheduled")
+    val today = LocalDate.now()
+    val monday = today.minusDays((today.dayOfWeek.value - 1).toLong())
+    val byDay = plan.allocations.groupBy { it.plannedDay?.take(10) }
+    val busiest = (0L..6L).maxOf { byDay[monday.plusDays(it).toString()]?.size ?: 0 }.coerceAtLeast(1)
+    (0L..6L).forEach { offset ->
+        val date = monday.plusDays(offset)
+        val dayAllocations = byDay[date.toString()].orEmpty()
+        val isToday = date == today
+        StaggeredReveal(offset.toInt()) {
+            FeatureCard(Modifier.fillMaxWidth()) {
+                Row(
+                    Modifier.fillMaxWidth().padding(LocalTandemSpacing.current.cardPadding),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Column(
+                        Modifier
+                            .width(46.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .then(
+                                if (isToday) Modifier.background(previewGradient())
+                                else Modifier.background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                            )
+                            .padding(vertical = 8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text(
+                            date.format(DateTimeFormatter.ofPattern("EEE", Locale.getDefault())).uppercase(Locale.getDefault()),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = if (isToday) Color.White.copy(alpha = 0.78f)
+                            else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            date.dayOfMonth.toString(),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = if (isToday) Color.White else MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text(
+                            when {
+                                dayAllocations.isEmpty() -> "Open day"
+                                else -> dayAllocations.first().taskTitle ?: "Scheduled work"
+                            } + if (isToday) " · today" else "",
+                            style = MaterialTheme.typography.bodyLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            when (dayAllocations.size) {
+                                0 -> "Nothing allocated"
+                                1 -> "1 task allocated"
+                                else -> "${dayAllocations.size} tasks allocated"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        PreviewProgress(dayAllocations.size.toFloat() / busiest)
+                    }
+                    Text(
+                        "${dayAllocations.size * 100 / busiest}%",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+    }
+    SectionLabel("Priorities & reflection")
     FeatureCard(Modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth().padding(LocalTandemSpacing.current.cardPadding), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Priorities", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("PRIORITIES", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.1.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(plan.priorities?.takeIf { it.isNotBlank() } ?: "Not set yet", style = MaterialTheme.typography.bodyLarge)
-            Text("Reflection", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("REFLECTION", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.1.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(plan.reflection?.takeIf { it.isNotBlank() } ?: "Not set yet", style = MaterialTheme.typography.bodyLarge)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 Column(Modifier.weight(1f)) {
                     Text("Target tasks", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(plan.targetTasks.toString(), style = MaterialTheme.typography.titleLarge)
+                    Text(plan.targetTasks.toString(), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold)
                 }
                 Column(Modifier.weight(1f)) {
                     Text("Planned focus", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text("${plan.plannedFocusMinutes}m", style = MaterialTheme.typography.titleLarge)
+                    Text(formatMinutesShort(plan.plannedFocusMinutes.toLong()), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold)
                 }
             }
             if (plan.editable) {
-                TextButton(onClick = onSave) { Text("Edit this week") }
+                Button(onClick = onSave, modifier = Modifier.fillMaxWidth()) { Text("Edit this week") }
             }
         }
     }
     if (plan.allocations.isNotEmpty()) {
+        SectionLabel("Scheduled this week", plan.allocations.size.toString())
         FeatureCard(Modifier.fillMaxWidth()) {
-            Column(Modifier.fillMaxWidth().padding(LocalTandemSpacing.current.cardPadding), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Scheduled this week", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Column(Modifier.fillMaxWidth().padding(LocalTandemSpacing.current.cardPadding), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 plan.allocations.forEach { allocation ->
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text(allocation.taskTitle ?: "Task", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Box(
+                            Modifier.width(4.dp).height(30.dp).clip(RoundedCornerShape(999.dp))
+                                .background(MaterialTheme.colorScheme.primary)
+                        )
+                        Text(
+                            allocation.taskTitle ?: "Task",
+                            Modifier.weight(1f),
+                            style = MaterialTheme.typography.bodyMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                         Text(formatDate(allocation.plannedDay), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
@@ -614,19 +1203,42 @@ internal fun WeeklyPlanScreen(state: AppState, vm: AppViewModel, onSave: () -> U
     }
 }
 
+
 // ---- learning paths ---------------------------------------------------------------------
 
 @Composable
 internal fun LearningScreen(state: AppState, vm: AppViewModel, onAdd: () -> Unit) = FeaturePage {
-    FeatureHeading("Learning", "Paths, topics and practice time")
-    if (state.learningPaths.isEmpty()) {
-        FeatureEmpty("No learning paths yet. Start one to track your progress.")
+    FeatureHero(
+        kicker = "Path",
+        title = "Learning",
+        subtitle = "Paths, topics and practice time — one topic at a time."
+    )
+    val paths = state.learningPaths
+    val topics = paths.flatMap { it.topics }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+        KpiTile(Icons.Default.School, paths.size.toString(), "Paths", Modifier.weight(1f))
+        KpiTile(
+            Icons.Default.CheckCircle,
+            "${topics.count { it.status == "COMPLETED" }}/${topics.size}",
+            "Topics done",
+            Modifier.weight(1f)
+        )
+        KpiTile(
+            Icons.Default.Timer,
+            formatMinutesShort(topics.sumOf { it.practicedMinutes }.toLong()),
+            "Practised",
+            Modifier.weight(1f)
+        )
+    }
+    SectionLabel("Your paths", if (paths.isEmpty()) null else paths.size.toString())
+    if (paths.isEmpty()) {
+        PreviewEmpty("No learning paths yet", "Start one to track your progress.")
     } else {
-        state.learningPaths.forEachIndexed { index, path ->
+        paths.forEachIndexed { index, path ->
             StaggeredReveal(index) { LearningPathCard(path, vm) }
         }
     }
-    OutlinedButton(onClick = onAdd, modifier = Modifier.fillMaxWidth()) { Text("New learning path") }
+    PreviewAddButton("New learning path", onAdd)
 }
 
 @Composable
@@ -634,58 +1246,105 @@ private fun LearningPathCard(path: LearningPathDto, vm: AppViewModel) {
     var expanded by rememberSaveable(path.id) { mutableStateOf(false) }
     var addingTopic by remember { mutableStateOf(false) }
     FeatureCard(Modifier.fillMaxWidth()) {
-        Column(Modifier.fillMaxWidth().padding(LocalTandemSpacing.current.cardPadding), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.fillMaxWidth().padding(LocalTandemSpacing.current.cardPadding), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(11.dp)) {
+                IconTile(Icons.Default.School, PreviewMint)
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(path.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    Text(path.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     Text(
-                        listOfNotNull(path.status?.lowercase()?.replaceFirstChar { it.uppercase() }, path.category).joinToString(" · "),
+                        listOfNotNull(
+                            path.status?.takeIf { it.isNotBlank() }?.let { prettyEnum(it) },
+                            path.category?.takeIf { it.isNotBlank() },
+                            "${path.topics.count { it.status == "COMPLETED" }} of ${path.topics.size} topics"
+                        ).joinToString(" · "),
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                Text("${path.progress}%", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                Text("${path.progress}%", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.primary)
             }
-            LinearProgressIndicator(
-                progress = { (path.progress.coerceIn(0, 100)) / 100f },
-                modifier = Modifier.fillMaxWidth()
-            )
+            PreviewProgress(path.progress.coerceIn(0, 100) / 100f)
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text("Path progress", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("${path.progress}%", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.primary)
+            }
             AnimatedVisibility(
                 visible = expanded,
                 enter = TandemMotion.expand(),
                 exit = TandemMotion.collapse()
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     path.description?.takeIf { it.isNotBlank() }?.let {
                         Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
                     }
                     if (path.topics.isEmpty()) {
                         Text("No topics yet.", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     } else {
-                        path.topics.forEach { topic ->
-                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                Text(topic.title, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                                topic.practicedMinutes.takeIf { it > 0 }?.let {
-                                    Text("${it}m", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        // Preview path nodes: numbered/check dots down a rail.
+                        val currentIndex = path.topics.indexOfFirst { it.status != "COMPLETED" }
+                        path.topics.forEachIndexed { topicIndex, topic ->
+                            val done = topic.status == "COMPLETED"
+                            val isCurrent = topicIndex == currentIndex
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Box(
+                                    Modifier
+                                        .size(43.dp)
+                                        .clip(CircleShape)
+                                        .then(
+                                            when {
+                                                done -> Modifier.background(PreviewMint)
+                                                isCurrent -> Modifier.background(previewGradient())
+                                                else -> Modifier
+                                                    .background(MaterialTheme.colorScheme.surface)
+                                                    .border(2.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
+                                            }
+                                        ),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (done) {
+                                        Icon(Icons.Default.Check, null, tint = Color.White, modifier = Modifier.size(18.dp))
+                                    } else {
+                                        Text(
+                                            (topicIndex + 1).toString(),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            color = if (isCurrent) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(topic.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                    Text(
+                                        listOfNotNull(
+                                            topic.status?.takeIf { it.isNotBlank() }?.let { prettyEnum(it) },
+                                            topic.practicedMinutes.takeIf { it > 0 }?.let { "${it}m practised" },
+                                            if (isCurrent) "in progress" else null
+                                        ).joinToString(" · "),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
                                 }
                                 TextButton(onClick = {
                                     vm.updateLearningTopic(
                                         path.id,
                                         topic.id,
                                         com.tandem.mobile.data.LearningTopicUpdate(
-                                            status = if (topic.status == "COMPLETED") "IN_PROGRESS" else "COMPLETED",
+                                            status = if (done) "IN_PROGRESS" else "COMPLETED",
                                             practicedMinutes = topic.practicedMinutes,
                                             notes = topic.notes
                                         )
                                     )
-                                }) { Text(if (topic.status == "COMPLETED") "Reopen" else "Done") }
+                                }) { Text(if (done) "Reopen" else "Done") }
                             }
                         }
                     }
                     TextButton(onClick = { addingTopic = true }) { Text("Add topic") }
                 }
             }
-            TextButton(onClick = { expanded = !expanded }) { Text(if (expanded) "Collapse" else "Open") }
+            TextButton(onClick = { expanded = !expanded }) { Text(if (expanded) "Collapse" else "Open path") }
         }
     }
     if (addingTopic) {
@@ -705,100 +1364,210 @@ private fun LearningPathCard(path: LearningPathDto, vm: AppViewModel) {
     }
 }
 
+
 // ---- achievements ------------------------------------------------------------------------
 
 @Composable
 internal fun AchievementsScreen(state: AppState, vm: AppViewModel) = FeaturePage {
     val summary = state.achievements
-    FeatureHeading("Achievements", "Badges earned across your workspace")
+    FeatureHero(
+        kicker = "Badges",
+        title = "Achievements",
+        subtitle = "Badges earned across your workspace."
+    )
     if (summary == null) {
-        FeatureEmpty("Loading achievements…")
+        PreviewEmpty("Loading achievements…", "Your badges and streaks are on their way.")
         return@FeaturePage
     }
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        FeatureStat("Unlocked", "${summary.unlocked}/${summary.total}", Modifier.weight(1f), highlight = true)
-        FeatureStat("Current streak", (summary.streak?.current ?: 0).toString(), Modifier.weight(1f))
-        FeatureStat("Best streak", (summary.streak?.longest ?: 0).toString(), Modifier.weight(1f))
+    val fraction = if (summary.total > 0) summary.unlocked.toFloat() / summary.total else 0f
+    // Gradient summary card in place of the preview's level/XP tracker: the API
+    // exposes unlocked/total and streaks, not XP, so nothing here is invented.
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(24.dp))
+            .background(previewGradient())
+            .padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        Text(
+            "UNLOCKED · ${summary.unlocked} OF ${summary.total}",
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.ExtraBold,
+            letterSpacing = 1.4.sp,
+            color = Color.White.copy(alpha = 0.82f)
+        )
+        Text(
+            if (summary.total > 0 && summary.unlocked >= summary.total) "Every badge earned"
+            else "${summary.total - summary.unlocked} badges to go",
+            style = MaterialTheme.typography.headlineSmall,
+            fontWeight = FontWeight.ExtraBold,
+            color = Color.White
+        )
+        Text(
+            "Current streak ${summary.streak?.current ?: 0} · best ${summary.streak?.longest ?: 0}. Keep it alive.",
+            style = MaterialTheme.typography.bodySmall,
+            color = Color.White.copy(alpha = 0.88f)
+        )
+        Spacer(Modifier.height(8.dp))
+        Box(
+            Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(999.dp))
+                .background(Color.White.copy(alpha = 0.25f))
+        ) {
+            Box(
+                Modifier.fillMaxHeight().fillMaxWidth(fraction.coerceIn(0f, 1f))
+                    .clip(RoundedCornerShape(999.dp)).background(Color(0xFF2EE6A8))
+            )
+        }
     }
-    summary.achievements.forEachIndexed { index, badge ->
-        StaggeredReveal(index) {
-        FeatureCard(Modifier.fillMaxWidth()) {
-            Row(Modifier.fillMaxWidth().padding(LocalTandemSpacing.current.cardPadding), verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    Modifier.size(42.dp).clip(CircleShape).background(
-                        if (badge.earned) MaterialTheme.colorScheme.primaryContainer
-                        else MaterialTheme.colorScheme.surfaceContainerHighest
-                    ),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        Icons.Default.EmojiEvents,
-                        null,
-                        tint = if (badge.earned) MaterialTheme.colorScheme.onPrimaryContainer
-                        else MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(badge.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                    Text(
-                        badge.description ?: badge.code,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    badge.earnedAt?.let {
-                        Text("Earned ${formatDate(it.substringBefore('T'))}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+        KpiTile(Icons.Default.EmojiEvents, "${summary.unlocked}/${summary.total}", "Unlocked", Modifier.weight(1f))
+        KpiTile(Icons.Default.Bolt, (summary.streak?.current ?: 0).toString(), "Streak", Modifier.weight(1f))
+        KpiTile(Icons.Default.Flag, (summary.streak?.longest ?: 0).toString(), "Best streak", Modifier.weight(1f))
+    }
+    SectionLabel("Badges", summary.achievements.size.toString())
+    if (summary.achievements.isEmpty()) {
+        PreviewEmpty("No badges yet", "Finish work in the workspace and badges land here.")
+    }
+    // Three-column badge grid, as in the preview.
+    val medallions = listOf(PreviewAmber, PreviewSky, PreviewMint, PreviewIndigo)
+    summary.achievements.chunked(3).forEachIndexed { rowIndex, rowBadges ->
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+            rowBadges.forEachIndexed { columnIndex, badge ->
+                val index = rowIndex * 3 + columnIndex
+                FeatureCard(Modifier.weight(1f)) {
+                    Column(
+                        Modifier.fillMaxWidth().padding(horizontal = 7.dp, vertical = 15.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Box(
+                            Modifier
+                                .size(52.dp)
+                                .clip(CircleShape)
+                                .then(
+                                    if (badge.earned) Modifier.background(
+                                        Brush.radialGradient(
+                                            listOf(medallions[index % medallions.size], medallions[index % medallions.size].copy(alpha = 0.72f))
+                                        )
+                                    )
+                                    else Modifier.background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                if (badge.earned) Icons.Default.EmojiEvents else Icons.Default.Lock,
+                                null,
+                                tint = if (badge.earned) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(24.dp)
+                            )
+                        }
+                        Text(
+                            badge.title,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.ExtraBold,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            badge.earnedAt?.let { "Earned ${formatDate(it.substringBefore('T'))}" }
+                                ?: badge.description ?: badge.code,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
             }
-        }
+            repeat(3 - rowBadges.size) { Spacer(Modifier.weight(1f)) }
         }
     }
 }
+
 
 // ---- challenges ----------------------------------------------------------------------------
 
 @Composable
 internal fun ChallengesScreen(state: AppState, vm: AppViewModel, onAdd: () -> Unit) = FeaturePage {
-    FeatureHeading("Challenges", "Shared targets for you and your partner")
-    if (state.challenges.isEmpty()) {
-        FeatureEmpty("No challenges yet. Start one to work towards a target together.")
+    FeatureHero(
+        kicker = "Shared",
+        title = "Challenges",
+        subtitle = "Friendly pressure from your workspace. Log a day, watch the bars move."
+    )
+    val challenges = state.challenges
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+        KpiTile(Icons.Default.Bolt, challenges.count { it.joined }.toString(), "Running", Modifier.weight(1f))
+        KpiTile(Icons.Default.Flag, challenges.size.toString(), "Challenges", Modifier.weight(1f))
+        KpiTile(
+            Icons.Default.EmojiEvents,
+            challenges.count { it.targetValue > 0 && it.progress >= it.targetValue }.toString(),
+            "Completed",
+            Modifier.weight(1f)
+        )
+    }
+    SectionLabel("Shared targets", if (challenges.isEmpty()) null else challenges.size.toString())
+    if (challenges.isEmpty()) {
+        PreviewEmpty("No challenges yet", "Start one to work towards a target together.")
     } else {
-        state.challenges.forEachIndexed { index, challenge ->
+        challenges.forEachIndexed { index, challenge ->
             StaggeredReveal(index) { ChallengeCard(challenge, vm) }
         }
     }
-    OutlinedButton(onClick = onAdd, modifier = Modifier.fillMaxWidth()) { Text("New challenge") }
+    PreviewAddButton("New challenge", onAdd)
 }
 
 @Composable
 private fun ChallengeCard(challenge: ChallengeDto, vm: AppViewModel) {
+    val targetFraction =
+        if (challenge.targetValue <= 0) 0f
+        else (challenge.progress.toFloat() / challenge.targetValue).coerceIn(0f, 1f)
     val progress by animateFloatAsState(
-        targetValue = if (challenge.targetValue <= 0) 0f else (challenge.progress.toFloat() / challenge.targetValue).coerceIn(0f, 1f),
+        targetValue = targetFraction,
         animationSpec = tween(320),
         label = "challengeProgress"
     )
     FeatureCard(Modifier.fillMaxWidth()) {
-        Column(Modifier.fillMaxWidth().padding(LocalTandemSpacing.current.cardPadding), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(challenge.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-            challenge.description?.takeIf { it.isNotBlank() }?.let {
-                Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Column(Modifier.fillMaxWidth().padding(LocalTandemSpacing.current.cardPadding), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(11.dp)) {
+                IconTile(Icons.Default.Bolt, PreviewAmber)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(challenge.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    challenge.description?.takeIf { it.isNotBlank() }?.let {
+                        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+                TagChip("${(targetFraction * 100).toInt()}%", PreviewAmber)
             }
-            LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            // The API reports one shared progress value, so the preview's
+            // you-vs-workspace pair becomes a single honest bar.
+            PreviewProgress(progress)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text(
-                    "${challenge.progress}${challenge.unit?.let { " $it" } ?: ""} of ${challenge.targetValue}",
-                    Modifier.weight(1f),
-                    style = MaterialTheme.typography.labelMedium,
+                    "SHARED · ${(targetFraction * 100).toInt()}%",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.ExtraBold,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                if (challenge.joined) {
-                    TextButton(onClick = {
+                Text(
+                    "${challenge.progress}${challenge.unit?.let { " $it" } ?: ""} of ${challenge.targetValue}",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            if (challenge.joined) {
+                Button(
+                    onClick = {
                         vm.updateChallengeProgress(challenge.id, (challenge.progress + 1).coerceAtMost(challenge.targetValue))
-                    }) { Text("+1") }
-                } else {
-                    TextButton(onClick = { vm.joinChallenge(challenge.id) }) { Text("Join") }
-                }
+                    },
+                    modifier = Modifier.fillMaxWidth().height(48.dp)
+                ) { Text("Log today (+1)", fontWeight = FontWeight.ExtraBold) }
+            } else {
+                OutlinedButton(
+                    onClick = { vm.joinChallenge(challenge.id) },
+                    modifier = Modifier.fillMaxWidth().height(48.dp)
+                ) { Text("Join challenge", fontWeight = FontWeight.ExtraBold) }
             }
         }
     }
@@ -836,19 +1605,29 @@ private fun calendarEntries(day: CalendarDayDto): List<CalendarDisplayEntry> {
 
 @Composable
 private fun calendarKindColor(kind: String): Color = when (kind) {
-    "Class" -> Color(0xFF3EC5F7)
-    "Activity" -> Color(0xFF6E63D6)
-    "Task" -> Color(0xFF17B97B)
-    else -> Color(0xFFE8613C)
+    "Class" -> PreviewSky
+    "Activity" -> PreviewIndigo
+    "Task" -> PreviewMint
+    else -> PreviewEmber
 }
+
+private fun entryMinutes(value: String?): Int? = runCatching {
+    val time = LocalTime.parse(value!!.take(5))
+    time.hour * 60 + time.minute
+}.getOrNull()
 
 /**
  * The calendar workspace: Month, Week and Agenda over the same month data.
  *
- * <p>Entry types are colour-graded (class sky, activity indigo, task mint, goal
- * ember) with a legend, today carries a ring, the selected day a gradient, and
- * tapping a day springs its entries up in a bottom sheet. Adding an event reuses
- * the existing planner editor callbacks, so no API surface changes.
+ * <p>Layout follows the approved preview: gradient hero with a Today pill, a
+ * segmented Month/Week/Agenda control, pill legend, month grid with type dots
+ * and a selected-day list, a real hour-timeline week (06:00–22:00, time
+ * gutter, positioned entry blocks, now-line) and an agenda with date tiles.
+ * Entry types are colour-graded (class sky, activity indigo, task mint, goal
+ * ember), today carries a ring, the selected day a gradient, and tapping a
+ * day or an entry springs its entries up in the existing bottom sheet.
+ * Adding an event reuses the existing planner editor callbacks, so no API
+ * surface changes.
  */
 @Composable
 internal fun CalendarWorkspaceScreen(
@@ -865,59 +1644,97 @@ internal fun CalendarWorkspaceScreen(
     var selectedDate by rememberSaveable(state.calendarDate) { mutableStateOf(state.calendarDate) }
     var sheetDate by rememberSaveable { mutableStateOf<String?>(null) }
     val month = state.calendarMonth
+    val monthLabel = month?.let {
+        runCatching {
+            java.time.YearMonth.parse(it.month.take(7))
+                .format(DateTimeFormatter.ofPattern("MMMM yyyy", Locale.getDefault()))
+        }.getOrDefault(it.month)
+    } ?: "Calendar"
     FeaturePage {
-        FeatureHeading("Calendar", "Your schedule and everything shared with you")
-        FeatureChipRow(
-            listOf("Month", "Week", "Agenda"),
-            view,
-            onSelect = { view = it }
+        FeatureHero(
+            kicker = monthLabel,
+            title = "Calendar",
+            subtitle = when (view) {
+                "Week" -> "Your week on a timeline, with the now-line where you actually are."
+                "Agenda" -> "What is coming, in order. Tap any day."
+                else -> "Dots by type. Tap any day."
+            },
+            trailingLabel = "Today",
+            onTrailing = {
+                val today = month?.today?.take(10) ?: LocalDate.now().toString()
+                selectedDate = today
+                vm.calendarMonth(today)
+            }
         )
+        CalendarSegmentedControl(view) { view = it }
         if (month == null) {
-            FeatureEmpty("Loading the calendar…")
+            PreviewEmpty("Loading the calendar…", "Your schedule is on its way.")
         } else {
-            CalendarMonthHeader(
-                month = month,
-                onPrevious = {
-                    val target = runCatching { LocalDate.parse(selectedDate) }.getOrDefault(LocalDate.now())
-                        .minusMonths(1).withDayOfMonth(1)
-                    selectedDate = target.toString()
-                    vm.calendarMonth(target.toString())
-                },
-                onNext = {
-                    val target = runCatching { LocalDate.parse(selectedDate) }.getOrDefault(LocalDate.now())
-                        .plusMonths(1).withDayOfMonth(1)
-                    selectedDate = target.toString()
-                    vm.calendarMonth(target.toString())
-                },
-                onToday = {
-                    val today = month.today.take(10)
-                    selectedDate = today
-                    vm.calendarMonth(today)
-                }
-            )
-            CalendarLegend()
             when (view) {
-                "Week" -> CalendarWeekView(month, selectedDate) { day ->
-                    selectedDate = day.date.take(10)
-                    sheetDate = day.date.take(10)
-                }
+                "Week" -> CalendarWeekView(
+                    month = month,
+                    selectedDate = selectedDate,
+                    onShiftWeek = { weeks ->
+                        val target = runCatching { LocalDate.parse(selectedDate) }
+                            .getOrDefault(LocalDate.now()).plusWeeks(weeks.toLong())
+                        selectedDate = target.toString()
+                        vm.calendarMonth(target.toString())
+                    },
+                    onSelectDay = { day ->
+                        selectedDate = day.date.take(10)
+                        sheetDate = day.date.take(10)
+                    }
+                )
                 "Agenda" -> CalendarAgendaView(month, selectedDate) { day ->
                     selectedDate = day.date.take(10)
                     sheetDate = day.date.take(10)
                 }
-                else -> CalendarMonthGrid(month, selectedDate) { day ->
-                    selectedDate = day.date.take(10)
-                    sheetDate = day.date.take(10)
+                else -> {
+                    CalendarMonthHeader(
+                        month = month,
+                        onPrevious = {
+                            val target = runCatching { LocalDate.parse(selectedDate) }.getOrDefault(LocalDate.now())
+                                .minusMonths(1).withDayOfMonth(1)
+                            selectedDate = target.toString()
+                            vm.calendarMonth(target.toString())
+                        },
+                        onNext = {
+                            val target = runCatching { LocalDate.parse(selectedDate) }.getOrDefault(LocalDate.now())
+                                .plusMonths(1).withDayOfMonth(1)
+                            selectedDate = target.toString()
+                            vm.calendarMonth(target.toString())
+                        }
+                    )
+                    CalendarMonthGrid(month, selectedDate) { day ->
+                        selectedDate = day.date.take(10)
+                        sheetDate = day.date.take(10)
+                    }
+                    CalendarLegend()
+                    val selectedDay = month.days.firstOrNull { it.date.take(10) == selectedDate }
+                    val selectedEntries = selectedDay?.let { calendarEntries(it) }.orEmpty()
+                    SectionLabel(
+                        formatDate(selectedDate) + if (selectedDay?.today == true) " · today" else "",
+                        if (selectedEntries.isEmpty()) "Clear"
+                        else "${selectedEntries.size} ${if (selectedEntries.size == 1) "event" else "events"}"
+                    )
+                    if (selectedEntries.isEmpty()) {
+                        PreviewEmpty("A clear day", "Nothing scheduled. Guard it or use it.")
+                    } else if (selectedDay != null) {
+                        selectedEntries.forEachIndexed { index, entry ->
+                            StaggeredReveal(index) {
+                                CalendarEventRow(entry) {
+                                    sheetDate = selectedDay.date.take(10)
+                                }
+                            }
+                        }
+                    }
                 }
             }
             if (canCreate) {
-                Button(
-                    onClick = {
-                        val date = runCatching { LocalDate.parse(selectedDate) }.getOrDefault(LocalDate.now())
-                        onAddAt(date, LocalTime.of(9, 0))
-                    },
-                    modifier = Modifier.fillMaxWidth()
-                ) { Text("Add event on ${formatDate(selectedDate)}") }
+                PreviewAddButton("New event on ${formatDate(selectedDate)}") {
+                    val date = runCatching { LocalDate.parse(selectedDate) }.getOrDefault(LocalDate.now())
+                    onAddAt(date, LocalTime.of(9, 0))
+                }
             }
             onOpenPlanner?.let { open ->
                 TextButton(onClick = { open(selectedDate) }) { Text("Open the full planner") }
@@ -939,40 +1756,122 @@ internal fun CalendarWorkspaceScreen(
     }
 }
 
+/** Preview segmented control: muted track, raised selected segment with icon. */
+@Composable
+private fun CalendarSegmentedControl(selected: String, onSelect: (String) -> Unit) {
+    val options = listOf(
+        "Month" to Icons.Default.CalendarMonth,
+        "Week" to Icons.Default.ViewWeek,
+        "Agenda" to Icons.Default.List
+    )
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(16.dp))
+            .padding(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        options.forEach { (label, icon) ->
+            val isSelected = label == selected
+            Row(
+                Modifier
+                    .weight(1f)
+                    .height(42.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .then(
+                        if (isSelected) Modifier.background(MaterialTheme.colorScheme.surface)
+                        else Modifier
+                    )
+                    .clickable { onSelect(label) },
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    icon,
+                    null,
+                    modifier = Modifier.size(15.dp),
+                    tint = if (isSelected) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    label,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = if (isSelected) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CalendarNavRow(label: String, subLabel: String, onPrevious: () -> Unit, onNext: () -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            Modifier
+                .size(40.dp)
+                .clip(RoundedCornerShape(13.dp))
+                .background(MaterialTheme.colorScheme.surface)
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(13.dp))
+                .clickable { onPrevious() },
+            contentAlignment = Alignment.Center
+        ) { Icon(Icons.Default.ChevronLeft, "Previous") }
+        Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(label, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold)
+            Text(
+                subLabel.uppercase(Locale.getDefault()),
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.ExtraBold,
+                letterSpacing = 0.8.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Box(
+            Modifier
+                .size(40.dp)
+                .clip(RoundedCornerShape(13.dp))
+                .background(MaterialTheme.colorScheme.surface)
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(13.dp))
+                .clickable { onNext() },
+            contentAlignment = Alignment.Center
+        ) { Icon(Icons.Default.ChevronRight, "Next") }
+    }
+}
+
 @Composable
 private fun CalendarMonthHeader(
     month: CalendarMonthDto,
     onPrevious: () -> Unit,
-    onNext: () -> Unit,
-    onToday: () -> Unit
+    onNext: () -> Unit
 ) {
     val label = runCatching {
         java.time.YearMonth.parse(month.month.take(7))
             .format(DateTimeFormatter.ofPattern("MMMM yyyy", Locale.getDefault()))
     }.getOrDefault(month.month)
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        TextButton(onClick = onPrevious) { Text("‹ Prev") }
-        Text(
-            label,
-            Modifier.weight(1f),
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold
-        )
-        TextButton(onClick = onToday) { Text("Today") }
-        TextButton(onClick = onNext) { Text("Next ›") }
-    }
+    CalendarNavRow(label, "Use the arrows", onPrevious, onNext)
 }
 
+/** Pill legend, one chip per entry type. */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun CalendarLegend() {
-    Row(
+    androidx.compose.foundation.layout.FlowRow(
         Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.CenterVertically
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         listOf("Class", "Activity", "Task", "Goal").forEach { kind ->
             Row(
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(MaterialTheme.colorScheme.surface)
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(999.dp))
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(
@@ -981,7 +1880,7 @@ private fun CalendarLegend() {
                         .clip(CircleShape)
                         .background(calendarKindColor(kind))
                 )
-                Text(kind, style = MaterialTheme.typography.labelSmall)
+                Text(kind, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
@@ -998,15 +1897,16 @@ private fun CalendarMonthGrid(
         ?.dayOfWeek?.value?.minus(1) ?: 0
     FeatureCard(Modifier.fillMaxWidth()) {
         Column(
-            Modifier.fillMaxWidth().padding(LocalTandemSpacing.current.cardPadding),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+            Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             Row(Modifier.fillMaxWidth()) {
-                listOf("M", "T", "W", "T", "F", "S", "S").forEach { label ->
+                listOf("MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN").forEach { label ->
                     Text(
                         label,
                         Modifier.weight(1f),
                         style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.ExtraBold,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
@@ -1028,52 +1928,268 @@ private fun CalendarMonthGrid(
     }
 }
 
-/** The week containing the selected day, one row per day with its entries. */
+/**
+ * Week view as a real hour timeline: 06:00–22:00 rows, a time gutter, one
+ * column per day, entry blocks positioned by start/duration and coloured by
+ * type (overlaps share the column in lanes), and a now-line when today is in
+ * the week. Tapping a day header or an entry opens the existing day sheet.
+ * Entries with no time, or outside the window, are listed above the timeline
+ * so nothing is hidden.
+ */
 @Composable
 private fun CalendarWeekView(
     month: CalendarMonthDto,
     selectedDate: String,
+    onShiftWeek: (Int) -> Unit,
     onSelectDay: (CalendarDayDto) -> Unit
 ) {
     val selected = runCatching { LocalDate.parse(selectedDate) }.getOrDefault(LocalDate.now())
     val monday = selected.minusDays((selected.dayOfWeek.value - 1).toLong())
+    val days = (0L..6L).map { monday.plusDays(it) }
     val byDate = month.days.associateBy { it.date.take(10) }
-    (0L..6L).forEach { offset ->
-        val date = monday.plusDays(offset)
+    val today = runCatching { LocalDate.parse(month.today.take(10)) }.getOrDefault(LocalDate.now())
+    val startHour = 6
+    val endHour = 22
+    val hourHeight = 46.dp
+    val gutterWidth = 46.dp
+    var now by remember { mutableStateOf(LocalTime.now()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            now = LocalTime.now()
+            delay(60_000)
+        }
+    }
+    val rangeLabel = days.first().format(DateTimeFormatter.ofPattern("d MMM", Locale.getDefault())) +
+        " – " + days.last().format(DateTimeFormatter.ofPattern("d MMM", Locale.getDefault()))
+    CalendarNavRow(rangeLabel, "A real timeline", { onShiftWeek(-1) }, { onShiftWeek(1) })
+
+    // Untimed / out-of-window entries stay visible above the timeline.
+    val offTimeline = days.flatMap { date ->
         val day = byDate[date.toString()]
-        StaggeredReveal(offset.toInt()) {
-            FeatureCard(Modifier.fillMaxWidth()) {
-                Column(
-                    Modifier
-                        .fillMaxWidth()
-                        .clickable { if (day != null) onSelectDay(day) }
-                        .padding(LocalTandemSpacing.current.cardPadding),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Text(
-                        date.format(DateTimeFormatter.ofPattern("EEEE d MMM", Locale.getDefault())),
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = if (day?.today == true) FontWeight.Bold else FontWeight.SemiBold,
-                        color = if (day?.today == true) MaterialTheme.colorScheme.primary
-                        else MaterialTheme.colorScheme.onSurface
-                    )
-                    val entries = day?.let { calendarEntries(it) }.orEmpty()
-                    if (entries.isEmpty()) {
+        calendarEntries(day ?: return@flatMap emptyList()).filter { entry ->
+            val start = entryMinutes(entry.startTime)
+            start == null || start < startHour * 60 || start >= endHour * 60
+        }.map { date to it }
+    }
+    if (offTimeline.isNotEmpty()) {
+        SectionLabel("Any time", offTimeline.size.toString())
+        offTimeline.forEach { (date, entry) ->
+            val day = byDate[date.toString()]
+            CalendarEventRow(entry, dayLabel = formatDate(date.toString())) {
+                if (day != null) onSelectDay(day)
+            }
+        }
+    }
+
+    FeatureCard(Modifier.fillMaxWidth()) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 10.dp)) {
+            // Day headers
+            Row(Modifier.fillMaxWidth()) {
+                Spacer(Modifier.width(gutterWidth))
+                days.forEach { date ->
+                    val day = byDate[date.toString()]
+                    val isSelected = date.toString() == selectedDate
+                    val isToday = date == today
+                    Column(
+                        Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(12.dp))
+                            .then(
+                                when {
+                                    isSelected -> Modifier.background(previewGradient())
+                                    isToday -> Modifier.background(MaterialTheme.colorScheme.primaryContainer)
+                                    else -> Modifier
+                                }
+                            )
+                            .clickable(enabled = day != null) { if (day != null) onSelectDay(day) }
+                            .padding(vertical = 7.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
                         Text(
-                            "Nothing scheduled",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            date.format(DateTimeFormatter.ofPattern("EEE", Locale.getDefault()))
+                                .uppercase(Locale.getDefault()),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = if (isSelected) Color.White.copy(alpha = 0.8f)
+                            else MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                    } else {
-                        entries.forEach { entry -> CalendarEntryLine(entry) }
+                        Text(
+                            date.dayOfMonth.toString(),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurface
+                        )
+                        val kinds = day?.let { calendarEntries(it) }.orEmpty()
+                            .map { it.kind }.distinct().take(3)
+                        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                            if (kinds.isEmpty()) {
+                                Spacer(Modifier.size(5.dp))
+                            } else {
+                                kinds.forEach { kind ->
+                                    Box(
+                                        Modifier.size(5.dp).clip(CircleShape).background(
+                                            if (isSelected) Color.White else calendarKindColor(kind)
+                                        )
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            // Hour timeline
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(hourHeight * (endHour - startHour))
+            ) {
+                // Hour rows + gutter labels
+                Column(Modifier.fillMaxSize()) {
+                    (startHour until endHour).forEach { hour ->
+                        Row(
+                            Modifier.fillMaxWidth().height(hourHeight),
+                            verticalAlignment = Alignment.Top
+                        ) {
+                            Text(
+                                LocalTime.of(hour, 0).format(
+                                    DateTimeFormatter.ofPattern("h a", Locale.getDefault())
+                                ),
+                                Modifier.width(gutterWidth).padding(end = 8.dp),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Box(
+                                Modifier
+                                    .weight(1f)
+                                    .height(1.dp)
+                                    .background(MaterialTheme.colorScheme.outlineVariant)
+                            )
+                        }
+                    }
+                }
+                // Day columns with positioned entry blocks
+                Row(
+                    Modifier
+                        .fillMaxSize()
+                        .padding(start = gutterWidth)
+                ) {
+                    days.forEach { date ->
+                        val day = byDate[date.toString()]
+                        val timed = day?.let { calendarEntries(it) }.orEmpty().filter { entry ->
+                            val start = entryMinutes(entry.startTime)
+                            start != null && start >= startHour * 60 && start < endHour * 60
+                        }
+                        // Simple lanes so overlapping entries sit side by side.
+                        val laneEnds = mutableListOf<Int>()
+                        val placed = timed.map { entry ->
+                            val start = entryMinutes(entry.startTime) ?: startHour * 60
+                            val end = entryMinutes(entry.endTime)
+                                ?.takeIf { it > start } ?: (start + 60)
+                            var lane = 0
+                            while (lane < laneEnds.size && laneEnds[lane] > start) lane++
+                            if (lane == laneEnds.size) laneEnds += end else laneEnds[lane] = end
+                            Triple(entry, lane, end)
+                        }
+                        val lanes = laneEnds.size.coerceAtLeast(1)
+                        BoxWithConstraints(
+                            Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .then(
+                                    if (date == today) Modifier.background(
+                                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
+                                    ) else Modifier
+                                )
+                                .clickable(enabled = day != null) { if (day != null) onSelectDay(day) }
+                        ) {
+                            placed.forEach { (entry, lane, end) ->
+                                val start = entryMinutes(entry.startTime) ?: startHour * 60
+                                val top = hourHeight * ((start - startHour * 60) / 60f)
+                                val blockHeight = (hourHeight * ((end - start) / 60f))
+                                    .coerceAtLeast(28.dp)
+                                val color = calendarKindColor(entry.kind)
+                                val laneWidth = maxWidth / lanes
+                                Column(
+                                    Modifier
+                                        .width(laneWidth)
+                                        .offset(x = laneWidth * lane, y = top)
+                                        .padding(start = 1.dp, end = 2.dp)
+                                        .height(blockHeight)
+                                        .clip(RoundedCornerShape(9.dp))
+                                        .background(color.copy(alpha = 0.18f))
+                                        .border(1.dp, color.copy(alpha = 0.55f), RoundedCornerShape(9.dp))
+                                        .clickable { if (day != null) onSelectDay(day) }
+                                        .padding(horizontal = 4.dp, vertical = 3.dp)
+                                ) {
+                                    Text(
+                                        entry.title,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    if (blockHeight >= 44.dp) {
+                                        Text(
+                                            listOfNotNull(
+                                                entry.startTime?.let { formatClock(it.take(5)) },
+                                                entry.kind
+                                            ).joinToString(" · "),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                // Now-line when today is in this week and inside the window.
+                val nowMinutes = now.hour * 60 + now.minute
+                if (today in days && nowMinutes in (startHour * 60) until (endHour * 60)) {
+                    val nowTop = hourHeight * ((nowMinutes - startHour * 60) / 60f)
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .offset(y = nowTop)
+                            .padding(start = gutterWidth - 6.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(
+                                Modifier.size(10.dp).clip(CircleShape)
+                                    .background(Color(0xFFE5484D))
+                            )
+                            Box(
+                                Modifier.weight(1f).height(2.dp)
+                                    .background(Color(0xFFE5484D))
+                            )
+                            Box(
+                                Modifier
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(Color(0xFFE5484D))
+                                    .padding(horizontal = 7.dp, vertical = 2.dp)
+                            ) {
+                                Text(
+                                    "Now · " + now.format(DateTimeFormatter.ofPattern("h:mm a", Locale.getDefault())),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = Color.White
+                                )
+                            }
+                        }
                     }
                 }
             }
         }
     }
+    CalendarLegend()
 }
 
-/** Every day with entries, grouped in date order. */
+/** Agenda: date-tile group headers with event rows and a now-line for today. */
 @Composable
 private fun CalendarAgendaView(
     month: CalendarMonthDto,
@@ -1082,27 +2198,162 @@ private fun CalendarAgendaView(
 ) {
     val daysWithEntries = month.days.filter { calendarEntries(it).isNotEmpty() }
     if (daysWithEntries.isEmpty()) {
-        FeatureEmpty("Nothing scheduled this month yet.")
+        PreviewEmpty("Nothing coming up", "Add an event below and it lands here.")
+        CalendarLegend()
         return
     }
-    daysWithEntries.forEachIndexed { index, day ->
-        StaggeredReveal(index) {
-            FeatureCard(Modifier.fillMaxWidth()) {
-                Column(
-                    Modifier
-                        .fillMaxWidth()
-                        .clickable { onSelectDay(day) }
-                        .padding(LocalTandemSpacing.current.cardPadding),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Text(
-                        formatDate(day.date) + if (day.today) " · Today" else "",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold
+    val today = runCatching { LocalDate.parse(month.today.take(10)) }.getOrDefault(LocalDate.now())
+    val nowMinutes = LocalTime.now().let { it.hour * 60 + it.minute }
+    daysWithEntries.forEach { day ->
+        val date = runCatching { LocalDate.parse(day.date.take(10)) }.getOrNull()
+        val entries = calendarEntries(day)
+        Row(
+            Modifier.fillMaxWidth().padding(top = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Column(
+                Modifier
+                    .width(44.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .then(
+                        if (day.today) Modifier.background(previewGradient())
+                        else Modifier.background(MaterialTheme.colorScheme.surfaceContainerHigh)
                     )
-                    calendarEntries(day).forEach { entry -> CalendarEntryLine(entry) }
+                    .clickable { onSelectDay(day) }
+                    .padding(vertical = 7.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(
+                    date?.format(DateTimeFormatter.ofPattern("EEE", Locale.getDefault()))
+                        ?.uppercase(Locale.getDefault()) ?: "",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = if (day.today) Color.White.copy(alpha = 0.78f)
+                    else MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    date?.dayOfMonth?.toString() ?: "",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = if (day.today) Color.White else MaterialTheme.colorScheme.onSurface
+                )
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                Text(
+                    when {
+                        day.today -> "Today"
+                        date == today.plusDays(1) -> "Tomorrow"
+                        else -> date?.format(DateTimeFormatter.ofPattern("EEEE", Locale.getDefault()))
+                            ?: formatDate(day.date)
+                    },
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.ExtraBold
+                )
+                Text(
+                    "${formatDate(day.date)} · ${entries.size} ${if (entries.size == 1) "event" else "events"}",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+        var nowPlaced = false
+        entries.forEachIndexed { index, entry ->
+            val start = entryMinutes(entry.startTime)
+            if (day.today && !nowPlaced && start != null && start > nowMinutes) {
+                AgendaNowLine()
+                nowPlaced = true
+            }
+            StaggeredReveal(index) {
+                CalendarEventRow(entry) { onSelectDay(day) }
+            }
+        }
+        if (day.today && !nowPlaced) AgendaNowLine()
+    }
+    CalendarLegend()
+}
+
+@Composable
+private fun AgendaNowLine() {
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Box(
+            Modifier.weight(1f).height(2.dp).clip(RoundedCornerShape(999.dp))
+                .background(Color(0xFFE5484D))
+        )
+        Box(
+            Modifier.clip(RoundedCornerShape(999.dp)).background(Color(0xFFE5484D))
+                .padding(horizontal = 7.dp, vertical = 2.dp)
+        ) {
+            Text(
+                "Now · " + LocalTime.now().format(DateTimeFormatter.ofPattern("h:mm a", Locale.getDefault())),
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.ExtraBold,
+                color = Color.White
+            )
+        }
+    }
+}
+
+/** Preview event row: when column, colour rail, title/meta, type chip. */
+@Composable
+private fun CalendarEventRow(
+    entry: CalendarDisplayEntry,
+    dayLabel: String? = null,
+    onClick: () -> Unit
+) {
+    val color = calendarKindColor(entry.kind)
+    FeatureCard(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clickable { onClick() }
+                .padding(13.dp),
+            horizontalArrangement = Arrangement.spacedBy(11.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(Modifier.width(56.dp), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                Text(
+                    entry.startTime?.let { formatClock(it.take(5)) } ?: dayLabel ?: "Any time",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.ExtraBold,
+                    maxLines = 1
+                )
+                entry.endTime?.let {
+                    Text(
+                        "to ${formatClock(it.take(5))}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1
+                    )
                 }
             }
+            Box(
+                Modifier.width(4.dp).height(38.dp).clip(RoundedCornerShape(999.dp))
+                    .background(color)
+            )
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    entry.title,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    listOfNotNull(dayLabel, entry.ownerName).joinToString(" · ")
+                        .ifBlank { entry.kind },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            TagChip(entry.kind.uppercase(Locale.getDefault()), color)
         }
     }
 }
@@ -1174,9 +2425,13 @@ private fun CalendarDaySheet(
 @Composable
 internal fun CalendarMonthScreen(state: AppState, vm: AppViewModel) = FeaturePage {
     val month = state.calendarMonth
-    FeatureHeading("Calendar", "Everything scheduled in one month")
+    FeatureHero(
+        kicker = "Month",
+        title = "Calendar",
+        subtitle = "Everything scheduled in one month."
+    )
     if (month == null) {
-        FeatureEmpty("Loading the calendar…")
+        PreviewEmpty("Loading the calendar…", "Your schedule is on its way.")
         return@FeaturePage
     }
     CalendarLegend()
@@ -1195,60 +2450,61 @@ private fun CalendarCell(
 ) {
     val entries = day?.let { calendarEntries(it) }.orEmpty()
     val selected = day != null && day.date.take(10) == selectedDate
-    val gradient = Brush.linearGradient(
-        listOf(Color(0xFF014B8C), Color(0xFF0B9CE8), Color(0xFF48CBF9))
-    )
     Box(
         modifier
-            .height(46.dp)
-            .padding(2.dp)
-            .clip(RoundedCornerShape(12.dp))
+            .height(56.dp)
+            .padding(1.dp)
+            .clip(RoundedCornerShape(14.dp))
             .then(
                 when {
-                    selected -> Modifier.background(gradient)
-                    day?.today == true -> Modifier.background(
-                        MaterialTheme.colorScheme.primaryContainer
-                    )
-                    entries.isNotEmpty() -> Modifier.background(
-                        MaterialTheme.colorScheme.surfaceContainerHigh
+                    selected -> Modifier.background(previewGradient())
+                    day?.today == true -> Modifier.border(
+                        2.dp,
+                        MaterialTheme.colorScheme.primary,
+                        RoundedCornerShape(14.dp)
                     )
                     else -> Modifier
                 }
             )
-            .then(
-                if (day?.today == true && !selected) {
-                    Modifier.background(Color.Transparent)
-                } else Modifier
-            )
             .clickable(enabled = day != null) { onClick() },
         contentAlignment = Alignment.Center
     ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
             Text(
                 day?.date?.takeLast(2)?.toIntOrNull()?.toString() ?: "",
                 style = MaterialTheme.typography.labelMedium,
-                fontWeight = if (day?.today == true || selected) FontWeight.Bold else FontWeight.Normal,
+                fontWeight = if (day?.today == true || selected) FontWeight.ExtraBold else FontWeight.SemiBold,
                 color = when {
                     selected -> Color.White
-                    day?.today == true -> MaterialTheme.colorScheme.onPrimaryContainer
+                    day?.today == true -> MaterialTheme.colorScheme.primary
                     else -> MaterialTheme.colorScheme.onSurface
                 }
             )
-            if (entries.isNotEmpty()) {
-                Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                    entries.map { it.kind }.distinct().take(4).forEach { kind ->
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (entries.isEmpty()) {
+                    Spacer(Modifier.size(6.dp))
+                } else {
+                    entries.map { it.kind }.distinct().take(3).forEach { kind ->
                         Box(
                             Modifier
-                                .size(5.dp)
+                                .size(6.dp)
                                 .clip(CircleShape)
                                 .background(if (selected) Color.White else calendarKindColor(kind))
                         )
                     }
-                    if (entries.size > 4) {
+                    if (entries.size > 3) {
                         Text(
-                            "+${entries.size - 4}",
+                            "+${entries.size - 3}",
                             style = MaterialTheme.typography.labelSmall,
-                            color = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
+                            fontWeight = FontWeight.ExtraBold,
+                            color = if (selected) Color.White.copy(alpha = 0.85f)
+                            else MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
@@ -1274,48 +2530,114 @@ private fun CalendarDayRow(day: CalendarDayDto) {
 
 @Composable
 internal fun StudyNotebookScreen(state: AppState, vm: AppViewModel, onAdd: () -> Unit) = FeaturePage {
-    FeatureHeading("Study notebook", "Daily pages and topics")
-    if (state.studyNotebooks.isEmpty()) {
-        FeatureEmpty("No notebooks yet. Create one to start tracking study topics.")
+    FeatureHero(
+        kicker = "Coursework",
+        title = "Study Notebook",
+        subtitle = "Daily pages and topics, notebook by notebook."
+    )
+    val notebooks = state.studyNotebooks
+    val pages = state.studyPages
+    val topics = pages.flatMap { it.page.topics }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+        KpiTile(Icons.Default.MenuBook, notebooks.size.toString(), "Notebooks", Modifier.weight(1f))
+        KpiTile(Icons.Default.List, pages.size.toString(), "Pages", Modifier.weight(1f))
+        KpiTile(
+            Icons.Default.CheckCircle,
+            "${topics.count { it.history.lastOrNull()?.action == "COMPLETE" }}/${topics.size}",
+            "Topics done",
+            Modifier.weight(1f)
+        )
+    }
+    SectionLabel("Notebooks", if (notebooks.isEmpty()) null else notebooks.size.toString())
+    if (notebooks.isEmpty()) {
+        PreviewEmpty("No notebooks yet", "Create one to start tracking study topics.")
     } else {
-        state.studyNotebooks.forEachIndexed { index, notebook ->
+        notebooks.forEachIndexed { index, notebook ->
             StaggeredReveal(index) {
-            FeatureCard(Modifier.fillMaxWidth()) {
-                Column(Modifier.fillMaxWidth().padding(LocalTandemSpacing.current.cardPadding), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(notebook.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                    TextButton(onClick = { vm.openNotebook(notebook.id) }) { Text("Open") }
+                val selected = state.selectedNotebookId == notebook.id
+                FeatureCard(Modifier.fillMaxWidth()) {
+                    Column(Modifier.fillMaxWidth().padding(LocalTandemSpacing.current.cardPadding), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            TagChip("Notebook", MaterialTheme.colorScheme.primary)
+                            Spacer(Modifier.weight(1f))
+                            if (selected) TagChip("Open now", PreviewMint)
+                        }
+                        Text(notebook.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Button(
+                            onClick = { vm.openNotebook(notebook.id) },
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text(if (selected) "Reopen" else "Open") }
+                    }
                 }
             }
-        }
         }
     }
-    OutlinedButton(onClick = onAdd, modifier = Modifier.fillMaxWidth()) { Text("New notebook") }
+    PreviewAddButton("New notebook", onAdd)
     if (state.selectedNotebookId != null) {
-        FeatureCard(Modifier.fillMaxWidth()) {
-            Column(Modifier.fillMaxWidth().padding(LocalTandemSpacing.current.cardPadding), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Pages", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                if (state.studyPages.isEmpty()) {
-                    Text("No pages yet.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                state.studyPages.forEach { page -> StudyPageRow(page, vm) }
-                TextButton(onClick = { vm.createStudyPage(state.selectedNotebookId!!, LocalDate.now().toString()) }) { Text("Add today's page") }
+        SectionLabel("Pages", pages.size.toString())
+        if (pages.isEmpty()) {
+            PreviewEmpty("No pages yet", "Add today's page to start this notebook.")
+        } else {
+            pages.forEachIndexed { index, page ->
+                StaggeredReveal(index) { StudyPageRow(page, vm) }
             }
+        }
+        PreviewAddButton("Add today's page") {
+            vm.createStudyPage(state.selectedNotebookId!!, LocalDate.now().toString())
         }
     }
 }
 
 @Composable
 private fun StudyPageRow(page: StudyPageRevisionDto, vm: AppViewModel) {
-    FeatureCard(Modifier.fillMaxWidth(), containerColor = MaterialTheme.colorScheme.surfaceContainer) {
-        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(formatDate(page.page.date), Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                Text("rev ${page.version}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    val pageDate = runCatching { LocalDate.parse(page.page.date.take(10)) }.getOrNull()
+    FeatureCard(Modifier.fillMaxWidth()) {
+        Column(Modifier.fillMaxWidth().padding(LocalTandemSpacing.current.cardPadding), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(
+                    Modifier
+                        .width(46.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                        .padding(vertical = 8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(
+                        pageDate?.format(DateTimeFormatter.ofPattern("EEE", Locale.getDefault()))
+                            ?.uppercase(Locale.getDefault()) ?: "DAY",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        pageDate?.dayOfMonth?.toString() ?: "–",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(formatDate(page.page.date), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        "${page.page.topics.count { it.history.lastOrNull()?.action == "COMPLETE" }} of ${page.page.topics.size} topics done",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                TagChip("rev ${page.version}", PreviewIndigo)
+            }
+            if (page.page.topics.isEmpty()) {
+                Text("No topics on this page yet.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             page.page.topics.forEach { topic ->
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(topic.title, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                    val completed = topic.history.lastOrNull()?.action == "COMPLETE"
+                val completed = topic.history.lastOrNull()?.action == "COMPLETE"
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Icon(
+                        if (completed) Icons.Default.CheckCircle else Icons.Default.RadioButtonUnchecked,
+                        null,
+                        tint = if (completed) PreviewMint else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Text(topic.title, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     TextButton(onClick = {
                         vm.transitionStudyTopic(page.page.id, topic.id, page.version, if (completed) "REOPEN" else "COMPLETE")
                     }) { Text(if (completed) "Reopen" else "Done") }
