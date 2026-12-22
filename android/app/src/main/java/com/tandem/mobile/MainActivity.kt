@@ -383,6 +383,9 @@ class MainActivity : ComponentActivity() {
                 composable("today") { if (canOpenWorkspaceModule("Today", state.role, state.moduleAccess)) OverviewScreen(state, vm,
                     onAddTask = { taskRefreshModule = "Today"; taskDialog = true },
                     onAddPlanner = { plannerRefreshModule = "Today"; plannerDefaultDate = state.overview?.date ?: state.plannerDate; plannerDefaultStart = "09:00"; plannerDefaultEnd = "10:00"; plannerToEdit = null; vm.loadPlannerOwners(); plannerDialog = true },
+                    onAddPlannerAt = { start, end -> plannerRefreshModule = "Today"; plannerDefaultDate = state.overview?.date ?: state.plannerDate; plannerDefaultStart = start; plannerDefaultEnd = end; plannerToEdit = null; vm.loadPlannerOwners(); plannerDialog = true },
+                    onEditTask = { taskToEdit = it },
+                    onCapture = { captureDialog = true },
                     onStartFocus = { vm.startFocus("FOCUS", 25 * 60) }) else ModuleUnavailableScreen() }
                 composable("tasks") { if (canOpenWorkspaceModule("Tasks & Projects", state.role, state.moduleAccess)) TasksScreen(state, vm, { taskDialog = true }, { taskToEdit = it }, state.moduleAccess["TASKS"]?.create == true) else ModuleUnavailableScreen() }
                 composable("goals") { if (canOpenWorkspaceModule("Goals", state.role, state.moduleAccess)) GoalsScreen(state, vm) else ModuleUnavailableScreen() }
@@ -858,7 +861,42 @@ private fun durationLabel(start: String?, end: String?): String {
 }
 
 
-@Composable private fun OverviewScreen(state: AppState, vm: AppViewModel, onAddTask: () -> Unit, onAddPlanner: () -> Unit, onStartFocus: () -> Unit) = PageColumn {
+/** Countdown text for a minute difference ("25 min", "5h 25m", "2d 3h", "now"). */
+private fun countdownLabel(minutes: Long): String = when {
+    minutes <= 0L -> "now"
+    minutes < 60L -> "$minutes min"
+    minutes < 24L * 60L -> if (minutes % 60L == 0L) "${minutes / 60}h" else "${minutes / 60}h ${minutes % 60}m"
+    else -> "${minutes / (24 * 60)}d ${(minutes % (24 * 60)) / 60}h"
+}
+
+/** On-device priority rank: overdue first, then due today, then priority, then earliest deadline. */
+private fun todayPriorityRank(task: TaskDto, today: LocalDate): Triple<Int, Int, String> {
+    val deadlineDate = task.deadline?.take(10)?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+    val bucket = when {
+        deadlineDate != null && deadlineDate.isBefore(today) -> 0
+        deadlineDate == today -> 1
+        deadlineDate != null -> 2
+        else -> 3
+    }
+    val priority = when (task.priority.uppercase()) {
+        "CRITICAL" -> 0
+        "HIGH" -> 1
+        "MEDIUM", "NORMAL" -> 2
+        else -> 3
+    }
+    return Triple(bucket, priority, task.deadline ?: "9999")
+}
+
+@Composable private fun OverviewScreen(
+    state: AppState,
+    vm: AppViewModel,
+    onAddTask: () -> Unit,
+    onAddPlanner: () -> Unit,
+    onAddPlannerAt: (String, String) -> Unit,
+    onEditTask: (TaskDto) -> Unit,
+    onCapture: () -> Unit,
+    onStartFocus: () -> Unit
+) = PageColumn {
     val reminderContext = LocalContext.current
     val tandemHaptic = rememberTandemHaptic()
     val data = state.overview
@@ -867,38 +905,150 @@ private fun durationLabel(start: String?, end: String?): String {
         DashboardLoadState.ERROR -> { ModuleHeading("Today", "Your dashboard could not be loaded."); EmptyCard(state.error ?: "Your dashboard could not be loaded."); OutlinedButton(onClick = { vm.refresh("Today") }, Modifier.fillMaxWidth()) { Icon(Icons.Default.Refresh, null); Text("Try again") } }
         DashboardLoadState.EMPTY -> { ModuleHeading("Today", "Your daily overview will appear here."); EmptyCard("Your daily overview will appear here."); OutlinedButton(onClick = { vm.refresh("Today") }, Modifier.fillMaxWidth()) { Icon(Icons.Default.Refresh, null); Text("Refresh") } }
         DashboardLoadState.CONTENT -> data?.let { overview ->
+            // B (Day timeline) + C (Command centre) mix, chosen by Rokon from the
+            // tandem-today-redesign preview: hero stats + progress ring, countdowns,
+            // top-3 priority queue, day timeline with now-line and free-gap offer,
+            // inline habits, goal mini-bars, quick-actions grid. Real data only.
             val sections = dashboardSections(state.moduleAccess)
-            val taskView = sections.tasks
             val quickActions = dashboardQuickActions(state.moduleAccess)
+            val taskView = sections.tasks
             val taskCreate = quickActions.task
             val plannerView = sections.planner
             val plannerCreate = quickActions.planner
             val habitsView = sections.habits
             val focusView = sections.focus
             val focusCreate = quickActions.focus
-            val notificationView = sections.notifications
             val insightsView = sections.insights
             val taskSummary = overview.taskSummary ?: DashboardTaskSummary()
-            val todayClasses = overview.todayClasses.orEmpty()
+            val todayClasses = if (habitsView) overview.todayClasses.orEmpty() else emptyList()
             val plannerItems = if (plannerView) overview.schedule else emptyList()
             val deadlineTasks = if (taskView) taskSummary.todayDeadlines.orEmpty().distinctBy { it.id } else emptyList()
-            val priorityTasks = if (taskView) overview.priorities.filter { task -> deadlineTasks.none { it.id == task.id } } else emptyList()
-            DashboardGreeting(state.displayName, overview.date, overview)
+            val today = runCatching { LocalDate.parse(overview.date) }.getOrDefault(accountToday(state.timezone))
+            val nowMinutes = LocalTime.now().toSecondOfDay() / 60
             var panelIndex by remember { mutableStateOf(0) }
-            if (taskView || notificationView) StaggeredReveal(panelIndex++) { DashboardMetricsCard(overview, taskView, notificationView) }
-            if (focusView) StaggeredReveal(panelIndex++) { DashboardFocusSummary(overview, focusCreate, onStartFocus) }
-            if (taskCreate || plannerCreate || focusCreate) {
-                StaggeredReveal(panelIndex++) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (taskCreate) FilledTonalButton(onClick = onAddTask, Modifier.weight(1f)) { Icon(Icons.Default.AddTask, null); Spacer(Modifier.width(5.dp)); Text("Task") }
-                        if (plannerCreate) FilledTonalButton(onClick = onAddPlanner, Modifier.weight(1f)) { Icon(Icons.Default.EventAvailable, null); Spacer(Modifier.width(5.dp)); Text("Plan") }
-                        if (focusCreate) FilledTonalButton(onClick = onStartFocus, Modifier.weight(1f)) { Icon(Icons.Default.PlayArrow, null); Spacer(Modifier.width(5.dp)); Text("Focus") }
+
+            DashboardGreeting(state.displayName, overview.date, overview)
+
+            if (focusView && overview.currentFocus != null) {
+                StaggeredReveal(panelIndex++) { DashboardFocusSummary(overview, focusCreate, onStartFocus) }
+            }
+
+            // --- Countdown cards (C): next class + next deadline, when upcoming ---
+            val nextClass = todayClasses
+                .filter { minutesOfDay(it.end) > nowMinutes }
+                .minByOrNull { minutesOfDay(it.start) }
+            val nextDeadline = (deadlineTasks + taskSummary.upcomingDeadlines.orEmpty())
+                .distinctBy { it.id }
+                .filter { it.status != "COMPLETED" && it.deadline != null }
+                .minByOrNull { it.deadline ?: "9999" }
+            if (nextClass != null || nextDeadline != null) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                    nextClass?.let { routine ->
+                        val startsIn = (minutesOfDay(routine.start) - nowMinutes).toLong()
+                        TandemCard(Modifier.weight(1f)) {
+                            Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                PreviewChipLabel(if (startsIn <= 0) "Class now" else "Next class", MaterialTheme.colorScheme.secondary)
+                                Text(if (startsIn <= 0) "In session" else countdownLabel(startsIn), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                                Text(routine.subject, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                                Text(
+                                    listOfNotNull(displayTime(routine.start), routine.room?.takeIf(String::isNotBlank)?.let { "Room $it" }).joinToString(" · "),
+                                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                    nextDeadline?.let { task ->
+                        val deadlineDate = task.deadline?.take(10)?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+                        val deadlineTime = task.deadline?.takeIf { it.length > 15 }?.substring(11, 16)
+                        val minutesLeft = if (deadlineDate != null) {
+                            (deadlineDate.toEpochDay() - today.toEpochDay()) * 24L * 60L +
+                                (minutesOfDay(deadlineTime).takeIf { it != Int.MAX_VALUE } ?: (24 * 60 - 1)) - nowMinutes
+                        } else Long.MAX_VALUE
+                        val overdue = deadlineDate != null && deadlineDate.isBefore(today)
+                        TandemCard(Modifier.weight(1f)) {
+                            Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                PreviewChipLabel(if (overdue) "Overdue" else "Deadline", MaterialTheme.colorScheme.error)
+                                Text(if (overdue) "Past due" else countdownLabel(minutesLeft), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = if (overdue) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
+                                Text(task.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                                Text(
+                                    listOfNotNull(
+                                        deadlineDate?.let { if (it == today) "Due today" else "Due $it" },
+                                        deadlineTime?.let { displayTime(it) }
+                                    ).joinToString(" · "),
+                                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                    if (nextClass == null || nextDeadline == null) Spacer(Modifier.weight(1f))
+                }
+            }
+
+            // --- Priority queue (C): top 3, ranked on-device from real fields ---
+            val queue = if (taskView) {
+                (overview.priorities + deadlineTasks + taskSummary.upcomingDeadlines.orEmpty())
+                    .distinctBy { it.id }
+                    .filter { it.status != "COMPLETED" }
+                    .sortedWith(compareBy({ todayPriorityRank(it, today).first }, { todayPriorityRank(it, today).second }, { todayPriorityRank(it, today).third }))
+                    .take(3)
+            } else emptyList()
+            if (taskView) {
+                PreviewSectionHead(
+                    "Priority queue",
+                    count = "top ${queue.size}",
+                    actionLabel = if (taskCreate) "New task" else null,
+                    onAction = if (taskCreate) onAddTask else null
+                )
+                if (queue.isEmpty()) EmptyCard("Queue clear — nothing needs attention today.")
+                else TandemCard(Modifier.fillMaxWidth()) {
+                    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                        queue.forEachIndexed { index, task ->
+                            val deadlineDate = task.deadline?.take(10)?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+                            val meta = when {
+                                deadlineDate != null && deadlineDate.isBefore(today) -> "Overdue since $deadlineDate"
+                                deadlineDate == today -> "Due today" + (task.deadline?.takeIf { it.length > 15 }?.substring(11, 16)?.let { " · ${displayTime(it)}" } ?: "")
+                                deadlineDate != null -> "Due $deadlineDate"
+                                else -> task.category.ifBlank { "No deadline" }
+                            }
+                            Row(
+                                Modifier.fillMaxWidth().clickable { onEditTask(task) }.padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(11.dp)
+                            ) {
+                                Box(
+                                    Modifier.size(26.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text("${index + 1}", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimary)
+                                }
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                                    Text(task.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                                    Text(
+                                        meta,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = if (deadlineDate != null && deadlineDate.isBefore(today)) FontWeight.Bold else FontWeight.Normal,
+                                        color = if (deadlineDate != null && deadlineDate.isBefore(today)) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                PreviewChipLabel(task.priority.lowercase().replaceFirstChar { it.uppercase() }, MaterialTheme.colorScheme.primary)
+                                IconButton(
+                                    onClick = {
+                                        tandemHaptic()
+                                        com.tandem.mobile.notifications.WorkReminderScheduler.cancelItem(reminderContext, "task:${task.id}")
+                                        vm.updateTaskStatus(task.id, "COMPLETED")
+                                    },
+                                    enabled = task.canEdit
+                                ) {
+                                    Icon(Icons.Default.RadioButtonUnchecked, contentDescription = "Mark done: ${task.title}", tint = MaterialTheme.colorScheme.tertiary)
+                                }
+                            }
+                            if (index < queue.lastIndex) HorizontalDivider(Modifier.padding(horizontal = 14.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                        }
                     }
                 }
             }
-            // Preview timeline: one merged, time-ordered list of today's planner
-            // blocks, recurring classes and deadlines, each as a block row with a
-            // time gutter and a coloured rail.
+
+            // --- Day timeline (B): merged time order, red now-line, free-gap offer ---
             if (plannerView || habitsView || taskView) {
                 var timelineFilter by rememberSaveable { mutableStateOf("All") }
                 val filters = buildList {
@@ -914,7 +1064,7 @@ private fun durationLabel(start: String?, end: String?): String {
                     (if (showClasses) todayClasses.size else 0) +
                     (if (showDeadlines) deadlineTasks.size else 0)
                 PreviewSectionHead(
-                    "Today's timeline",
+                    "Day timeline",
                     count = "$visibleCount block${if (visibleCount == 1) "" else "s"}",
                     actionLabel = if (plannerCreate) "Add block" else null,
                     onAction = if (plannerCreate) onAddPlanner else null
@@ -924,36 +1074,83 @@ private fun durationLabel(start: String?, end: String?): String {
                         FilterChip(selected = timelineFilter == filter, onClick = { timelineFilter = filter }, label = { Text(filter) })
                     }
                 }
-                if (visibleCount == 0) EmptyCard(
-                    when (timelineFilter) {
-                        "Schedule" -> "Nothing scheduled today."
-                        "Classes" -> "No classes today."
-                        "Deadlines" -> "No deadlines due today."
-                        else -> "Nothing on today's timeline yet."
+                if (visibleCount == 0) {
+                    EmptyCard(
+                        when (timelineFilter) {
+                            "Schedule" -> "Nothing scheduled today."
+                            "Classes" -> "No classes today."
+                            "Deadlines" -> "No deadlines due today."
+                            else -> "An empty timeline — the whole day is one free gap. Plan a block or start a focus session."
+                        }
+                    )
+                } else {
+                    // First free gap of 45+ minutes after now, between timed
+                    // classes/planner blocks (computed on-device, B preview).
+                    val timedSpans = buildList {
+                        plannerItems.filter { !it.allDay }.forEach {
+                            val start = minutesOfDay(it.start); val end = minutesOfDay(it.end)
+                            if (start != Int.MAX_VALUE && end != Int.MAX_VALUE && end > start) add(start to end)
+                        }
+                        todayClasses.forEach {
+                            val start = minutesOfDay(it.start); val end = minutesOfDay(it.end)
+                            if (start != Int.MAX_VALUE && end != Int.MAX_VALUE && end > start) add(start to end)
+                        }
+                    }.sortedBy { it.first }
+                    var freeGap: Pair<Int, Int>? = null
+                    if (timelineFilter == "All" && plannerCreate) {
+                        var cursor = nowMinutes
+                        for ((start, end) in timedSpans) {
+                            if (end <= cursor) continue
+                            if (start - cursor >= 45) { freeGap = cursor to start; break }
+                            cursor = maxOf(cursor, end)
+                        }
                     }
-                )
-// Merge the three sources into one time-ordered list. Only the
-                // sort key/kind/index are stored; rows render in composition.
-                val rowOrder = mutableListOf<Triple<Int, String, Int>>()
-                if (showSchedule) plannerItems.forEachIndexed { index, item ->
-                    rowOrder += Triple(if (item.allDay) -1 else minutesOfDay(item.start), "planner", index)
-                }
-                if (showClasses) todayClasses.forEachIndexed { index, routine ->
-                    rowOrder += Triple(minutesOfDay(routine.start), "class", index)
-                }
-                if (showDeadlines) deadlineTasks.forEachIndexed { index, task ->
-                    val deadlineTime = task.deadline?.takeIf { it.length > 15 }?.substring(11, 16)
-                    rowOrder += Triple(minutesOfDay(deadlineTime), "deadline", index)
-                }
-                for ((_, kind, index) in rowOrder.sortedBy { it.first }) {
-                    StaggeredReveal(panelIndex++) {
+                    val rowOrder = mutableListOf<Triple<Int, String, Int>>()
+                    if (showSchedule) plannerItems.forEachIndexed { index, item ->
+                        rowOrder += Triple(if (item.allDay) -1 else minutesOfDay(item.start), "planner", index)
+                    }
+                    if (showClasses) todayClasses.forEachIndexed { index, routine ->
+                        rowOrder += Triple(minutesOfDay(routine.start), "class", index)
+                    }
+                    if (showDeadlines) deadlineTasks.forEachIndexed { index, task ->
+                        val deadlineTime = task.deadline?.takeIf { it.length > 15 }?.substring(11, 16)
+                        rowOrder += Triple(minutesOfDay(deadlineTime), "deadline", index)
+                    }
+                    rowOrder += Triple(nowMinutes, "now", -1)
+                    freeGap?.let { rowOrder += Triple(it.first, "gap", -1) }
+                    for ((_, kind, index) in rowOrder.sortedBy { it.first }) {
                         when (kind) {
-                            "planner" -> {
+                            "now" -> Row(
+                                Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                PreviewChipLabel("NOW ${displayTime(LocalTime.now().toString().take(5))}", MaterialTheme.colorScheme.error)
+                                Box(Modifier.weight(1f).height(2.dp).clip(CircleShape).background(MaterialTheme.colorScheme.error))
+                            }
+                            "gap" -> freeGap?.let { (gapStart, gapEnd) ->
+                                val focusMinutes = minOf(45, gapEnd - gapStart)
+                                val gapStartLabel = "%02d:%02d".format(gapStart / 60, gapStart % 60)
+                                val focusEnd = gapStart + focusMinutes
+                                val focusEndLabel = "%02d:%02d".format(focusEnd / 60, focusEnd % 60)
+                                TandemCard(Modifier.fillMaxWidth(), containerColor = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = .45f)) {
+                                    Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Text("Free ${countdownLabel((gapEnd - gapStart).toLong())} — fit a focus session?", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                        Text("${displayTime(gapStartLabel)}–${displayTime("%02d:%02d".format(gapEnd / 60, gapEnd % 60))} with nothing scheduled.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        FilledTonalButton(onClick = { onAddPlannerAt(gapStartLabel, focusEndLabel) }) {
+                                            Icon(Icons.Default.CenterFocusStrong, null, Modifier.size(16.dp))
+                                            Spacer(Modifier.width(6.dp))
+                                            Text("Add $focusMinutes min focus block")
+                                        }
+                                    }
+                                }
+                            }
+                            "planner" -> StaggeredReveal(panelIndex++) {
                                 val item = plannerItems[index]
                                 PlannerCard(item, onStatus = if (item.canEdit) ({ vm.updatePlannerStatus(item.id, item.date, if (item.status == "COMPLETED") "PENDING" else "COMPLETED") }) else null, onDelete = if (item.canDelete) ({ vm.deletePlanner(item.id) }) else null, use12HourTime = true)
                             }
-                            "class" -> DashboardClassCard(todayClasses[index])
-                            else -> {
+                            "class" -> StaggeredReveal(panelIndex++) { DashboardClassCard(todayClasses[index]) }
+                            else -> StaggeredReveal(panelIndex++) {
                                 val task = deadlineTasks[index]
                                 val deadlineTime = task.deadline?.takeIf { it.length > 15 }?.substring(11, 16)
                                 PreviewBlockRow(
@@ -977,47 +1174,24 @@ private fun durationLabel(start: String?, end: String?): String {
                             }
                         }
                     }
+                    Text("Activities and recurring classes in ${overview.timezone}.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                Text("Activities and recurring classes in ${overview.timezone}.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            if (taskView) {
-                var taskFilter by rememberSaveable { mutableStateOf("All") }
-                val categories = priorityTasks.map { it.category.ifBlank { "Unassigned" } }.distinct()
-                val visibleTasks = if (taskFilter == "All") priorityTasks else priorityTasks.filter { it.category.ifBlank { "Unassigned" } == taskFilter }
-                PreviewSectionHead(
-                    "Tasks",
-                    count = "${taskSummary.pending + taskSummary.inProgress} left",
-                    actionLabel = if (taskCreate) "New task" else null,
-                    onAction = if (taskCreate) onAddTask else null
-                )
-                if (categories.size > 1) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                    (listOf("All") + categories).forEach { category ->
-                        FilterChip(selected = taskFilter == category, onClick = { taskFilter = category }, label = { Text(category) })
-                    }
-                }
-                if (visibleTasks.isEmpty()) EmptyCard(if (priorityTasks.isEmpty()) "No tasks need attention today." else "No tasks in this list today.")
-                visibleTasks.forEach { task ->
-                    StaggeredReveal(panelIndex++) {
-                        TaskCard(task, onStatus = if (task.canEdit) ({ if (task.status != "COMPLETED") { tandemHaptic(); com.tandem.mobile.notifications.WorkReminderScheduler.cancelItem(reminderContext, "task:${task.id}") }; vm.updateTaskStatus(task.id, if (task.status == "COMPLETED") "PENDING" else "COMPLETED") }) else null, onDelete = if (task.canDelete) ({ com.tandem.mobile.notifications.WorkReminderScheduler.cancelItem(reminderContext, "task:${task.id}"); vm.deleteTask(task.id) }) else null)
-                    }
-                }
-                val deadlines = taskSummary.upcomingDeadlines.orEmpty()
-                PreviewSectionHead("Next deadlines", count = "7 days")
-                if (deadlines.isEmpty()) EmptyCard("No upcoming deadlines this week.")
-                deadlines.forEach { task -> StaggeredReveal(panelIndex++) { DashboardDeadlineCard(task) } }
-            }
+
+            // --- Habits (B strip + C rows): inline check-off tiles ---
             if (habitsView) {
-                PreviewSectionHead("Habits", count = "Tap to log")
+                val habitsDone = overview.habits.count { it.todayDate in it.completedDays }
+                PreviewSectionHead("Habits", count = "$habitsDone of ${overview.habits.size} done")
                 if (overview.habits.isEmpty()) EmptyCard("No active habits to track yet.")
                 overview.habits.chunked(3).forEach { habitRow ->
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                         habitRow.forEach { habit ->
-                            val today = runCatching { LocalDate.parse(habit.todayDate) }.getOrDefault(runCatching { LocalDate.parse(overview.date) }.getOrDefault(accountToday(state.timezone)))
-                            val actions = habitActions(habit, today)
+                            val habitToday = runCatching { LocalDate.parse(habit.todayDate) }.getOrDefault(today)
+                            val actions = habitActions(habit, habitToday)
                             val doneToday = habit.todayDate in habit.completedDays
                             val canToggle = (actions.canComplete || actions.canUndo)
                             TandemCard(
-                                Modifier.weight(1f).then(if (canToggle) Modifier.clickable { vm.toggleHabit(habit.id, today.toString(), "Today") } else Modifier),
+                                Modifier.weight(1f).then(if (canToggle) Modifier.clickable { vm.toggleHabit(habit.id, habitToday.toString(), "Today") } else Modifier),
                                 containerColor = if (doneToday) MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = .55f) else MaterialTheme.colorScheme.surface
                             ) {
                                 Column(
@@ -1046,10 +1220,47 @@ private fun durationLabel(start: String?, end: String?): String {
                     }
                 }
             }
+
+            // --- Goals (C): mini progress bars ---
             val goals = overview.goals.orEmpty()
-            PreviewSectionHead("Goal progress", count = "${goals.size} active")
-            if (goals.isEmpty()) EmptyCard("No active goals yet.")
-            goals.forEach { goal -> StaggeredReveal(panelIndex++) { DashboardGoalCard(goal) } }
+            if (goals.isNotEmpty()) {
+                PreviewSectionHead("Goals", count = "${goals.size} active")
+                goals.take(3).forEach { goal -> StaggeredReveal(panelIndex++) { DashboardGoalCard(goal) } }
+            }
+
+            // --- Quick actions (C): wired to existing dialogs / focus ---
+            if (taskCreate || plannerCreate || focusCreate) {
+                PreviewSectionHead("Quick actions")
+                val actions = buildList {
+                    if (taskCreate) add(Triple(Icons.Default.AddTask, "Add task", onAddTask))
+                    if (focusCreate) add(Triple(Icons.Default.PlayArrow, "Focus 25", onStartFocus))
+                    add(Triple(Icons.Default.EditNote, "Capture", onCapture))
+                    if (plannerCreate) add(Triple(Icons.Default.EventAvailable, "Plan block", onAddPlanner))
+                }
+                actions.chunked(2).forEach { actionRow ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                        actionRow.forEach { (icon, label, action) ->
+                            TandemCard(Modifier.weight(1f).clickable { action() }) {
+                                Row(
+                                    Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 13.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Box(
+                                        Modifier.size(34.dp).clip(RoundedCornerShape(11.dp)).background(MaterialTheme.colorScheme.primaryContainer),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(18.dp))
+                                    }
+                                    Text(label, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                        repeat(2 - actionRow.size) { Spacer(Modifier.weight(1f)) }
+                    }
+                }
+            }
+
             val weeklyTrend = overview.weeklyTrend.orEmpty()
             if (insightsView && weeklyTrend.isNotEmpty()) {
                 StaggeredReveal(panelIndex++) {
@@ -1063,6 +1274,16 @@ private fun durationLabel(start: String?, end: String?): String {
     }
 }
 
+
+/** "3 classes · 1 deadline" hero sub-label from real overview counts. */
+private fun todayClassesLabel(overview: OverviewDto): String {
+    val classes = overview.todayClasses.orEmpty().size
+    val deadlines = overview.taskSummary?.todayDeadlines.orEmpty().size
+    return listOfNotNull(
+        if (classes > 0) "$classes class${if (classes == 1) "" else "es"}" else null,
+        if (deadlines > 0) "$deadlines deadline${if (deadlines == 1) "" else "s"}" else null
+    ).joinToString(" · ").ifBlank { "No classes or deadlines today" }
+}
 
 @Composable private fun DashboardGreeting(displayName: String, date: String, overview: OverviewDto) {
     val greeting = when (LocalTime.now().hour) { in 5..11 -> "Good morning"; in 12..16 -> "Good afternoon"; else -> "Good evening" }
@@ -1113,11 +1334,36 @@ private fun durationLabel(start: String?, end: String?): String {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(headline, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = Color.White)
                 Text(
-                    "${summary.pending + summary.inProgress} tasks left · ${overview.focusMinutes} min focused · ${overview.unreadNotifications} unread",
+                    "${todayClassesLabel(overview)} · ${summary.pending + summary.inProgress} tasks left · ${overview.unreadNotifications} unread",
                     style = MaterialTheme.typography.bodySmall,
                     fontWeight = FontWeight.SemiBold,
                     color = Color.White.copy(alpha = .88f)
                 )
+            }
+            // B progress ring + C real-stats row inside the hero.
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                Box(Modifier.size(58.dp), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(
+                        progress = { summary.dueTodayCompletionPercent.coerceIn(0, 100) / 100f },
+                        modifier = Modifier.size(58.dp),
+                        color = Color.White,
+                        trackColor = Color.White.copy(alpha = .30f),
+                        strokeWidth = 6.dp
+                    )
+                    Text("${summary.dueTodayCompletionPercent.coerceIn(0, 100)}%", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = Color.White)
+                }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        if (summary.dueToday == 0L) "No tasks due today" else "${summary.completedDueToday} of ${summary.dueToday} done today",
+                        style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = Color.White
+                    )
+                    Text(
+                        "${overview.focusMinutes} min focused" + if (summary.overdue > 0) " · ${summary.overdue} overdue" else "",
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (summary.overdue > 0) Color(0xFFFFD9DA) else Color.White.copy(alpha = .88f)
+                    )
+                }
             }
         }
     }
