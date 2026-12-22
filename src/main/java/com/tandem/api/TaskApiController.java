@@ -69,6 +69,8 @@ public class TaskApiController extends ApiController {
         TaskRecord task = taskService.create(body.title(), body.description(),
                 categoryOf(body.category()), priorityOf(body.priority()), deadlineOf(body.deadline()),
                 owner, false, body.estimatedMinutes());
+        task.setDeadlineTime(deadlineTimeOf(body.deadline()));
+        tasks.save(task);
         return dto(task, owner);
     }
 
@@ -88,6 +90,7 @@ public class TaskApiController extends ApiController {
         task.setCategory(categoryOf(body.category()));
         task.setPriority(priorityOf(body.priority()));
         task.setDeadline(deadlineOf(body.deadline()));
+        task.setDeadlineTime(deadlineTimeOf(body.deadline()));
         task.setEstimatedMinutes(body.estimatedMinutes());
         tasks.save(task);
         return dto(task, actor);
@@ -122,7 +125,7 @@ public class TaskApiController extends ApiController {
                 task.getOwner() == null ? null : task.getOwner().getId(),
                 task.getOwner() == null ? "" : task.getOwner().getDisplayName(),
                 task.getTitle(), task.getDescription(), task.getCategory(),
-                task.getPriority().name(), task.getStatus().name(), isoDate(task.getDeadline()),
+                task.getPriority().name(), task.getStatus().name(), deadlineText(task),
                 task.getEstimatedMinutes(), task.getActualMinutes(),
                 iso(task.getCreatedAt()), iso(task.getUpdatedAt()),
                 canEdit, canEdit);
@@ -152,12 +155,28 @@ public class TaskApiController extends ApiController {
         return parseEnum(TaskRecord.Priority.class, value, TaskRecord.Priority.MEDIUM, "priority");
     }
 
+    /** Deadline may be a plain date (2026-01-31) or date+time (2026-01-31T19:30). */
     static LocalDate deadlineOf(String value) {
         if (value == null || value.isBlank()) return null;
         try {
-            return LocalDate.parse(value.trim());
+            return LocalDate.parse(value.trim().substring(0, 10));
         } catch (RuntimeException ex) {
             throw ApiException.badRequest("Use an ISO date such as 2026-01-31.");
         }
+    }
+
+    static java.time.LocalTime deadlineTimeOf(String value) {
+        if (value == null || value.isBlank() || value.trim().length() <= 10) return null;
+        try {
+            return java.time.LocalTime.parse(value.trim().substring(11, 16));
+        } catch (RuntimeException ex) {
+            throw ApiException.badRequest("Use a time such as 19:30.");
+        }
+    }
+
+    static String deadlineText(TaskRecord task) {
+        if (task.getDeadline() == null) return null;
+        return task.getDeadlineTime() == null ? task.getDeadline().toString()
+                : task.getDeadline() + "T" + task.getDeadlineTime().toString().substring(0, 5);
     }
 }
