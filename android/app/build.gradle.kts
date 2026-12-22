@@ -25,7 +25,7 @@ val androidKeyAlias = providers.gradleProperty("TANDEM_ANDROID_KEY_ALIAS")
     .orElse(providers.environmentVariable("TANDEM_ANDROID_KEY_ALIAS")).orElse("")
 val androidKeyPassword = providers.gradleProperty("TANDEM_ANDROID_KEY_PASSWORD")
     .orElse(providers.environmentVariable("TANDEM_ANDROID_KEY_PASSWORD")).orElse("")
-val productionApiDefault = "https://tandem-8o56.onrender.com/"
+val productionApiDefault = "https://tandem-production-68310957.up.railway.app/"
 val releaseApiBaseUrl = providers.provider { configuredApiBaseUrl.get().trim().ifBlank { productionApiDefault } }
 // Debug APKs are commonly installed on physical phones, where 10.0.2.2 is not the host laptop.
 // Keep local development available through TANDEM_API_BASE_URL, but make an unconfigured APK usable.
@@ -72,7 +72,7 @@ tasks.configureEach {
             val endpoint = releaseApiBaseUrl.get().trim()
             val uri: URI? = runCatching { URI(endpoint) }.getOrNull()
             require(uri != null && uri.scheme.equals("https", ignoreCase = true) && !uri.host.isNullOrBlank()) {
-                "Release builds require a deployed HTTPS backend URL (default: tandem-8o56.onrender.com); override with TANDEM_API_BASE_URL when needed."
+                "Release builds require a deployed HTTPS backend URL (default: tandem-production-68310957.up.railway.app); override with TANDEM_API_BASE_URL when needed."
             }
             require(!uri!!.host.equals("localhost", ignoreCase = true)
                     && !uri.host.equals("configuration-required.invalid", ignoreCase = true)
