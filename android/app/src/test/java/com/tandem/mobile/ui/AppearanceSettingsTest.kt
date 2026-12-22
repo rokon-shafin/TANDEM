@@ -50,7 +50,7 @@ class AppearanceSettingsTest {
         assertEquals(Color(0xFF0B1220), dark.background)
         assertEquals(Color(0xFF0D1728), gradient.background)
         assertEquals(Color(0xFF16233F).copy(alpha = .92f), gradient.surface)
-        assertEquals(Color(0xFFBDBAC9), dark.onSurfaceVariant)
+        assertEquals(Color(0xFFB9C6DE), dark.onSurfaceVariant)
         assertTrue(light.secondary != dark.secondary)
         assertTrue(dark.errorContainer != light.errorContainer)
         assertTrue(dark.onSurface != dark.background)
