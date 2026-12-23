@@ -58,7 +58,7 @@ android {
     }
     buildTypes {
         debug { buildConfigField("String", "API_BASE_URL", "\"$escapedDebugApiBaseUrl\"") }
-        release { isMinifyEnabled = true; signingConfig = signingConfigs.getByName("release"); buildConfigField("String", "API_BASE_URL", "\"$escapedReleaseApiBaseUrl\"") }
+        release { isMinifyEnabled = true; proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"); signingConfig = signingConfigs.getByName("release"); buildConfigField("String", "API_BASE_URL", "\"$escapedReleaseApiBaseUrl\"") }
     }
     buildFeatures { compose = true; buildConfig = true }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }

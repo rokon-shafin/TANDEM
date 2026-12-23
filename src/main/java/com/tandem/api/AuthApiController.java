@@ -85,7 +85,9 @@ public class AuthApiController extends ApiController {
         }
         String email = request.email().trim().toLowerCase(java.util.Locale.ROOT);
         String ip = http.getRemoteAddr();
-
+        if (loginLimiter.isBlocked(email, ip)) {
+            throw ApiException.unauthorized("Too many sign-in attempts. Wait a few minutes and try again.");
+        }
         Optional<UserAccount> found = users.findByEmailIgnoreCase(email);
         if (found.isEmpty() || !passwords.matches(request.password(), found.get().getPasswordHash())) {
             loginLimiter.failed(email, ip);

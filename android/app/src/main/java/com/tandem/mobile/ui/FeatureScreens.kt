@@ -1382,7 +1382,7 @@ internal fun AchievementsScreen(state: AppState, vm: AppViewModel) = FeaturePage
         PreviewEmpty("Loading achievements…", "Your badges and streaks are on their way.")
         return@FeaturePage
     }
-    val fraction = if (summary.total > 0) summary.unlocked.toFloat() / summary.total else 0f
+    val fraction = if (summary.totalCount > 0) summary.earnedCount.toFloat() / summary.totalCount else 0f
     // Gradient summary card in place of the preview's level/XP tracker: the API
     // exposes unlocked/total and streaks, not XP, so nothing here is invented.
     Column(
@@ -1394,15 +1394,15 @@ internal fun AchievementsScreen(state: AppState, vm: AppViewModel) = FeaturePage
         verticalArrangement = Arrangement.spacedBy(5.dp)
     ) {
         Text(
-            "UNLOCKED · ${summary.unlocked} OF ${summary.total}",
+            "UNLOCKED · ${summary.earnedCount} OF ${summary.totalCount}",
             style = MaterialTheme.typography.labelSmall,
             fontWeight = FontWeight.ExtraBold,
             letterSpacing = 1.4.sp,
             color = Color.White.copy(alpha = 0.82f)
         )
         Text(
-            if (summary.total > 0 && summary.unlocked >= summary.total) "Every badge earned"
-            else "${summary.total - summary.unlocked} badges to go",
+            if (summary.totalCount > 0 && summary.earnedCount >= summary.totalCount) "Every badge earned"
+            else "${summary.totalCount - summary.earnedCount} badges to go",
             style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.ExtraBold,
             color = Color.White
@@ -1424,7 +1424,7 @@ internal fun AchievementsScreen(state: AppState, vm: AppViewModel) = FeaturePage
         }
     }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-        KpiTile(Icons.Default.EmojiEvents, "${summary.unlocked}/${summary.total}", "Unlocked", Modifier.weight(1f))
+        KpiTile(Icons.Default.EmojiEvents, "${summary.earnedCount}/${summary.totalCount}", "Unlocked", Modifier.weight(1f))
         KpiTile(Icons.Default.Bolt, (summary.streak?.current ?: 0).toString(), "Streak", Modifier.weight(1f))
         KpiTile(Icons.Default.Flag, (summary.streak?.longest ?: 0).toString(), "Best streak", Modifier.weight(1f))
     }

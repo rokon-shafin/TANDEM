@@ -44,10 +44,17 @@ internal fun requestErrorMessage(error: Throwable): String = when (error) {
         error.code() == 401 -> "Authentication was rejected (401). Check your credentials or sign in again."
         error.code() == 429 -> "Too many requests (429). Wait a moment before trying again."
         error.code() >= 500 -> "TANDEM returned a server error (${error.code()}). The service may be starting; retry shortly."
-        else -> "TANDEM request failed (${error.code()}). Please try again."
+        else -> serverMessage(error) ?: "TANDEM request failed (${error.code()}). Please try again."
     }
     else -> error.message?.take(180) ?: "The request could not be completed. Please try again."
 }
+
+/** Extracts the backend's own validation message (e.g. schedule conflicts) from an error body. */
+internal fun serverMessage(error: HttpException): String? = runCatching {
+    val body = error.response()?.errorBody()?.string().orEmpty()
+    Regex("\"message\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"").find(body)?.groupValues?.get(1)
+        ?.replace("\\\"", "\"")?.replace("\\\\", "\\")?.take(220)?.takeIf { it.isNotBlank() }
+}.getOrNull()
 
 internal data class DashboardSections(val tasks: Boolean, val planner: Boolean, val habits: Boolean, val focus: Boolean, val notifications: Boolean, val insights: Boolean)
 
@@ -295,7 +302,7 @@ internal class AppViewModel(private val repository: WorkspaceRepository, private
         }
         mutable.value = current.copy(module = "Planner", navigationModule = "Calendar", calendarDate = target.toString(),
             calendarLoadedMonth = null, calendarPlanner = emptyList(), calendarAccountability = emptyList())
-        work { loadCalendarWindow(target.toString()); mutable.value = mutable.value.copy(loadedScreens = mutable.value.loadedScreens + "Calendar") }
+        work { loadCalendarWindow(target.toString()); mutable.value = mutable.value.copy(calendarMonth = repository.calendar(calendarMonthKey()), loadedScreens = mutable.value.loadedScreens + "Calendar") }
     }
     fun plannerWindow(date: String, mode: String) {
         val current = state.value
@@ -311,7 +318,8 @@ internal class AppViewModel(private val repository: WorkspaceRepository, private
         work { loadPlannerWindow(target.toString(), "DAY"); mutable.value = mutable.value.copy(loadedScreens = mutable.value.loadedScreens + "Planner") }
     }
     fun loadPlannerOwners() = work {
-        mutable.value = mutable.value.copy(plannerOwners = emptyList(), plannerOwnersLoaded = false)
+        // Keep already-loaded owners so the Add button never disables itself
+        // while a refetch is in flight or fails on a cold-starting server.
         val options = repository.plannerOwners()
         mutable.value = mutable.value.copy(plannerOwners = options, plannerOwnersLoaded = true)
     }
@@ -630,7 +638,12 @@ internal class AppViewModel(private val repository: WorkspaceRepository, private
         val refreshPlanner = "Planner" in current.loadedScreens || current.navigationModule == "Planner"
         val refreshCalendar = "Calendar" in current.loadedScreens || current.navigationModule == "Calendar"
         if (refreshPlanner) loadPlannerWindow(preferredPlannerDate ?: current.plannerDate, "DAY")
-        if (refreshCalendar) loadCalendarWindow(current.calendarDate)
+        if (refreshCalendar) {
+            loadCalendarWindow(current.calendarDate)
+            // Calendar screen renders calendarMonth; without this reload a
+            // newly added event stays invisible until the app restarts.
+            mutable.value = mutable.value.copy(calendarMonth = repository.calendar(calendarMonthKey()))
+        }
     }
     // ---- journal ---------------------------------------------------------------
     fun createJournalEntry(date: String, title: String, content: String, mood: String?, hidden: Boolean) = work {

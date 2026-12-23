@@ -43,8 +43,8 @@ public class AttachmentApiController extends ApiController {
 
     @GetMapping("/tasks/{taskId}/attachments")
     List<ApiDtos.AttachmentDto> list(HttpServletRequest request, @PathVariable Long taskId) {
-        actor(request);
-        return attachments.forTask(taskId).stream().map(attachment -> toDto(attachment)).toList();
+        UserAccount viewer = actor(request);
+        return attachments.forTask(taskId, viewer).stream().map(attachment -> toDto(attachment)).toList();
     }
 
     @PostMapping("/tasks/{taskId}/attachments")
