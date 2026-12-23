@@ -97,6 +97,19 @@ public class AttachmentService {
         return attachments.findAllByTaskIdAndDeletedAtIsNullOrderByCreatedAtDesc(taskId);
     }
 
+    /** Visibility-checked variant for the API: same rule as download. */
+    public java.util.List<Attachment> forTask(Long taskId, UserAccount actor) {
+        java.util.List<Attachment> found = attachments.findAllByTaskIdAndDeletedAtIsNullOrderByCreatedAtDesc(taskId);
+        if (!found.isEmpty()) {
+            Attachment first = found.get(0);
+            if (first.getTask() == null || !visibility.mayView(first.getTask().getOwner(), actor, "TASKS",
+                    !first.getTask().isHiddenFromMembers())) {
+                throw new AccessDeniedException("These attachments belong to a hidden task.");
+            }
+        }
+        return found;
+    }
+
     @Transactional(readOnly = true)
     public Download download(Long id, UserAccount actor) {
         Attachment attachment = attachments.findByIdAndDeletedAtIsNull(id).orElseThrow();

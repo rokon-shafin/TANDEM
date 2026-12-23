@@ -31,6 +31,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import com.tandem.mobile.notifications.ALARM_DURATION_OPTIONS_SECONDS
+import com.tandem.mobile.notifications.AlarmSoundPreview
 import com.tandem.mobile.notifications.NotificationSoundChoice
 import com.tandem.mobile.notifications.WorkReminderDefaults
 import com.tandem.mobile.notifications.WorkReminderScheduler
@@ -51,6 +53,7 @@ internal fun WorkReminderControls(
     soundChoice: NotificationSoundChoice,
     onSoundChange: (NotificationSoundChoice) -> Unit
 ) {
+    val context = LocalContext.current
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
             "ALERTS WITH SOUND",
@@ -105,7 +108,7 @@ internal fun WorkReminderControls(
             onSettingsChange(settings.copy(vibrationEnabled = it))
         }
         Text(
-            "Alert sound",
+            "Alarm sound (tap to preview)",
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -118,7 +121,10 @@ internal fun WorkReminderControls(
                 NotificationSoundChoice.entries.firstOrNull { it.name == name }?.label ?: name
             },
             onSelect = { name ->
-                NotificationSoundChoice.entries.firstOrNull { it.name == name }?.let(onSoundChange)
+                NotificationSoundChoice.entries.firstOrNull { it.name == name }?.let { choice ->
+                    onSoundChange(choice)
+                    AlarmSoundPreview.play(context, choice)
+                }
             }
         )
     }
@@ -199,6 +205,26 @@ internal fun WorkReminderSettingsCard(onRequestNotificationPermission: () -> Uni
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Text(
+                "Ring duration",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                ALARM_DURATION_OPTIONS_SECONDS.forEach { seconds ->
+                    FilterChip(
+                        selected = defaults.alarmDurationSeconds == seconds,
+                        onClick = { save(defaults.copy(alarmDurationSeconds = seconds)) },
+                        label = { Text("$seconds sec") }
+                    )
+                }
+            }
+            Text(
+                "Work alerts ring like an alarm for this long (minimum 10 seconds), " +
+                    "or until you tap Open, Snooze, Done or Stop. The Silent sound stays silent.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
                 "Quiet hours for work alerts",
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -250,6 +276,25 @@ internal fun WorkReminderSettingsCard(onRequestNotificationPermission: () -> Uni
                 }
             )
             PermissionStatusRow(
+                label = "Full-screen alarm alerts",
+                granted = Build.VERSION.SDK_INT < 34 ||
+                    context.getSystemService(android.app.NotificationManager::class.java)
+                        ?.canUseFullScreenIntent() == true,
+                actionLabel = "Open settings",
+                onAction = {
+                    if (Build.VERSION.SDK_INT >= 34) {
+                        runCatching {
+                            context.startActivity(
+                                Intent(
+                                    Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT,
+                                    Uri.parse("package:${context.packageName}")
+                                )
+                            )
+                        }
+                    }
+                }
+            )
+            PermissionStatusRow(
                 label = "Battery optimisation unrestricted",
                 granted = batteryUnrestricted,
                 actionLabel = "Open settings",
@@ -267,7 +312,7 @@ internal fun WorkReminderSettingsCard(onRequestNotificationPermission: () -> Uni
                 onClick = {
                     WorkReminderScheduler.scheduleTestAlert(context)
                     upcoming = WorkReminderScheduler.upcoming(context)
-                    message = "Test alert scheduled — it will sound in about 10 seconds."
+                    message = "Test alert scheduled — in about 10 seconds it will ring for ${defaults.alarmDurationSeconds} seconds" + if (defaults.settings.ringEvenOnSilent) ", even on silent." else "."
                 },
                 modifier = Modifier.fillMaxWidth()
             ) { Text("Send a test alert") }

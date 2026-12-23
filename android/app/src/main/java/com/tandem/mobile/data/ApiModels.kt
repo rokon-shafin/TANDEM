@@ -175,7 +175,7 @@ data class AchievementDto(
 )
 data class AchievementSummaryDto(
     val achievements: List<AchievementDto> = emptyList(), val streak: StreakDto? = null,
-    val unlocked: Int = 0, val total: Int = 0, val points: Int = 0
+    val earnedCount: Long = 0, val totalCount: Long = 0
 )
 data class ChallengeDto(
     val id: Long, val creatorId: Long?, val creatorName: String?, val title: String, val description: String?,

@@ -8,13 +8,17 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import java.io.File
 
-enum class NotificationSoundChoice(val label: String, val rawId: Int? = null) {
+enum class NotificationSoundChoice(val label: String, val rawId: Int? = null, val synth: AlarmTone? = null) {
     BELL("Bell", com.tandem.mobile.R.raw.notice_bell),
     DROPLET("Droplet", com.tandem.mobile.R.raw.notice_droplet),
     SPARK("Spark", com.tandem.mobile.R.raw.notice_spark),
     PULSE("Pulse", com.tandem.mobile.R.raw.notice_pulse),
     CHIME("Chime", com.tandem.mobile.R.raw.notice_chime),
     WHISTLE("Whistle", com.tandem.mobile.R.raw.notice_whistle),
+    ALARM_BEEP("Alarm beep", synth = AlarmTone.BEEP_TRIPLE),
+    ALARM_SIREN("Rising siren", synth = AlarmTone.RISING_SIREN),
+    ALARM_BELL("Bell toll", synth = AlarmTone.BELL_TOLL),
+    ALARM_PULSE("Digital pulse", synth = AlarmTone.DIGITAL_PULSE),
     SILENT("Silent"), CUSTOM("Custom audio")
 }
 

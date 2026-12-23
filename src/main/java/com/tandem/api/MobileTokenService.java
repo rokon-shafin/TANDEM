@@ -61,7 +61,7 @@ public class MobileTokenService {
         Optional<MobileSession> found = sessions.findBySessionId(sessionId);
         if (found.isEmpty()) return Optional.empty();
         MobileSession session = found.get();
-        if (session.isRevoked() || session.isExpired()) return Optional.empty();
+        if (session.isRevoked() || session.isExpired() || !session.getUser().isActive()) return Optional.empty();
         if (!constantTimeEquals(session.getTokenSecret(), secret)) return Optional.empty();
         session.touch();
         sessions.save(session);
@@ -74,7 +74,7 @@ public class MobileTokenService {
         Optional<MobileSession> found = sessions.findByRefreshTokenHash(hash(refreshToken.trim()));
         if (found.isEmpty()) return Optional.empty();
         MobileSession session = found.get();
-        if (session.isRevoked() || session.isExpired()) return Optional.empty();
+        if (session.isRevoked() || session.isExpired() || !session.getUser().isActive()) return Optional.empty();
         return Optional.of(issue(session));
     }
 

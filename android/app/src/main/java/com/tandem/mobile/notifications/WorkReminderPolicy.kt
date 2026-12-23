@@ -17,7 +17,7 @@ data class WorkReminderSettings(
     val afterEnabled: Boolean = true,
     val vibrationEnabled: Boolean = true,
     /** Global Settings toggle: play through the alarm stream so it rings on silent. */
-    val ringEvenOnSilent: Boolean = false
+    val ringEvenOnSilent: Boolean = true
 ) {
     /** Clamps the before-offset into the range the UI offers (custom values included). */
     fun normalised(): WorkReminderSettings = copy(beforeMinutes = beforeMinutes.coerceIn(1, 24 * 60))
@@ -104,3 +104,9 @@ internal fun workReminderMessage(phase: WorkReminderPhase, title: String, before
         WorkReminderPhase.AT_START -> "Starting now" to title
         WorkReminderPhase.AFTER -> "Finished?" to "$title — mark it complete in TANDEM."
     }
+
+/** User-set alarm ring duration: at least 10 seconds, chosen in Settings. */
+val ALARM_DURATION_OPTIONS_SECONDS = listOf(10, 15, 30, 60)
+const val DEFAULT_ALARM_DURATION_SECONDS = 15
+internal fun normalisedAlarmDurationSeconds(value: Int): Int =
+    if (value in ALARM_DURATION_OPTIONS_SECONDS) value else DEFAULT_ALARM_DURATION_SECONDS

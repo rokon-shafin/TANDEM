@@ -26,7 +26,8 @@ data class WorkReminderDefaults(
     val settings: WorkReminderSettings = WorkReminderSettings(),
     val soundChoice: NotificationSoundChoice = NotificationSoundChoice.CHIME,
     val quietStartMinute: Int? = null,
-    val quietEndMinute: Int? = null
+    val quietEndMinute: Int? = null,
+    val alarmDurationSeconds: Int = DEFAULT_ALARM_DURATION_SECONDS
 )
 
 /**
@@ -53,6 +54,7 @@ object WorkReminderScheduler {
     private const val KEY_SOUND = "sound"
     private const val KEY_QUIET_START = "quiet_start_minute"
     private const val KEY_QUIET_END = "quiet_end_minute"
+    private const val KEY_ALARM_DURATION = "alarm_duration_seconds"
 
     fun readDefaults(context: Context): WorkReminderDefaults {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -66,11 +68,12 @@ object WorkReminderScheduler {
                 atStartEnabled = prefs.getBoolean(KEY_AT_START_ENABLED, true),
                 afterEnabled = prefs.getBoolean(KEY_AFTER_ENABLED, true),
                 vibrationEnabled = prefs.getBoolean(KEY_VIBRATION, true),
-                ringEvenOnSilent = prefs.getBoolean(KEY_RING_EVEN_ON_SILENT, false)
+                ringEvenOnSilent = prefs.getBoolean(KEY_RING_EVEN_ON_SILENT, true)
             ),
             soundChoice = sound,
             quietStartMinute = prefs.getInt(KEY_QUIET_START, -1).takeIf { it >= 0 },
-            quietEndMinute = prefs.getInt(KEY_QUIET_END, -1).takeIf { it >= 0 }
+            quietEndMinute = prefs.getInt(KEY_QUIET_END, -1).takeIf { it >= 0 },
+            alarmDurationSeconds = normalisedAlarmDurationSeconds(prefs.getInt(KEY_ALARM_DURATION, DEFAULT_ALARM_DURATION_SECONDS))
         )
     }
 
@@ -87,6 +90,7 @@ object WorkReminderScheduler {
                 .putString(KEY_SOUND, defaults.soundChoice.name)
                 .putInt(KEY_QUIET_START, defaults.quietStartMinute ?: -1)
                 .putInt(KEY_QUIET_END, defaults.quietEndMinute ?: -1)
+                .putInt(KEY_ALARM_DURATION, normalisedAlarmDurationSeconds(defaults.alarmDurationSeconds))
                 .commit()
         ) { "Work reminder settings could not be saved." }
     }

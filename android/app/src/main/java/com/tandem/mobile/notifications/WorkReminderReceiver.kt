@@ -82,12 +82,27 @@ class WorkReminderReceiver : BroadcastReceiver() {
     }
 
     private fun showAlert(context: Context, reminder: StoredWorkReminder) {
+        val defaults = WorkReminderScheduler.readDefaults(context)
+        val ringEvenOnSilent = defaults.settings.ringEvenOnSilent
+        val (alertHeadline, _) = workReminderMessage(reminder.phase, reminder.title, reminder.beforeMinutes)
+        // Sound always loops through the playback service for the user-set
+        // duration (alarm stream when ring-even-on-silent, notification
+        // stream otherwise). Started first so it rings even if the
+        // notification permission was denied.
+        val serviceStarted = reminder.soundChoice != NotificationSoundChoice.SILENT &&
+            WorkAlarmPlaybackService.start(
+                context, alertHeadline, reminder.soundChoice,
+                defaults.alarmDurationSeconds, ringEvenOnSilent, reminder.vibrationEnabled
+            )
         if (Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) return
-        val ringEvenOnSilent =
-            WorkReminderScheduler.readDefaults(context).settings.ringEvenOnSilent
-        val channelId = if (ringEvenOnSilent) {
+        // v2 channel is silent because the service owns the sound; v1 (with
+        // baked-in channel sound) remains only as fallback if the service
+        // start was refused by Android.
+        val channelId = if (serviceStarted) {
+            "tandem_work_alerts_v2_${reminder.soundChoice.name.lowercase()}_ring"
+        } else if (ringEvenOnSilent) {
             channelIdFor(reminder.soundChoice) + "_alarm"
         } else {
             channelIdFor(reminder.soundChoice)
@@ -101,9 +116,7 @@ class WorkReminderReceiver : BroadcastReceiver() {
                 NotificationManager.IMPORTANCE_HIGH
             ).apply {
                 description = "Before, at the time, and after finishing your work"
-                if (ringEvenOnSilent) {
-                    // Sound comes from WorkAlarmPlaybackService on the alarm
-                    // stream; the channel itself stays silent to avoid doubling.
+                if (serviceStarted || ringEvenOnSilent) {
                     setSound(null, null)
                 } else {
                     setSound(
@@ -114,8 +127,8 @@ class WorkReminderReceiver : BroadcastReceiver() {
                             .build()
                     )
                 }
-                enableVibration(reminder.vibrationEnabled)
-                if (reminder.vibrationEnabled) vibrationPattern = longArrayOf(0, 250, 150, 250)
+                enableVibration(!serviceStarted && reminder.vibrationEnabled)
+                if (!serviceStarted && reminder.vibrationEnabled) vibrationPattern = longArrayOf(0, 250, 150, 250)
             }
             context.getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
         }
@@ -139,7 +152,19 @@ class WorkReminderReceiver : BroadcastReceiver() {
             .addAction(0, "Open", open)
             .addAction(0, "Snooze 5 min", snooze)
             .addAction(0, "Done", done)
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O && !ringEvenOnSilent) {
+        if (ringEvenOnSilent) {
+            // Alarm-style presentation: wakes the screen like a clock alarm
+            // (needs USE_FULL_SCREEN_INTENT; Settings guides the grant).
+            val fullScreen = PendingIntent.getActivity(
+                context, workReminderRequestCode(reminder.itemKey, reminder.phase) + 9,
+                Intent(context, MainActivity::class.java).apply {
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                },
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            builder.setFullScreenIntent(fullScreen, true)
+        }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O && !serviceStarted && !ringEvenOnSilent) {
             val selection = NotificationSoundStore.read(context)
                 .copy(choice = reminder.soundChoice, name = reminder.soundChoice.label)
             NotificationSoundStore.uri(context, selection)?.let { builder.setSound(it) }
@@ -150,10 +175,6 @@ class WorkReminderReceiver : BroadcastReceiver() {
                 .notify(workReminderNotificationId(reminder.itemKey, reminder.phase), builder.build())
         }.onFailure {
             android.util.Log.w("TandemWorkReminder", "alert_unavailable type=${it.javaClass.simpleName}")
-        }
-        if (ringEvenOnSilent) {
-            val (headline, _) = workReminderMessage(reminder.phase, reminder.title, reminder.beforeMinutes)
-            WorkAlarmPlaybackService.start(context, headline, reminder.soundChoice)
         }
     }
 

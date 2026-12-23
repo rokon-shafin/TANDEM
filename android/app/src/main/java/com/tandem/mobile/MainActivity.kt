@@ -3526,7 +3526,7 @@ private fun displayTime(value: String?): String = runCatching {
         val parsed = runCatching { LocalTime.parse(current) }.getOrDefault(LocalTime.of(9, 0))
         TimePickerDialog(context, { _, hour, minute -> update("%02d:%02d".format(hour, minute)) }, parsed.hour, parsed.minute, false).show()
     }
-    val valid = runCatching { LocalDate.parse(date) }.isSuccess && validPlannerActivity(title, category, allDay, start, end) && (recurrence != "CUSTOM" || selectedDays.isNotEmpty()) && (initial != null || selectedOwner != null)
+    val valid = runCatching { LocalDate.parse(date) }.isSuccess && validPlannerActivity(title, category, allDay, start, end) && (recurrence != "CUSTOM" || selectedDays.isNotEmpty())
     TandemPopup(onDismissRequest = onDismiss,
         title = { Text(if (initial == null) "Schedule an activity" else "Edit activity series") },
         text = { Column(Modifier.heightIn(max = 540.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
