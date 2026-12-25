@@ -2751,7 +2751,7 @@ private fun notificationTimestamp(value: String, timezone: String?): String = ru
             Row(Modifier.fillMaxWidth().padding(LocalTandemSpacing.current.cardPadding), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text("Invitation #${invitation.id}", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                    Text("Used ${invitation.usedCount} of ${invitation.usageLimit} · " + (invitation.expiresAt?.let { "expires ${it.take(10)}" } ?: "never expires")", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Used ${invitation.usedCount} of ${invitation.usageLimit} · " + (invitation.expiresAt?.let { "expires ${it.take(10)}" } ?: "never expires"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 PreviewChipLabel(if (invitation.usable) "Active" else "Expired / used", if (invitation.usable) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.error)
                 if (invitation.usable) TextButton(onClick = { revokeTarget = invitation }) { Text("Revoke") }
