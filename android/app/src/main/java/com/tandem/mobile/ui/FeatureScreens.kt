@@ -31,9 +31,6 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -88,7 +85,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.layout
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Brush
@@ -178,7 +174,10 @@ internal fun StaggeredReveal(
     }
     val visible = remember { androidx.compose.runtime.mutableStateOf(false) }
     LaunchedEffect(Unit) { visible.value = true }
-    val progress by animateFloatAsState(
+    // Keep the animation as a State and read it inside graphicsLayer, so each
+    // frame only redraws this card instead of recomposing it (and, with a
+    // scrolling Column, every other card animating at the same time).
+    val progress = animateFloatAsState(
         targetValue = if (visible.value) 1f else 0f,
         animationSpec = tween(
             durationMillis = TandemMotion.MEDIUM,
@@ -188,9 +187,10 @@ internal fun StaggeredReveal(
         label = "stagger"
     )
     Box(
-        Modifier
-            .alpha(progress)
-            .graphicsLayer { translationY = (1f - progress) * 22f }
+        Modifier.graphicsLayer {
+            alpha = progress.value
+            translationY = (1f - progress.value) * 22f
+        }
     ) { content() }
 }
 
@@ -297,12 +297,24 @@ internal fun FeatureChipRow(
     }
 }
 
+// DateTimeFormatter.ofPattern is comparatively expensive and these helpers run
+// for every row on every recomposition; cache one formatter per pattern+locale.
+// Formatters are immutable and thread-safe, so sharing them is safe.
+private val formatterCache = java.util.concurrent.ConcurrentHashMap<String, DateTimeFormatter>()
+
+private fun cachedFormatter(pattern: String): DateTimeFormatter {
+    val locale = Locale.getDefault()
+    return formatterCache.getOrPut(pattern + "|" + locale.toLanguageTag()) {
+        DateTimeFormatter.ofPattern(pattern, locale)
+    }
+}
+
 private fun formatDate(value: String?): String = runCatching {
-    LocalDate.parse(value).format(DateTimeFormatter.ofPattern("EEE d MMM", Locale.getDefault()))
+    LocalDate.parse(value).format(cachedFormatter("EEE d MMM"))
 }.getOrDefault(value.orEmpty())
 
 private fun formatClock(value: String?): String = runCatching {
-    LocalTime.parse(value).format(DateTimeFormatter.ofPattern("h:mm a", Locale.getDefault()))
+    LocalTime.parse(value).format(cachedFormatter("h:mm a"))
 }.getOrDefault(value.orEmpty())
 
 private fun formatDuration(seconds: Long): String {
@@ -348,7 +360,9 @@ private fun Modifier.widenToPageEdge(): Modifier {
 private fun previewGradient(): Brush {
     val palette = TandemPalettes[LocalTandemAppearance.current.accent]
         ?: TandemPalettes.getValue("OCEAN")
-    return Brush.verticalGradient(palette.gradient)
+    // Same brush instance across recompositions instead of a fresh gradient
+    // (and fresh shader) for every card, cell and hero on every frame.
+    return remember(palette) { Brush.verticalGradient(palette.gradient) }
 }
 
 /** Gradient hero heading: kicker, title, subtitle, optional trailing pill. */
@@ -812,6 +826,35 @@ private fun KnowledgeCard(item: KnowledgeItemDto, vm: AppViewModel) {
 
 // ---- time tracking -----------------------------------------------------------------
 
+/**
+ * The live elapsed clock for a running timer. Its once-a-second tick is local
+ * to this composable, so only this text recomposes each second.
+ */
+@Composable
+private fun TrackingClockText(startedAt: String?) {
+    var nowTick by remember { mutableStateOf(LocalDateTime.now()) }
+    LaunchedEffect(startedAt) {
+        while (startedAt != null) {
+            nowTick = LocalDateTime.now()
+            // Wake on the next whole second instead of drifting.
+            delay(1000L - (System.currentTimeMillis() % 1000L))
+        }
+    }
+    val elapsedSeconds = startedAt?.let { started ->
+        runCatching {
+            val start = runCatching { LocalDateTime.parse(started.removeSuffix("Z")) }
+                .getOrElse { LocalDate.now().atTime(LocalTime.parse(started.substringAfter('T', started).take(8))) }
+            java.time.Duration.between(start, nowTick).seconds.coerceAtLeast(0)
+        }.getOrNull()
+    }
+    Text(
+        formatDuration(elapsedSeconds ?: 0),
+        style = MaterialTheme.typography.displaySmall,
+        fontWeight = FontWeight.ExtraBold,
+        color = Color.White
+    )
+}
+
 @Composable
 internal fun TimeTrackingScreen(state: AppState, vm: AppViewModel) = FeaturePage {
     val tracker = state.timeTracker
@@ -821,21 +864,9 @@ internal fun TimeTrackingScreen(state: AppState, vm: AppViewModel) = FeaturePage
         subtitle = "One running timer, honest logs, no spreadsheet."
     )
     val active = tracker?.active
-    // Tick once a second while a timer runs so the big clock stays live.
-    var nowTick by remember { mutableStateOf(LocalDateTime.now()) }
-    LaunchedEffect(active?.startedAt) {
-        while (active != null) {
-            nowTick = LocalDateTime.now()
-            delay(1000)
-        }
-    }
-    val elapsedSeconds = active?.startedAt?.let { started ->
-        runCatching {
-            val start = runCatching { LocalDateTime.parse(started.removeSuffix("Z")) }
-                .getOrElse { LocalDate.now().atTime(LocalTime.parse(started.substringAfter('T', started).take(8))) }
-            java.time.Duration.between(start, nowTick).seconds.coerceAtLeast(0)
-        }.getOrNull()
-    }
+    // The once-a-second tick lives in TrackingClockText below, so it only
+    // recomposes the big clock text — not this whole screen with its KPI
+    // tiles and 20 recent-log cards, as it did when the tick state was here.
     // Gradient tracker card, as in the preview.
     Column(
         Modifier
@@ -857,12 +888,7 @@ internal fun TimeTrackingScreen(state: AppState, vm: AppViewModel) = FeaturePage
                 color = Color.White.copy(alpha = 0.82f)
             )
         }
-        Text(
-            formatDuration(elapsedSeconds ?: 0),
-            style = MaterialTheme.typography.displaySmall,
-            fontWeight = FontWeight.ExtraBold,
-            color = Color.White
-        )
+        TrackingClockText(active?.startedAt)
         Text(
             active?.taskTitle ?: active?.activityTitle ?: "No timer running",
             style = MaterialTheme.typography.bodySmall,
@@ -1114,7 +1140,7 @@ internal fun WeeklyPlanScreen(state: AppState, vm: AppViewModel, onSave: () -> U
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Text(
-                            date.format(DateTimeFormatter.ofPattern("EEE", Locale.getDefault())).uppercase(Locale.getDefault()),
+                            date.format(cachedFormatter("EEE")).uppercase(Locale.getDefault()),
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.ExtraBold,
                             color = if (isToday) Color.White.copy(alpha = 0.78f)
@@ -1609,6 +1635,18 @@ internal fun calendarEntries(day: CalendarDayDto): List<CalendarDisplayEntry> {
     return entries.distinctBy { it.kind to it.id }.sortedBy { it.startTime ?: "99:99" }
 }
 
+/**
+ * Entries for every day of [month], built once per month payload. The month
+ * grid, week timeline and agenda previously called [calendarEntries] (build +
+ * distinct + sort) for every day cell on every recomposition.
+ */
+@Composable
+private fun rememberCalendarEntriesByDate(
+    month: CalendarMonthDto
+): Map<String, List<CalendarDisplayEntry>> = remember(month) {
+    month.days.associate { day -> day.date.take(10) to calendarEntries(day) }
+}
+
 @Composable
 private fun calendarKindColor(kind: String): Color = when (kind) {
     "Class" -> PreviewSky
@@ -1653,7 +1691,7 @@ internal fun CalendarWorkspaceScreen(
     val monthLabel = month?.let {
         runCatching {
             java.time.YearMonth.parse(it.month.take(7))
-                .format(DateTimeFormatter.ofPattern("MMMM yyyy", Locale.getDefault()))
+                .format(cachedFormatter("MMMM yyyy"))
         }.getOrDefault(it.month)
     } ?: "Calendar"
     FeaturePage {
@@ -1717,7 +1755,9 @@ internal fun CalendarWorkspaceScreen(
                     }
                     CalendarLegend()
                     val selectedDay = month.days.firstOrNull { it.date.take(10) == selectedDate }
-                    val selectedEntries = selectedDay?.let { calendarEntries(it) }.orEmpty()
+                    val selectedEntries = remember(month, selectedDate) {
+                        selectedDay?.let { calendarEntries(it) }.orEmpty()
+                    }
                     SectionLabel(
                         formatDate(selectedDate) + if (selectedDay?.today == true) " · today" else "",
                         if (selectedEntries.isEmpty()) "Clear"
@@ -1856,7 +1896,7 @@ private fun CalendarMonthHeader(
 ) {
     val label = runCatching {
         java.time.YearMonth.parse(month.month.take(7))
-            .format(DateTimeFormatter.ofPattern("MMMM yyyy", Locale.getDefault()))
+            .format(cachedFormatter("MMMM yyyy"))
     }.getOrDefault(month.month)
     CalendarNavRow(label, "Use the arrows", onPrevious, onNext)
 }
@@ -1898,6 +1938,7 @@ private fun CalendarMonthGrid(
     selectedDate: String,
     onSelectDay: (CalendarDayDto) -> Unit
 ) {
+    val entriesByDate = rememberCalendarEntriesByDate(month)
     val leadingBlanks = month.days.firstOrNull()?.date?.take(10)
         ?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
         ?.dayOfWeek?.value?.minus(1) ?: 0
@@ -1923,7 +1964,12 @@ private fun CalendarMonthGrid(
                     repeat(7) {
                         val cell = if (dayIndex < leadingBlanks) null
                         else month.days.getOrNull(dayIndex - leadingBlanks)
-                        CalendarCell(cell, selectedDate, Modifier.weight(1f)) {
+                        CalendarCell(
+                            cell,
+                            cell?.let { entriesByDate[it.date.take(10)] }.orEmpty(),
+                            selectedDate,
+                            Modifier.weight(1f)
+                        ) {
                             if (cell != null) onSelectDay(cell)
                         }
                         dayIndex++
@@ -1952,7 +1998,8 @@ private fun CalendarWeekView(
     val selected = runCatching { LocalDate.parse(selectedDate) }.getOrDefault(LocalDate.now())
     val monday = selected.minusDays((selected.dayOfWeek.value - 1).toLong())
     val days = (0L..6L).map { monday.plusDays(it) }
-    val byDate = month.days.associateBy { it.date.take(10) }
+    val byDate = remember(month) { month.days.associateBy { it.date.take(10) } }
+    val entriesByDate = rememberCalendarEntriesByDate(month)
     val today = runCatching { LocalDate.parse(month.today.take(10)) }.getOrDefault(LocalDate.now())
     val startHour = 6
     val endHour = 22
@@ -1962,17 +2009,18 @@ private fun CalendarWeekView(
     LaunchedEffect(Unit) {
         while (true) {
             now = LocalTime.now()
-            delay(60_000)
+            // Wake on the next minute boundary so the now-line flips on time.
+            delay(60_000L - (System.currentTimeMillis() % 60_000L))
         }
     }
-    val rangeLabel = days.first().format(DateTimeFormatter.ofPattern("d MMM", Locale.getDefault())) +
-        " – " + days.last().format(DateTimeFormatter.ofPattern("d MMM", Locale.getDefault()))
+    val rangeLabel = days.first().format(cachedFormatter("d MMM")) +
+        " – " + days.last().format(cachedFormatter("d MMM"))
     CalendarNavRow(rangeLabel, "A real timeline", { onShiftWeek(-1) }, { onShiftWeek(1) })
 
     // Untimed / out-of-window entries stay visible above the timeline.
     val offTimeline = days.flatMap { date ->
         val day = byDate[date.toString()]
-        calendarEntries(day ?: return@flatMap emptyList()).filter { entry ->
+        (day?.let { entriesByDate[it.date.take(10)] } ?: return@flatMap emptyList()).filter { entry ->
             val start = entryMinutes(entry.startTime)
             start == null || start < startHour * 60 || start >= endHour * 60
         }.map { date to it }
@@ -2013,7 +2061,7 @@ private fun CalendarWeekView(
                         verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
                         Text(
-                            date.format(DateTimeFormatter.ofPattern("EEE", Locale.getDefault()))
+                            date.format(cachedFormatter("EEE"))
                                 .uppercase(Locale.getDefault()),
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.ExtraBold,
@@ -2026,7 +2074,7 @@ private fun CalendarWeekView(
                             fontWeight = FontWeight.ExtraBold,
                             color = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurface
                         )
-                        val kinds = day?.let { calendarEntries(it) }.orEmpty()
+                        val kinds = day?.let { entriesByDate[it.date.take(10)] }.orEmpty()
                             .map { it.kind }.distinct().take(3)
                         Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                             if (kinds.isEmpty()) {
@@ -2060,7 +2108,7 @@ private fun CalendarWeekView(
                         ) {
                             Text(
                                 LocalTime.of(hour, 0).format(
-                                    DateTimeFormatter.ofPattern("h a", Locale.getDefault())
+                                    cachedFormatter("h a")
                                 ),
                                 Modifier.width(gutterWidth).padding(end = 8.dp),
                                 style = MaterialTheme.typography.labelSmall,
@@ -2084,7 +2132,7 @@ private fun CalendarWeekView(
                 ) {
                     days.forEach { date ->
                         val day = byDate[date.toString()]
-                        val timed = day?.let { calendarEntries(it) }.orEmpty().filter { entry ->
+                        val timed = day?.let { entriesByDate[it.date.take(10)] }.orEmpty().filter { entry ->
                             val start = entryMinutes(entry.startTime)
                             start != null && start >= startHour * 60 && start < endHour * 60
                         }
@@ -2180,7 +2228,7 @@ private fun CalendarWeekView(
                                     .padding(horizontal = 7.dp, vertical = 2.dp)
                             ) {
                                 Text(
-                                    "Now · " + now.format(DateTimeFormatter.ofPattern("h:mm a", Locale.getDefault())),
+                                    "Now · " + now.format(cachedFormatter("h:mm a")),
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.ExtraBold,
                                     color = Color.White
@@ -2202,7 +2250,10 @@ private fun CalendarAgendaView(
     selectedDate: String,
     onSelectDay: (CalendarDayDto) -> Unit
 ) {
-    val daysWithEntries = month.days.filter { calendarEntries(it).isNotEmpty() }
+    val entriesByDate = rememberCalendarEntriesByDate(month)
+    val daysWithEntries = remember(month, entriesByDate) {
+        month.days.filter { entriesByDate[it.date.take(10)].orEmpty().isNotEmpty() }
+    }
     if (daysWithEntries.isEmpty()) {
         PreviewEmpty("Nothing coming up", "Add an event below and it lands here.")
         CalendarLegend()
@@ -2212,7 +2263,7 @@ private fun CalendarAgendaView(
     val nowMinutes = LocalTime.now().let { it.hour * 60 + it.minute }
     daysWithEntries.forEach { day ->
         val date = runCatching { LocalDate.parse(day.date.take(10)) }.getOrNull()
-        val entries = calendarEntries(day)
+        val entries = entriesByDate[day.date.take(10)].orEmpty()
         Row(
             Modifier.fillMaxWidth().padding(top = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -2231,7 +2282,7 @@ private fun CalendarAgendaView(
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Text(
-                    date?.format(DateTimeFormatter.ofPattern("EEE", Locale.getDefault()))
+                    date?.format(cachedFormatter("EEE"))
                         ?.uppercase(Locale.getDefault()) ?: "",
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.ExtraBold,
@@ -2250,7 +2301,7 @@ private fun CalendarAgendaView(
                     when {
                         day.today -> "Today"
                         date == today.plusDays(1) -> "Tomorrow"
-                        else -> date?.format(DateTimeFormatter.ofPattern("EEEE", Locale.getDefault()))
+                        else -> date?.format(cachedFormatter("EEEE"))
                             ?: formatDate(day.date)
                     },
                     style = MaterialTheme.typography.titleSmall,
@@ -2296,7 +2347,7 @@ private fun AgendaNowLine() {
                 .padding(horizontal = 7.dp, vertical = 2.dp)
         ) {
             Text(
-                "Now · " + LocalTime.now().format(DateTimeFormatter.ofPattern("h:mm a", Locale.getDefault())),
+                "Now · " + LocalTime.now().format(cachedFormatter("h:mm a")),
                 style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.ExtraBold,
                 color = Color.White
@@ -2400,7 +2451,7 @@ private fun CalendarDaySheet(
     onDismiss: () -> Unit,
     onAdd: () -> Unit
 ) {
-    val entries = calendarEntries(day)
+    val entries = remember(day) { calendarEntries(day) }
     TandemPopup(
         onDismissRequest = onDismiss,
         title = { Text(formatDate(day.date) + if (day.today) " · Today" else "") },
@@ -2442,19 +2493,21 @@ internal fun CalendarMonthScreen(state: AppState, vm: AppViewModel) = FeaturePag
     }
     CalendarLegend()
     CalendarMonthGrid(month, state.calendarDate) { day -> vm.calendarMonth(day.date.take(10)) }
-    month.days.filter { it.today || calendarEntries(it).isNotEmpty() }.take(40).forEach { day ->
-        CalendarDayRow(day)
-    }
+    val entriesByDate = rememberCalendarEntriesByDate(month)
+    month.days.filter { it.today || entriesByDate[it.date.take(10)].orEmpty().isNotEmpty() }
+        .take(40).forEach { day ->
+            CalendarDayRow(day, entriesByDate[day.date.take(10)].orEmpty())
+        }
 }
 
 @Composable
 private fun CalendarCell(
     day: CalendarDayDto?,
+    entries: List<CalendarDisplayEntry>,
     selectedDate: String,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
-    val entries = day?.let { calendarEntries(it) }.orEmpty()
     val selected = day != null && day.date.take(10) == selectedDate
     Box(
         modifier
@@ -2520,14 +2573,14 @@ private fun CalendarCell(
 }
 
 @Composable
-private fun CalendarDayRow(day: CalendarDayDto) {
+private fun CalendarDayRow(day: CalendarDayDto, entries: List<CalendarDisplayEntry>) {
     FeatureCard(Modifier.fillMaxWidth()) {
         Column(
             Modifier.fillMaxWidth().padding(LocalTandemSpacing.current.cardPadding),
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             Text(formatDate(day.date), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-            calendarEntries(day).forEach { entry -> CalendarEntryLine(entry) }
+            entries.forEach { entry -> CalendarEntryLine(entry) }
         }
     }
 }
@@ -2609,7 +2662,7 @@ private fun StudyPageRow(page: StudyPageRevisionDto, vm: AppViewModel) {
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Text(
-                        pageDate?.format(DateTimeFormatter.ofPattern("EEE", Locale.getDefault()))
+                        pageDate?.format(cachedFormatter("EEE"))
                             ?.uppercase(Locale.getDefault()) ?: "DAY",
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.ExtraBold,

@@ -18,8 +18,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -95,7 +93,9 @@ class MainActivity : ComponentActivity() {
             lastNotificationAccount = null
         }
     }
-    val appearanceSettings = state.deviceAppearance.let { TandemSettings(it.theme, it.accent, it.background, it.compact, it.reduceMotion) }
+    val appearanceSettings = remember(state.deviceAppearance) {
+        state.deviceAppearance.let { TandemSettings(it.theme, it.accent, it.background, it.compact, it.reduceMotion) }
+    }
     TandemTheme(appearanceSettings) {
         TandemAppBackground {
         Surface(Modifier.fillMaxSize(), color = Color.Transparent) {
@@ -175,7 +175,7 @@ class MainActivity : ComponentActivity() {
     val navController = rememberNavController()
     val currentBackStackEntry by navController.currentBackStackEntryAsState()
     val appearance = LocalTandemAppearance.current
-    val visibleModules = availableWorkspaceModules(state.role, state.moduleAccess)
+    val visibleModules = remember(state.role, state.moduleAccess) { availableWorkspaceModules(state.role, state.moduleAccess) }
     var moreOpen by rememberSaveable { mutableStateOf(false) }
     var showExitConfirmation by rememberSaveable { mutableStateOf(false) }
     var accountMenu by remember { mutableStateOf(false) }
@@ -742,12 +742,16 @@ class MainActivity : ComponentActivity() {
 }
 
 /** Preview project-tile gradients, in the same rotation as [previewAccent]. */
-private fun previewGradient(index: Int): Brush = when (index.mod(4)) {
-    0 -> Brush.linearGradient(listOf(Color(0xFF014B8C), Color(0xFF0B9CE8), Color(0xFF48CBF9)))
-    1 -> Brush.linearGradient(listOf(Color(0xFF0C5C40), Color(0xFF17B97B), Color(0xFF2EE6A8)))
-    2 -> Brush.linearGradient(listOf(Color(0xFF17135F), Color(0xFF262190), Color(0xFF6D5EF0)))
-    else -> Brush.linearGradient(listOf(Color(0xFF8A4B05), Color(0xFFF59E0B), Color(0xFFFFC45E)))
-}
+// Shared immutable brushes (same colours as before) instead of allocating a
+// new gradient for every project card / tile on every recomposition.
+private val previewGradients = listOf(
+    Brush.linearGradient(listOf(Color(0xFF014B8C), Color(0xFF0B9CE8), Color(0xFF48CBF9))),
+    Brush.linearGradient(listOf(Color(0xFF0C5C40), Color(0xFF17B97B), Color(0xFF2EE6A8))),
+    Brush.linearGradient(listOf(Color(0xFF17135F), Color(0xFF262190), Color(0xFF6D5EF0))),
+    Brush.linearGradient(listOf(Color(0xFF8A4B05), Color(0xFFF59E0B), Color(0xFFFFC45E)))
+)
+
+private fun previewGradient(index: Int): Brush = previewGradients[index.mod(4)]
 
 /** Tinted rounded icon tile (preview `.tile2` / hub tile). */
 @Composable private fun PreviewTileIcon(icon: androidx.compose.ui.graphics.vector.ImageVector, index: Int, size: androidx.compose.ui.unit.Dp = 39.dp) {
@@ -925,7 +929,10 @@ private fun todayPriorityRank(task: TaskDto, today: LocalDate): Triple<Int, Int,
             val deadlineTasks = if (taskView) taskSummary.todayDeadlines.orEmpty().distinctBy { it.id } else emptyList()
             val today = runCatching { LocalDate.parse(overview.date) }.getOrDefault(accountToday(state.timezone))
             val nowMinutes = LocalTime.now().toSecondOfDay() / 60
-            var panelIndex by remember { mutableStateOf(0) }
+            // Plain local counter, NOT snapshot state: incrementing state during
+            // composition re-invalidates this scope and recomposes the whole
+            // Today screen again (and again), which reads as constant lag.
+            var panelIndex = 0
 
             DashboardGreeting(state.displayName, overview.date, overview)
 
@@ -934,13 +941,17 @@ private fun todayPriorityRank(task: TaskDto, today: LocalDate): Triple<Int, Int,
             }
 
             // --- Countdown cards (C): next class + next deadline, when upcoming ---
-            val nextClass = todayClasses
-                .filter { minutesOfDay(it.end) > nowMinutes }
-                .minByOrNull { minutesOfDay(it.start) }
-            val nextDeadline = (deadlineTasks + taskSummary.upcomingDeadlines.orEmpty())
-                .distinctBy { it.id }
-                .filter { it.status != "COMPLETED" && it.deadline != null }
-                .minByOrNull { it.deadline ?: "9999" }
+            val nextClass = remember(overview, habitsView, nowMinutes) {
+                todayClasses
+                    .filter { minutesOfDay(it.end) > nowMinutes }
+                    .minByOrNull { minutesOfDay(it.start) }
+            }
+            val nextDeadline = remember(overview, taskView) {
+                (deadlineTasks + taskSummary.upcomingDeadlines.orEmpty())
+                    .distinctBy { it.id }
+                    .filter { it.status != "COMPLETED" && it.deadline != null }
+                    .minByOrNull { it.deadline ?: "9999" }
+            }
             if (nextClass != null || nextDeadline != null) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                     nextClass?.let { routine ->
@@ -985,13 +996,19 @@ private fun todayPriorityRank(task: TaskDto, today: LocalDate): Triple<Int, Int,
             }
 
             // --- Priority queue (C): top 3, ranked on-device from real fields ---
-            val queue = if (taskView) {
-                (overview.priorities + deadlineTasks + taskSummary.upcomingDeadlines.orEmpty())
-                    .distinctBy { it.id }
-                    .filter { it.status != "COMPLETED" }
-                    .sortedWith(compareBy({ todayPriorityRank(it, today).first }, { todayPriorityRank(it, today).second }, { todayPriorityRank(it, today).third }))
-                    .take(3)
-            } else emptyList()
+            // Rank each task once: the old comparator re-parsed every deadline
+            // three times per comparison, on every recomposition of Today.
+            val queue = remember(overview, taskView, today) {
+                if (taskView) {
+                    (overview.priorities + deadlineTasks + taskSummary.upcomingDeadlines.orEmpty())
+                        .distinctBy { it.id }
+                        .filter { it.status != "COMPLETED" }
+                        .map { task -> task to todayPriorityRank(task, today) }
+                        .sortedWith(compareBy({ it.second.first }, { it.second.second }, { it.second.third }))
+                        .take(3)
+                        .map { it.first }
+                } else emptyList()
+            }
             if (taskView) {
                 PreviewSectionHead(
                     "Priority queue",
@@ -1288,7 +1305,7 @@ private fun todayClassesLabel(overview: OverviewDto): String {
 @Composable private fun DashboardGreeting(displayName: String, date: String, overview: OverviewDto) {
     val greeting = when (LocalTime.now().hour) { in 5..11 -> "Good morning"; in 12..16 -> "Good afternoon"; else -> "Good evening" }
     val firstName = displayName.trim().substringBefore(' ').ifBlank { "there" }
-    val dateLabel = runCatching { LocalDate.parse(date).format(DateTimeFormatter.ofPattern("EEEE · MMM d", java.util.Locale.getDefault())) }.getOrDefault(date)
+    val dateLabel = runCatching { LocalDate.parse(date).format(cachedMainFormatter("EEEE · MMM d")) }.getOrDefault(date)
     val summary = overview.taskSummary ?: DashboardTaskSummary()
     val headline = when {
         summary.overdue > 0 -> "A few things need attention."
@@ -1639,11 +1656,14 @@ private fun todayClassesLabel(overview: OverviewDto): String {
     var query by rememberSaveable(state.taskQuery) { mutableStateOf(state.taskQuery) }
     var projectFilter by rememberSaveable { mutableStateOf<String?>(null) }
     val pageToday = accountToday(state.timezone)
-    val pageOpen = state.tasks.count { it.status != "COMPLETED" }
+    // Derived once per task list, not on every recomposition (search typing,
+    // dialog state and loading flips all recompose this screen).
+    val pageOpen = remember(state.tasks) { state.tasks.count { it.status != "COMPLETED" } }
     val pageDone = state.tasks.size - pageOpen
-    val pageOverdue = state.tasks.count { task -> task.status != "COMPLETED" && task.deadline?.take(10)?.let { runCatching { LocalDate.parse(it).isBefore(pageToday) }.getOrDefault(false) } == true }
+    val pageOverdue = remember(state.tasks, pageToday) { state.tasks.count { task -> task.status != "COMPLETED" && task.deadline?.take(10)?.let { runCatching { LocalDate.parse(it).isBefore(pageToday) }.getOrDefault(false) } == true } }
     var details by remember { mutableStateOf<TaskDto?>(null) }
-    val projectGroups = state.tasks.groupBy { it.category.ifBlank { "Unassigned" } }.toSortedMap()
+    val projectGroups = remember(state.tasks) { state.tasks.groupBy { it.category.ifBlank { "Unassigned" } }.toSortedMap() }
+    val projectIndexByName = remember(projectGroups) { projectGroups.keys.withIndex().associate { (index, name) -> name to index } }
     ModuleHeading("Tasks & Projects", "Every list in one place. Tap a task to edit it.")
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
         TaskOverviewStat("Open", pageOpen, Modifier.weight(1f))
@@ -1706,12 +1726,14 @@ private fun todayClassesLabel(overview: OverviewDto): String {
         }
     }
     if (state.tasks.isNotEmpty()) {
-        var taskIndex by remember { mutableStateOf(0) }
+        // Plain local counter, not snapshot state (see panelIndex on Today):
+        // writing state while composing would recompose the task list endlessly.
+        var taskIndex = 0
         val visibleGroups = projectGroups.filterKeys { projectFilter == null || it == projectFilter }
         if (visibleGroups.isEmpty()) EmptyCard("No tasks match this project filter.")
         visibleGroups.forEach { (project, tasks) ->
             Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                PreviewTileIcon(Icons.Default.FolderOpen, projectGroups.keys.indexOf(project), size = 34.dp)
+                PreviewTileIcon(Icons.Default.FolderOpen, projectIndexByName[project] ?: 0, size = 34.dp)
                 Text(project, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                 PreviewChipLabel("${tasks.count { it.status != "COMPLETED" }} open", MaterialTheme.colorScheme.primary)
             }
@@ -1765,10 +1787,10 @@ private fun todayClassesLabel(overview: OverviewDto): String {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Text(selected.format(DateTimeFormatter.ofPattern("MMMM yyyy")).uppercase(), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp, color = Color.White.copy(alpha = .82f))
+                    Text(selected.format(cachedMainFormatter("MMMM yyyy")).uppercase(), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp, color = Color.White.copy(alpha = .82f))
                     Text(if (calendarMode) "Calendar" else "Planner", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = Color.White)
                     Text(
-                        "${selected.format(DateTimeFormatter.ofPattern("EEEE, MMM d"))} · $itemCount plan${if (itemCount == 1) "" else "s"} · $classCount class${if (classCount == 1) "" else "es"}",
+                        "${selected.format(cachedMainFormatter("EEEE, MMM d"))} · $itemCount plan${if (itemCount == 1) "" else "s"} · $classCount class${if (classCount == 1) "" else "es"}",
                         style = MaterialTheme.typography.bodySmall,
                         color = Color.White.copy(alpha = .88f)
                     )
@@ -1810,7 +1832,9 @@ private fun todayClassesLabel(overview: OverviewDto): String {
     LaunchedEffect(state.timezone) {
         while (true) {
             currentMinute = LocalTime.now(runCatching { java.time.ZoneId.of(state.timezone) }.getOrDefault(java.time.ZoneId.systemDefault())).toSecondOfDay() / 60
-            delay(60_000)
+            // Wake on the next minute boundary so the now-line flips on time
+            // (setting the same minute again would not recompose anyway).
+            delay(60_000L - (System.currentTimeMillis() % 60_000L))
         }
     }
     val navigationMode = if (calendarMode) "MONTH" else "DAY"
@@ -1871,7 +1895,7 @@ private fun todayClassesLabel(overview: OverviewDto): String {
             }
         }
         PreviewSectionHead(
-            selected.format(DateTimeFormatter.ofPattern("EEEE d")),
+            selected.format(cachedMainFormatter("EEEE d")),
             count = "${blocks.size} block${if (blocks.size == 1) "" else "s"}"
         )
         state.studyPlannerCards?.let { cards ->
@@ -1931,7 +1955,7 @@ private fun todayClassesLabel(overview: OverviewDto): String {
         TandemCard(Modifier.fillMaxWidth(), MaterialTheme.colorScheme.surfaceContainerHigh) {
             Row(Modifier.fillMaxWidth().padding(LocalTandemSpacing.current.cardPadding), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Column(Modifier.weight(1f)) {
-                    Text(selected.format(DateTimeFormatter.ofPattern("EEEE, MMM d")), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text(selected.format(cachedMainFormatter("EEEE, MMM d")), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     Text("${blocks.size} plan${if (blocks.size == 1) "" else "s"} · ${blocks.count { it.routine }} recurring class${if (blocks.count { it.routine } == 1) "" else "es"}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 if (canCreate) Button(onClick = onAdd) { Icon(Icons.Default.Add, null); Text("Add plan") }
@@ -1982,7 +2006,7 @@ private fun todayClassesLabel(overview: OverviewDto): String {
         if (canCreate) Text("Tap any half-hour slot in the timeline to prefill a new activity.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
     pendingDelete?.let { block -> TandemPopup(onDismissRequest = { pendingDelete = null }, title = { Text(if (block.routine) "Delete weekly class?" else "Permanently delete activity?") }, text = { Text(if (block.routine) "${block.title} will be removed from the weekly routine." else "${block.title} will be permanently removed. This action cannot be undone.") }, confirmButton = { TextButton(onClick = { if (block.routine) vm.deleteRoutineFromPlanner(block.id) else { com.tandem.mobile.notifications.WorkReminderScheduler.cancelItem(context, "planner:${block.id}"); vm.deletePlanner(block.id) }; pendingDelete = null }) { Text("Delete", color = MaterialTheme.colorScheme.error) } }, dismissButton = { TextButton(onClick = { pendingDelete = null }) { Text("Cancel") } }) }
-    selectedDetails?.let { block -> TandemPopup(onDismissRequest = { selectedDetails = null }, title = { Text(block.title) }, text = { Column(verticalArrangement = Arrangement.spacedBy(6.dp)) { Text("${block.date.format(DateTimeFormatter.ofPattern("EEEE, MMM d"))} · ${if (block.allDay) "All day" else "${displayTime(block.start?.toString())}–${displayTime(block.end?.toString())}"}"); Text("${block.ownerName} · ${block.category}"); Text(block.status.replace('_', ' ')); block.description?.takeIf(String::isNotBlank)?.let { Text(it) }; block.source?.let { row -> Text("${row.recurrence.lowercase().replaceFirstChar { it.uppercase() }}${row.recurrenceUntil?.let { " · until $it" } ?: ""}"); row.taskId?.let { Text("Linked task #$it") }; row.goalId?.let { Text("Linked goal #$it") }; if (row.reminderMinutes >= 0) Text(if (row.reminderMinutes == 0) "Reminder at start" else "Reminder ${row.reminderMinutes} min before"); Text("Recurring activity edits apply to the series. Completion status is tracked for this date.", style = MaterialTheme.typography.bodySmall) }; block.routineSource?.let { it.room?.let { room -> Text("Room $room") }; it.instructor?.let { teacher -> Text("Instructor $teacher") } } } }, confirmButton = { TextButton(onClick = { selectedDetails = null }) { Text("Done") } }) }
+    selectedDetails?.let { block -> TandemPopup(onDismissRequest = { selectedDetails = null }, title = { Text(block.title) }, text = { Column(verticalArrangement = Arrangement.spacedBy(6.dp)) { Text("${block.date.format(cachedMainFormatter("EEEE, MMM d"))} · ${if (block.allDay) "All day" else "${displayTime(block.start?.toString())}–${displayTime(block.end?.toString())}"}"); Text("${block.ownerName} · ${block.category}"); Text(block.status.replace('_', ' ')); block.description?.takeIf(String::isNotBlank)?.let { Text(it) }; block.source?.let { row -> Text("${row.recurrence.lowercase().replaceFirstChar { it.uppercase() }}${row.recurrenceUntil?.let { " · until $it" } ?: ""}"); row.taskId?.let { Text("Linked task #$it") }; row.goalId?.let { Text("Linked goal #$it") }; if (row.reminderMinutes >= 0) Text(if (row.reminderMinutes == 0) "Reminder at start" else "Reminder ${row.reminderMinutes} min before"); Text("Recurring activity edits apply to the series. Completion status is tracked for this date.", style = MaterialTheme.typography.bodySmall) }; block.routineSource?.let { it.room?.let { room -> Text("Room $room") }; it.instructor?.let { teacher -> Text("Instructor $teacher") } } } }, confirmButton = { TextButton(onClick = { selectedDetails = null }) { Text("Done") } }) }
 }
 
 @Composable private fun HabitsScreen(state: AppState, vm: AppViewModel, onAddHabit: () -> Unit, onAddRoutine: () -> Unit, onEditRoutine: (RoutineDto) -> Unit, canCreate: Boolean, onEditHabit: (HabitDto) -> Unit) = PageColumn {
@@ -1992,7 +2016,7 @@ private fun todayClassesLabel(overview: OverviewDto): String {
     val habitToday = accountToday(state.timezone)
     val activeHabits = state.habits.filterNot { it.paused || it.archived }
     val routineToday = state.routines.count { it.weekday.equals(habitToday.dayOfWeek.name, ignoreCase = true) }
-    ModuleSummaryStrip("Today · ${habitToday.format(DateTimeFormatter.ofPattern("EEE, MMM d"))}", listOf(
+    ModuleSummaryStrip("Today · ${habitToday.format(cachedMainFormatter("EEE, MMM d"))}", listOf(
         "Active habits" to activeHabits.size.toString(),
         "Checked in" to activeHabits.count { habitToday.toString() in it.completedDays }.toString(),
         "Classes" to routineToday.toString()
@@ -2065,12 +2089,82 @@ private fun todayClassesLabel(overview: OverviewDto): String {
 }
 
 
+
+/**
+ * The focus ring and its clock text, isolated in its own composable so the
+ * once-a-second [nowState] tick recomposes only this ring — not the whole
+ * Focus screen (form, insights, session history) around it.
+ */
+@Composable private fun FocusClockRing(
+    current: FocusDto?,
+    type: String,
+    customMinutes: String,
+    isStopwatch: Boolean,
+    nowState: androidx.compose.runtime.State<Instant>
+) {
+    val clock = current?.let { focusClock(it, nowState.value) }
+    val shownSeconds = when {
+        current == null -> if (type == "STOPWATCH") 0L else (customMinutes.toIntOrNull()?.coerceIn(0, 240) ?: 0) * 60L
+        isStopwatch || current.pausedAt != null -> clock?.elapsedSeconds ?: 0L
+        else -> clock?.remainingSeconds ?: clock?.elapsedSeconds ?: 0L
+    }
+    val ringProgress = when {
+        current == null -> if (type == "STOPWATCH") 0f else 1f
+        isStopwatch -> ((clock?.elapsedSeconds ?: 0L) % 3600) / 3600f
+        else -> clock?.progress ?: 0f
+    }
+    Box(
+        Modifier.size(262.dp).semantics {
+            contentDescription = if (current == null) "Ready, ${formatFocusClock(shownSeconds)} selected"
+            else if (isStopwatch) "Elapsed time ${formatFocusClock(shownSeconds)}"
+            else "${formatFocusClock(clock?.remainingSeconds ?: 0L)} remaining"
+        },
+        contentAlignment = Alignment.Center
+    ) {
+        CircularProgressIndicator(
+            progress = { ringProgress.coerceIn(0f, 1f) },
+            modifier = Modifier.fillMaxSize(),
+            strokeWidth = 13.dp,
+            trackColor = Color.White.copy(alpha = .13f),
+            color = Color(0xFF48CBF9)
+        )
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(
+                when {
+                    current == null -> "READY"
+                    current.pausedAt != null -> "PAUSED"
+                    isStopwatch -> "ELAPSED"
+                    else -> "REMAINING"
+                },
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 2.sp,
+                color = Color(0xFF7DD8FA)
+            )
+            Text(formatFocusClock(shownSeconds), style = MaterialTheme.typography.displayMedium, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 1)
+            Text(
+                when {
+                    current == null && type == "STOPWATCH" -> "counts up until you finish"
+                    current == null -> "of ${customMinutes.ifBlank { "0" }} minutes"
+                    isStopwatch -> "stopwatch session"
+                    else -> "of ${current.plannedSeconds / 60} minutes · ${((clock?.progress ?: 0f) * 100).toInt()}% complete"
+                },
+                style = MaterialTheme.typography.labelLarge,
+                color = Color.White.copy(alpha = .60f)
+            )
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable private fun FocusScreen(state: AppState, vm: AppViewModel, canCreate: Boolean, canEdit: Boolean,
     loading: Boolean, error: String?, distractionFree: Boolean, onToggleDistractionFree: () -> Unit, requestNotificationPermission: () -> Unit) = PageColumn {
     val summary = state.focus
     val current = summary?.current
-    var now by remember { mutableStateOf(Instant.now()) }
+    // Held as a State object (not read here) so the once-a-second tick only
+    // recomposes the clock ring that reads it, not the whole Focus screen
+    // with its form, insights and 20 history cards.
+    val nowState = remember { mutableStateOf(Instant.now()) }
     var type by rememberSaveable { mutableStateOf("FOCUS") }
     var customMinutes by rememberSaveable { mutableStateOf("25") }
     var selectedTask by rememberSaveable { mutableStateOf<Long?>(null) }
@@ -2086,31 +2180,24 @@ private fun todayClassesLabel(overview: OverviewDto): String {
 
     LaunchedEffect(current?.id, current?.startedAt, current?.pausedAt, current?.pausedSeconds, current?.plannedSeconds) {
         while (current != null) {
-            now = Instant.now()
-            val clock = focusClock(current, now)
+            nowState.value = Instant.now()
+            val clock = focusClock(current, nowState.value)
             if (clock.due && current.id !in finished && canEdit) {
                 finished.add(current.id)
                 vm.finishFocus(current.id)
                 break
             }
-            delay(1000)
+            // Wake on the next whole second so the displayed clock flips
+            // exactly when the second does, instead of drifting.
+            delay(1000L - (System.currentTimeMillis() % 1000L))
         }
     }
 
-    val clock = current?.let { focusClock(it, now) }
     val isStopwatch = current != null && (current.type == "STOPWATCH" || current.plannedSeconds <= 0)
-    val shownSeconds = when {
-        current == null -> if (type == "STOPWATCH") 0L else (customMinutes.toIntOrNull()?.coerceIn(0, 240) ?: 0) * 60L
-        isStopwatch || current.pausedAt != null -> clock?.elapsedSeconds ?: 0L
-        else -> clock?.remainingSeconds ?: clock?.elapsedSeconds ?: 0L
-    }
-    val ringProgress = when {
-        current == null -> if (type == "STOPWATCH") 0f else 1f
-        isStopwatch -> ((clock?.elapsedSeconds ?: 0L) % 3600) / 3600f
-        else -> clock?.progress ?: 0f
-    }
     val startSeconds = if (type == "STOPWATCH") 0 else (customMinutes.toIntOrNull()?.takeIf { it in 1..240 } ?: 0) * 60
-    val todaySessions = summary?.recent?.count { it.startedAt.startsWith(accountToday(state.timezone).toString()) } ?: 0
+    val todaySessions = remember(summary, state.timezone) {
+        summary?.recent?.count { it.startedAt.startsWith(accountToday(state.timezone).toString()) } ?: 0
+    }
     val pagePadding = LocalTandemSpacing.current.pagePadding
 
     // Preview focus world: full-bleed indigo hero, glowing ring, duration
@@ -2151,47 +2238,7 @@ private fun todayClassesLabel(overview: OverviewDto): String {
                     Icon(if (distractionFree) Icons.Default.FullscreenExit else Icons.Default.Fullscreen, if (distractionFree) "Exit focus mode" else "Enter distraction-free focus", tint = Color.White)
                 } else Spacer(Modifier.size(40.dp))
             }
-            Box(
-                Modifier.size(262.dp).semantics {
-                    contentDescription = if (current == null) "Ready, ${formatFocusClock(shownSeconds)} selected"
-                    else if (isStopwatch) "Elapsed time ${formatFocusClock(shownSeconds)}"
-                    else "${formatFocusClock(clock?.remainingSeconds ?: 0L)} remaining"
-                },
-                contentAlignment = Alignment.Center
-            ) {
-                CircularProgressIndicator(
-                    progress = { ringProgress.coerceIn(0f, 1f) },
-                    modifier = Modifier.fillMaxSize(),
-                    strokeWidth = 13.dp,
-                    trackColor = Color.White.copy(alpha = .13f),
-                    color = Color(0xFF48CBF9)
-                )
-                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Text(
-                        when {
-                            current == null -> "READY"
-                            current.pausedAt != null -> "PAUSED"
-                            isStopwatch -> "ELAPSED"
-                            else -> "REMAINING"
-                        },
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 2.sp,
-                        color = Color(0xFF7DD8FA)
-                    )
-                    Text(formatFocusClock(shownSeconds), style = MaterialTheme.typography.displayMedium, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 1)
-                    Text(
-                        when {
-                            current == null && type == "STOPWATCH" -> "counts up until you finish"
-                            current == null -> "of ${customMinutes.ifBlank { "0" }} minutes"
-                            isStopwatch -> "stopwatch session"
-                            else -> "of ${current.plannedSeconds / 60} minutes · ${((clock?.progress ?: 0f) * 100).toInt()}% complete"
-                        },
-                        style = MaterialTheme.typography.labelLarge,
-                        color = Color.White.copy(alpha = .60f)
-                    )
-                }
-            }
+            FocusClockRing(current, type, customMinutes, isStopwatch, nowState)
             if (current == null) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf(15, 25, 50).forEach { minutes ->
@@ -2342,10 +2389,17 @@ private fun todayClassesLabel(overview: OverviewDto): String {
         }
     }
 
-    val todaySeconds = (summary?.todayFocusedSeconds ?: 0L) + if (current?.type == "FOCUS") focusClock(current, now).elapsedSeconds else 0L
+    // Displayed in whole minutes, so derive minutes: the per-second tick then
+    // only invalidates this tile when the minute actually changes.
+    val todayMinutes by remember(summary, current) {
+        androidx.compose.runtime.derivedStateOf {
+            ((summary?.todayFocusedSeconds ?: 0L) +
+                if (current?.type == "FOCUS") focusClock(current, nowState.value).elapsedSeconds else 0L) / 60
+        }
+    }
     PreviewSectionHead("Focus insights")
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-        PreviewKpiTile(Icons.Default.Timer, "${todaySeconds / 60} min", "Today", Modifier.weight(1f))
+        PreviewKpiTile(Icons.Default.Timer, "$todayMinutes min", "Today", Modifier.weight(1f))
         PreviewKpiTile(Icons.Default.AutoGraph, "${(summary?.totalFocusedSeconds ?: 0L) / 60} min", "All time", Modifier.weight(1f), accent = Color(0xFF2EE6A8))
         PreviewKpiTile(Icons.Default.CenterFocusStrong, "${summary?.recent?.size ?: 0}", "Recent sessions", Modifier.weight(1f), accent = Color(0xFF9B8CFF))
     }
@@ -2568,7 +2622,7 @@ private fun todayClassesLabel(overview: OverviewDto): String {
     } }
 }
 
-private fun insightDateLabel(value: String): String = runCatching { LocalDate.parse(value).format(DateTimeFormatter.ofPattern("MMM d, yyyy", java.util.Locale.getDefault())) }.getOrDefault(value)
+private fun insightDateLabel(value: String): String = runCatching { LocalDate.parse(value).format(cachedMainFormatter("MMM d, yyyy")) }.getOrDefault(value)
 
 @Composable private fun NotificationsScreen(state: AppState, vm: AppViewModel, requestPermission: () -> Unit, onOpen: (NoticeDto) -> Unit) = PageColumn {
     val context = LocalContext.current
@@ -2663,7 +2717,7 @@ state.notifications.forEachIndexed { noticeIndex, notice ->
 
 private fun notificationTimestamp(value: String, timezone: String?): String = runCatching {
     java.time.Instant.parse(value).atZone(java.time.ZoneId.of(timezone ?: "UTC"))
-        .format(DateTimeFormatter.ofPattern("MMM d · h:mm a", java.util.Locale.getDefault()))
+        .format(cachedMainFormatter("MMM d · h:mm a"))
 }.getOrDefault(value)
 
 @Composable private fun AdminScreen(state: AppState, vm: AppViewModel) = PageColumn {
@@ -3348,7 +3402,7 @@ private fun appearanceOptionLabel(value: String?): String = value.orEmpty().lowe
             } }
             if (!compact) Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) { Text("● Done", color = MaterialTheme.colorScheme.tertiary, style = MaterialTheme.typography.labelSmall); Text("● Missed", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall); Text("● Rest day", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall) }
             if (!compact && showHistory) Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                history.asReversed().forEach { day -> Text("${day.date.format(DateTimeFormatter.ofPattern("EEE, MMM d"))} · ${day.state.name.lowercase().replace('_', ' ')}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                history.asReversed().forEach { day -> Text("${day.date.format(cachedMainFormatter("EEE, MMM d"))} · ${day.state.name.lowercase().replace('_', ' ')}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (actions.canComplete || actions.canUndo) TextButton(onClick = { onToggle?.invoke() }, enabled = onToggle != null) { Icon(if (actions.canUndo) Icons.Default.Undo else Icons.Default.CheckCircle, null); Text(if (actions.canUndo) "Undo today" else "Complete today") }
@@ -3454,8 +3508,19 @@ private fun iconFor(module: String) = when (module) {
     else -> Icons.Default.Settings
 }
 private fun formatDuration(seconds: Int): String = "%02d:%02d".format(seconds / 60, seconds % 60)
+// Cached formatters: ofPattern per row per recomposition is wasted work.
+// Formatters are immutable/thread-safe; keyed by pattern+locale.
+private val mainFormatterCache = java.util.concurrent.ConcurrentHashMap<String, DateTimeFormatter>()
+
+private fun cachedMainFormatter(pattern: String): DateTimeFormatter {
+    val locale = java.util.Locale.getDefault()
+    return mainFormatterCache.getOrPut(pattern + "|" + locale.toLanguageTag()) {
+        DateTimeFormatter.ofPattern(pattern, locale)
+    }
+}
+
 private fun displayTime(value: String?): String = runCatching {
-    LocalTime.parse(value).format(java.time.format.DateTimeFormatter.ofPattern("h:mm a", java.util.Locale.getDefault()))
+    LocalTime.parse(value).format(cachedMainFormatter("h:mm a"))
 }.getOrDefault(value.orEmpty())
 
 @Composable private fun CreateTaskDialog(onDismiss: () -> Unit, onCreate: (String,String,String,String?) -> Unit) {

@@ -38,6 +38,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -552,7 +553,9 @@ internal fun TandemRow(
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val tint by animateColorAsState(
+    // Read in drawBehind so the press tint animates without recomposing
+    // the row's content on every frame.
+    val tint = animateColorAsState(
         targetValue = if (pressed) MaterialTheme.colorScheme.background else containerColor,
         animationSpec = tween(TandemMotion.FAST),
         label = "rowTint"
@@ -560,7 +563,7 @@ internal fun TandemRow(
     Row(
         modifier
             .clip(shape)
-            .background(tint)
+            .drawBehind { drawRect(tint.value) }
             .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
             .then(if (onClick != null) Modifier.clickable(interactionSource = interaction, indication = null, onClick = onClick) else Modifier)
             .padding(horizontal = 14.dp, vertical = 13.dp),
@@ -605,7 +608,7 @@ internal fun TandemListRow(
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val tint by animateColorAsState(
+    val tint = animateColorAsState(
         targetValue = if (pressed) MaterialTheme.colorScheme.background else Color.Transparent,
         animationSpec = tween(TandemMotion.FAST),
         label = "listRowTint"
@@ -614,7 +617,7 @@ internal fun TandemListRow(
         Row(
             Modifier
                 .fillMaxWidth()
-                .background(tint)
+                .drawBehind { drawRect(tint.value) }
                 .then(if (onClick != null) Modifier.clickable(interactionSource = interaction, indication = null, onClick = onClick) else Modifier)
                 .heightIn(min = 58.dp)
                 .padding(horizontal = 15.dp, vertical = 13.dp),
