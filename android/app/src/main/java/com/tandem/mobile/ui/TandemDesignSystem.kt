@@ -403,7 +403,10 @@ fun TandemAppBackground(content: @Composable BoxScope.() -> Unit) {
     val tokens = rememberTandemSurfaceTokens()
     val gradientMode = appearance.mode == TandemColorMode.GRADIENT
 
-    val baseBrush = remember(appearance, palette, tokens) {
+    // Flat grounds paint as a solid colour (exact same colour as before);
+    // only gradient mode pays for a full-screen gradient shader on every frame.
+    val ground = remember(appearance, tokens) { backgroundColor(appearance, tokens) }
+    val baseBrush = remember(appearance, palette) {
         if (gradientMode) {
             Brush.linearGradient(
                 palette.gradient,
@@ -411,12 +414,14 @@ fun TandemAppBackground(content: @Composable BoxScope.() -> Unit) {
                 end = Offset(1400f, 2600f)
             )
         } else {
-            val ground = backgroundColor(appearance, tokens)
-            Brush.linearGradient(listOf(ground, ground), start = Offset.Zero, end = Offset(900f, 2000f))
+            null
         }
     }
 
-    Box(Modifier.fillMaxSize().background(baseBrush)) {
+    Box(
+        Modifier.fillMaxSize()
+            .then(if (baseBrush != null) Modifier.background(baseBrush) else Modifier.background(ground))
+    ) {
         if (gradientMode) {
             val washBrush = remember(palette) {
                 Brush.linearGradient(

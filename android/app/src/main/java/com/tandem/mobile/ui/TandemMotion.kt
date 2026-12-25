@@ -25,7 +25,6 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -159,14 +158,17 @@ internal fun Modifier.pressLift(pressed: Boolean, reduced: Boolean = LocalTandem
 @Composable
 internal fun Modifier.revealModifier(visible: Boolean, reduced: Boolean = LocalTandemAppearance.current.reduceMotion): Modifier {
     if (reduced) return Modifier
-    val progress by animateFloatAsState(
+    // Read in the draw phase (graphicsLayer) so animation frames redraw
+    // instead of recomposing the revealed content every frame.
+    val progress = animateFloatAsState(
         targetValue = if (visible) 1f else 0f,
         animationSpec = tween(TandemMotion.SLOW, easing = TandemEaseOut),
         label = "reveal"
     )
-    return Modifier
-        .alpha(progress)
-        .graphicsLayer { translationY = (1f - progress) * 18f }
+    return Modifier.graphicsLayer {
+        alpha = progress.value
+        translationY = (1f - progress.value) * 18f
+    }
 }
 
 /**

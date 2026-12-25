@@ -90,6 +90,13 @@ internal fun canOpenWorkspaceModule(
     role: String,
     access: Map<String, ModuleAccessDto>
 ): Boolean {
+    // Direct lookup with the same rules as availableWorkspaceModules, without
+    // rebuilding/filtering the whole module list on every call — this runs for
+    // every bottom-bar item and screen check on every recomposition.
     val canonicalLabel = canonicalModuleLabel(label)
-    return availableWorkspaceModules(role, access).any { it.label == canonicalLabel }
+    val module = workspaceModules.firstOrNull { it.label == canonicalLabel }
+        ?: legacyGoalsModule.takeIf { it.label == canonicalLabel }
+        ?: return false
+    return access[module.permissionKey]?.view == true &&
+        (module.permissionKey != "USER_MANAGEMENT" || role == "MASTER_ADMIN")
 }

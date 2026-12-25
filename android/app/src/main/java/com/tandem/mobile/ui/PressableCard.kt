@@ -1,8 +1,6 @@
 package com.tandem.mobile.ui
 
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -15,7 +13,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
@@ -40,22 +38,24 @@ internal fun PressableCard(
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
 
-    val scale by animateFloatAsState(
+    val scale = animateFloatAsState(
         targetValue = if (pressed && !reduced) 0.97f else 1f,
         animationSpec = tandemSnappySpring(),
         label = "cardPress"
     )
 
-    val shadow by animateDpAsState(
-        targetValue = if (pressed) elevation.pressedElevation else elevation.cardElevation,
-        animationSpec = tween(TandemMotion.FAST),
-        label = "cardElevation"
-    )
+    // Elevation switches with the press instead of animating: animating a
+    // shadow elevation redraws the card's shadow on every animation frame.
+    // The scale spring above carries the tactile feedback.
+    val shadow = if (pressed) elevation.pressedElevation else elevation.cardElevation
 
     Card(
         onClick = onClick ?: {},
         enabled = onClick != null,
-        modifier = modifier.scale(scale),
+        modifier = modifier.graphicsLayer {
+            scaleX = scale.value
+            scaleY = scale.value
+        },
         shape = RoundedCornerShape(TandemRadii.card),
         colors = CardDefaults.cardColors(
             containerColor = if (pressed && reduced) {

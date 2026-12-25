@@ -799,14 +799,18 @@ internal class AppViewModel(private val repository: WorkspaceRepository, private
     }
 
     private fun work(block: suspend () -> Unit) = viewModelScope.launch {
-        mutable.value = mutable.value.copy(loading = true, error = null)
+        if (!mutable.value.loading || mutable.value.error != null) {
+            mutable.value = mutable.value.copy(loading = true, error = null)
+        }
         try { block() } catch (cancelled: CancellationException) { throw cancelled } catch (e: Exception) {
             if (e is InvalidSessionException) mutable.value = AppState(error = "Your session expired. Please sign in again.", deviceAppearance = tokens.readDeviceAppearance() ?: mutable.value.deviceAppearance)
             else {
                 val message = requestErrorMessage(e)
                 mutable.value = mutable.value.copy(error = message, toast = ToastMessage(toastSequence++, message, ToastTone.Error))
             }
-        } finally { mutable.value = mutable.value.copy(loading = false) }
+        } finally {
+            if (mutable.value.loading) mutable.value = mutable.value.copy(loading = false)
+        }
     }
 
     private fun invalidateAccountSettings() {
