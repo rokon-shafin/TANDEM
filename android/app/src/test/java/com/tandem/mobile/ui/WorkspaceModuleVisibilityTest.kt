@@ -31,12 +31,19 @@ class WorkspaceModuleVisibilityTest {
         assertFalse(visible.any { it.label == "Planner" })
     }
 
-    @Test fun userManagementRequiresBothViewAndMasterAdminRole() {
+    @Test fun userManagementRequiresMasterAdminRoleAndAdminKeepsItWithPartialMatrix() {
         val adminView = access("USER_MANAGEMENT", view = true, create = false, edit = false, delete = false)
 
+        // Master Admin sees User Management with the view flag, and also when the
+        // access matrix is partial/missing it (server grants admins every feature).
         assertTrue(canOpenWorkspaceModule("User Management", "MASTER_ADMIN", mapOf("USER_MANAGEMENT" to adminView)))
+        assertTrue(canOpenWorkspaceModule("User Management", "MASTER_ADMIN", mapOf("USER_MANAGEMENT" to adminView.copy(view = false, create = true))))
+        assertTrue(canOpenWorkspaceModule("User Management", "MASTER_ADMIN", emptyMap()))
+        assertTrue(availableWorkspaceModules("MASTER_ADMIN", emptyMap()).any { it.label == "User Management" })
+        // Non-admin never sees it, even with view=true.
         assertFalse(canOpenWorkspaceModule("User Management", "USER", mapOf("USER_MANAGEMENT" to adminView)))
-        assertFalse(canOpenWorkspaceModule("User Management", "MASTER_ADMIN", mapOf("USER_MANAGEMENT" to adminView.copy(view = false, create = true))))
+        assertFalse(canOpenWorkspaceModule("User Management", "USER", emptyMap()))
+        assertFalse(availableWorkspaceModules("USER", mapOf("USER_MANAGEMENT" to adminView)).any { it.label == "User Management" })
     }
 
     @Test fun absentOrEmptyAccessMatrixExposesNoDestinations() {
