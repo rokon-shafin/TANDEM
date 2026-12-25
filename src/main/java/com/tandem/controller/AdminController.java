@@ -87,8 +87,12 @@ public class AdminController {
     @PostMapping("/invitations")
     @Transactional
     String invite(Authentication authentication, @RequestParam(defaultValue = "1") int uses,
+                  @RequestParam(name = "expiryDays", required = false) Integer expiryDays,
                   @RequestParam(name = "features", required = false) List<String> features) {
         if (uses < 1 || uses > 20) throw new IllegalArgumentException("Invitation usage must be between 1 and 20.");
+        // No expiryDays = never expires (the default); admin revokes to kill the code.
+        if (expiryDays != null && (expiryDays < 1 || expiryDays > 90))
+            throw new IllegalArgumentException("Invitation expiry must be between 1 and 90 days, or never.");
         UserAccount creator = users.findByEmailIgnoreCase(authentication.getName()).orElseThrow();
         String selectedFeatures = featureAccess.encode(features);
         byte[] bytes = new byte[24];
@@ -96,12 +100,12 @@ public class AdminController {
         Invitation invitation = new Invitation();
         invitation.setCode(InvitationCodes.hash(Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)));
         invitation.setCreatedBy(creator);
-        invitation.setExpiresAt(Instant.now().plus(7, ChronoUnit.DAYS));
+        invitation.setExpiresAt(expiryDays == null ? null : Instant.now().plus(expiryDays, ChronoUnit.DAYS));
         invitation.setUsageLimit(uses);
         invitation.setAllowedFeatures(selectedFeatures);
         invitations.save(invitation);
         audit.save(new AuditLog(creator, null, "INVITATION", invitation.getId(), "CREATE", null,
-                "expires=" + invitation.getExpiresAt() + ", uses=" + uses + ", features=" + selectedFeatures,
+                "expires=" + (invitation.getExpiresAt() == null ? "never" : invitation.getExpiresAt()) + ", uses=" + uses + ", features=" + selectedFeatures,
                 "Admin created a feature-scoped registration invitation"));
         return "redirect:/admin?invited";
     }

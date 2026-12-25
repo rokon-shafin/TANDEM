@@ -457,7 +457,7 @@ internal class AppViewModel(private val repository: WorkspaceRepository, private
         val rows = repository.permissions(owner, viewer)
         mutable.value = mutable.value.copy(permissionOwner = owner, permissionViewer = viewer, permissions = rows, adminNotice = "Permissions saved and effective access refreshed.")
     }
-    fun createInvitation(uses: Int, expiryDays: Int) = work {
+    fun createInvitation(uses: Int, expiryDays: Int?) = work {
         val created = repository.createInvitation(InvitationCreate(uses, expiryDays, null))
         mutable.value = mutable.value.copy(createdInvitation = created, invitations = repository.invitations(), adminNotice = "Invitation created. Copy the code now — it will not be shown again.")
     }

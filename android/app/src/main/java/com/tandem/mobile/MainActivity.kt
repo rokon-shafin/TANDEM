@@ -2751,7 +2751,7 @@ private fun notificationTimestamp(value: String, timezone: String?): String = ru
             Row(Modifier.fillMaxWidth().padding(LocalTandemSpacing.current.cardPadding), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text("Invitation #${invitation.id}", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                    Text("Used ${invitation.usedCount} of ${invitation.usageLimit} · expires ${invitation.expiresAt.take(10)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Used ${invitation.usedCount} of ${invitation.usageLimit} · " + (invitation.expiresAt?.let { "expires ${it.take(10)}" } ?: "never expires")", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 PreviewChipLabel(if (invitation.usable) "Active" else "Expired / used", if (invitation.usable) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.error)
                 if (invitation.usable) TextButton(onClick = { revokeTarget = invitation }) { Text("Revoke") }
@@ -2818,7 +2818,7 @@ visibleUsers.forEach { user ->
     }
     if (inviteDialog) CreateInvitationSheet(onDismiss = { inviteDialog = false }) { uses, days -> inviteDialog = false; vm.createInvitation(uses, days) }
     state.createdInvitation?.let { created ->
-        SecretSheet("Invitation code", "Copy or share this code now. It will not be shown again. Expires ${created.expiresAt.take(10)}, ${created.usageLimit} use(s).", created.code) { vm.dismissCreatedInvitation() }
+        SecretSheet("Invitation code", "Copy or share this code now. It will not be shown again. " + (created.expiresAt?.let { "Expires ${it.take(10)}" } ?: "Never expires — revoke it anytime to stop it") + ", ${created.usageLimit} use(s).", created.code) { vm.dismissCreatedInvitation() }
     }
     revokeTarget?.let { invitation ->
         TandemPopup(onDismissRequest = { revokeTarget = null }, title = { Text("Revoke invitation?") },
@@ -2852,16 +2852,20 @@ visibleUsers.forEach { user ->
     }, confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } }, dismissButton = { })
 }
 
-@Composable private fun CreateInvitationSheet(onDismiss: () -> Unit, onCreate: (Int, Int) -> Unit) {
+@Composable private fun CreateInvitationSheet(onDismiss: () -> Unit, onCreate: (Int, Int?) -> Unit) {
     var uses by remember { mutableIntStateOf(1) }
-    var days by remember { mutableIntStateOf(7) }
+    var days by remember { mutableStateOf<Int?>(null) } // null = never expires (default)
     TandemPopup(onDismissRequest = onDismiss, title = { Text("New invitation code") }, text = {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("The new member registers in the app with this code. All modules are included; you can restrict them afterwards under Module access.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text("Uses", fontWeight = FontWeight.Bold)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { listOf(1, 2, 5, 10).forEach { option -> FilterChip(selected = uses == option, onClick = { uses = option }, label = { Text(option.toString()) }) } }
-            Text("Expires in", fontWeight = FontWeight.Bold)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { listOf(1, 7, 30).forEach { option -> FilterChip(selected = days == option, onClick = { days = option }, label = { Text("$option day" + if (option == 1) "" else "s") }) } }
+            Text("Expires", fontWeight = FontWeight.Bold)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                FilterChip(selected = days == null, onClick = { days = null }, label = { Text("Never") })
+                listOf(1, 7, 30).forEach { option -> FilterChip(selected = days == option, onClick = { days = option }, label = { Text("$option day" + if (option == 1) "" else "s") }) }
+            }
+            Text("Never-expiring codes work until you revoke them.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }, confirmButton = { Button(onClick = { onCreate(uses, days) }) { Text("Create code") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } })
