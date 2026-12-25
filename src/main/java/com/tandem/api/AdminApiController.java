@@ -19,6 +19,7 @@ import org.springframework.web.bind.annotation.*;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
@@ -115,7 +116,7 @@ public class AdminApiController extends ApiController {
     List<ApiDtos.InvitationDto> listInvitations(HttpServletRequest request) {
         requireAdmin(request);
         return invitations.findAll().stream()
-                .sorted((a, b) -> b.getExpiresAt().compareTo(a.getExpiresAt()))
+                .sorted(Comparator.comparing(Invitation::getExpiresAt, Comparator.nullsFirst(Comparator.reverseOrder())))
                 .map(invitation -> new ApiDtos.InvitationDto(invitation.getId(), iso(invitation.getExpiresAt()),
                         invitation.getUsageLimit(), invitation.getUsedCount(), invitation.getAllowedFeatures(),
                         invitation.isUsable(),
@@ -129,21 +130,23 @@ public class AdminApiController extends ApiController {
             @RequestBody(required = false) ApiRequests.InvitationCreate body, HttpServletRequest request) {
         UserAccount admin = requireAdmin(request);
         int uses = body == null || body.uses() == null ? 1 : body.uses();
-        int expiryDays = body == null || body.expiryDays() == null ? 7 : body.expiryDays();
+        // Null expiryDays = never expires (the default); admin revokes to kill the code.
+        Integer expiryDays = body == null ? null : body.expiryDays();
         if (uses < 1 || uses > 20) throw ApiException.badRequest("Invitation usage must be between 1 and 20.");
-        if (expiryDays < 1 || expiryDays > 90) throw ApiException.badRequest("Invitation expiry must be between 1 and 90 days.");
+        if (expiryDays != null && (expiryDays < 1 || expiryDays > 90))
+            throw ApiException.badRequest("Invitation expiry must be between 1 and 90 days, or omitted for never.");
         String selectedFeatures = body == null || body.features() == null
                 ? "ALL" : featureAccess.encode(body.features());
         String code = InvitationCodes.generate();
         Invitation invitation = new Invitation();
         invitation.setCode(InvitationCodes.hash(code));
         invitation.setCreatedBy(admin);
-        invitation.setExpiresAt(Instant.now().plus(expiryDays, ChronoUnit.DAYS));
+        invitation.setExpiresAt(expiryDays == null ? null : Instant.now().plus(expiryDays, ChronoUnit.DAYS));
         invitation.setUsageLimit(uses);
         invitation.setAllowedFeatures(selectedFeatures);
         invitations.save(invitation);
         audit.save(new AuditLog(admin, null, "INVITATION", invitation.getId(), "CREATE", null,
-                "expires=" + invitation.getExpiresAt() + ", uses=" + uses + ", features=" + selectedFeatures,
+                "expires=" + (invitation.getExpiresAt() == null ? "never" : invitation.getExpiresAt()) + ", uses=" + uses + ", features=" + selectedFeatures,
                 "Admin created a registration invitation"));
         return ResponseEntity.status(org.springframework.http.HttpStatus.CREATED)
                 .body(new ApiDtos.CreatedInvitationDto(invitation.getId(), code, iso(invitation.getExpiresAt()),
