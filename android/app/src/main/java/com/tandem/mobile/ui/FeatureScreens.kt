@@ -1579,31 +1579,34 @@ private fun ChallengeCard(challenge: ChallengeDto, vm: AppViewModel) {
 // ---- calendar -------------------------------------------------------------------
 
 /** One calendar entry flattened for display, with its type colour. */
-private data class CalendarDisplayEntry(
+internal data class CalendarDisplayEntry(
     val kind: String,
+    val id: Long,
     val title: String,
     val startTime: String?,
     val endTime: String?,
     val ownerName: String?
 )
 
-private fun calendarEntries(day: CalendarDayDto): List<CalendarDisplayEntry> {
+internal fun calendarEntries(day: CalendarDayDto): List<CalendarDisplayEntry> {
     val entries = mutableListOf<CalendarDisplayEntry>()
     listOf(day.mine, day.shared).forEach { summary ->
         summary?.classes.orEmpty().forEach {
-            entries += CalendarDisplayEntry("Class", it.title, it.startTime, it.endTime, it.ownerName)
+            entries += CalendarDisplayEntry("Class", it.id, it.title, it.startTime, it.endTime, it.ownerName)
         }
         summary?.activities.orEmpty().forEach {
-            entries += CalendarDisplayEntry("Activity", it.title, it.startTime, it.endTime, it.ownerName)
+            entries += CalendarDisplayEntry("Activity", it.id, it.title, it.startTime, it.endTime, it.ownerName)
         }
         summary?.tasks.orEmpty().forEach {
-            entries += CalendarDisplayEntry("Task", it.title, it.startTime, it.endTime, it.ownerName)
+            entries += CalendarDisplayEntry("Task", it.id, it.title, it.startTime, it.endTime, it.ownerName)
         }
         summary?.goals.orEmpty().forEach {
-            entries += CalendarDisplayEntry("Goal", it.title, it.startTime, it.endTime, it.ownerName)
+            entries += CalendarDisplayEntry("Goal", it.id, it.title, it.startTime, it.endTime, it.ownerName)
         }
     }
-    return entries.sortedBy { it.startTime ?: "99:99" }
+    // Belt-and-braces: the backend partitions mine/shared, but never render the
+    // same entry twice if a payload ever overlaps the two sides again.
+    return entries.distinctBy { it.kind to it.id }.sortedBy { it.startTime ?: "99:99" }
 }
 
 @Composable
