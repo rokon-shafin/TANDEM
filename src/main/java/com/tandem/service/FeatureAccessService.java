@@ -57,6 +57,35 @@ public class FeatureAccessService {
         return String.join(",", parsed.stream().map(Feature::name).toList());
     }
 
+    /** Module required for an /api/v1 path, mirroring the web mapping. Empty = always allowed. */
+    public Optional<Feature> requiredForApiPath(String path) {
+        if (path == null || !path.startsWith("/api/v1/")) return Optional.empty();
+        String rest = path.substring("/api/v1/".length());
+        String head = rest.split("/")[0];
+        return switch (head) {
+            case "tasks" -> Optional.of(Feature.TASKS);
+            case "attachments" -> Optional.of(Feature.ATTACHMENTS);
+            case "goals" -> Optional.of(Feature.GOALS);
+            case "calendar" -> Optional.of(Feature.CALENDAR);
+            case "planner", "accountability" -> Optional.of(Feature.PLANNER);
+            case "weekly" -> Optional.of(Feature.WEEKLY_PLAN);
+            case "routines" -> Optional.of(Feature.CLASS_ROUTINE);
+            case "habits" -> Optional.of(Feature.HABITS);
+            case "focus" -> Optional.of(Feature.FOCUS);
+            case "time" -> Optional.of(Feature.TIME_TRACKING);
+            case "learning", "study" -> Optional.of(Feature.LEARNING);
+            case "knowledge" -> Optional.of(Feature.KNOWLEDGE);
+            case "journal" -> Optional.of(Feature.JOURNAL);
+            case "challenges" -> Optional.of(Feature.CHALLENGES);
+            case "notifications" -> Optional.of(Feature.NOTIFICATIONS);
+            case "achievements" -> Optional.of(Feature.ACHIEVEMENTS);
+            case "insights" -> Optional.of(Feature.ANALYTICS);
+            case "capture" -> Optional.of(Feature.QUICK_CAPTURE);
+            case "admin" -> Optional.of(Feature.USER_MANAGEMENT);
+            default -> Optional.empty();
+        };
+    }
+
     public Optional<Feature> requiredForPath(String path) {
         if (path.equals("/attachments") || path.startsWith("/attachments/")
                 || path.matches("/tasks/\\d+/attachments(?:/.*)?")) return Optional.of(Feature.ATTACHMENTS);

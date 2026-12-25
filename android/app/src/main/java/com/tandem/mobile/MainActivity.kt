@@ -36,7 +36,9 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.activity.compose.BackHandler
@@ -482,6 +484,7 @@ class MainActivity : ComponentActivity() {
     if (habitDialog) HabitEditorDialog(habitToEdit, state.timezone, state.routineOwners, state.accountId, { habitDialog = false; habitToEdit = null }) { ownerId, request -> habitToEdit?.let { vm.updateHabit(it.id, request) } ?: vm.createHabit(request, ownerId); habitDialog = false; habitToEdit = null }
     if (routineDialog) CreateRoutineDialog(routineToEdit, state.routineOwners, state.accountId, { routineDialog = false; routineToEdit = null }) { request, ownerId -> routineToEdit?.let { if (state.module == "Planner") vm.updateRoutineFromPlanner(it.id, request) else vm.updateRoutine(it.id, request) } ?: vm.createRoutine(request, ownerId); routineDialog = false; routineToEdit = null }
     if (passwordDialog) ChangePasswordDialog({ passwordDialog = false }) { current, next -> vm.changePassword(current, next); passwordDialog = false }
+    if (state.signedIn && state.mustChangePassword) ChangePasswordDialog({ }) { current, next -> vm.changePassword(current, next) }
     if (journalDialog) JournalEditorDialog(onDismiss = { journalDialog = false }) { date, title, content, mood ->
         vm.createJournalEntry(date, title, content, mood, true); journalDialog = false
     }
@@ -2737,6 +2740,24 @@ private fun notificationTimestamp(value: String, timezone: String?): String = ru
     var query by rememberSaveable { mutableStateOf("") }
     var filter by rememberSaveable { mutableStateOf(AdminUserFilter.ALL) }
     var pendingStatus by remember { mutableStateOf<AdminUserDto?>(null) }
+    var inviteDialog by remember { mutableStateOf(false) }
+    var revokeTarget by remember { mutableStateOf<InvitationDto?>(null) }
+    var resetTarget by remember { mutableStateOf<AdminUserDto?>(null) }
+    PreviewSectionHead("Invitations", count = "${state.invitations.count { it.usable }} active", actionLabel = "New invitation") { inviteDialog = true }
+    Text("Create a code, copy or share it, and the new member registers with it. Codes are shown once and stored hashed.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+    if (state.invitations.isEmpty()) EmptyCard("No invitations yet. Tap New invitation to make a code.")
+    state.invitations.forEach { invitation ->
+        TandemCard(Modifier.fillMaxWidth()) {
+            Row(Modifier.fillMaxWidth().padding(LocalTandemSpacing.current.cardPadding), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text("Invitation #${invitation.id}", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    Text("Used ${invitation.usedCount} of ${invitation.usageLimit} · expires ${invitation.expiresAt.take(10)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                PreviewChipLabel(if (invitation.usable) "Active" else "Expired / used", if (invitation.usable) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.error)
+                if (invitation.usable) TextButton(onClick = { revokeTarget = invitation }) { Text("Revoke") }
+            }
+        }
+    }
     PreviewSectionHead("Members", count = "${state.users.size} accounts")
     TandemCard(Modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -2772,6 +2793,10 @@ visibleUsers.forEach { user ->
                     if (!isAdmin) TextButton(onClick = { pendingStatus = user }) { Text(if (user.active) "Deactivate" else "Activate") }
                     else Text("Master administrator", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
+                if (!isAdmin) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { vm.loadUserFeatures(user.id) }) { Text("Module access") }
+                    OutlinedButton(onClick = { resetTarget = user }) { Text("Reset password") }
+                }
             }
         }
     }
@@ -2785,15 +2810,102 @@ visibleUsers.forEach { user ->
             dismissButton = { TextButton(onClick = { pendingStatus = null }) { Text("Cancel") } }
         )
     }
-    if (state.role == "MASTER_ADMIN" && state.users.size >= 2) PermissionEditor(state, vm)
+    if (state.featureAccessRows.isNotEmpty() && state.featureAccessUserId != null) FeatureAccessEditor(state, vm)
+    if (state.role == "MASTER_ADMIN" && state.users.count { it.role != "MASTER_ADMIN" } >= 2) PermissionEditor(state, vm)
+    else if (state.role == "MASTER_ADMIN") {
+        PreviewSectionHead("Privacy · who can see whose data", count = "per module")
+        EmptyCard("Add at least two member accounts to set cross-member privacy rules. Master Admin always sees all data.")
+    }
+    if (inviteDialog) CreateInvitationSheet(onDismiss = { inviteDialog = false }) { uses, days -> inviteDialog = false; vm.createInvitation(uses, days) }
+    state.createdInvitation?.let { created ->
+        SecretSheet("Invitation code", "Copy or share this code now. It will not be shown again. Expires ${created.expiresAt.take(10)}, ${created.usageLimit} use(s).", created.code) { vm.dismissCreatedInvitation() }
+    }
+    revokeTarget?.let { invitation ->
+        TandemPopup(onDismissRequest = { revokeTarget = null }, title = { Text("Revoke invitation?") },
+            text = { Text("Invitation #${invitation.id} will stop working immediately. Anyone who already registered keeps their account.") },
+            confirmButton = { TextButton(onClick = { revokeTarget = null; vm.revokeInvitation(invitation.id) }) { Text("Revoke") } },
+            dismissButton = { TextButton(onClick = { revokeTarget = null }) { Text("Cancel") } })
+    }
+    resetTarget?.let { user -> ResetPasswordSheet(user, onDismiss = { resetTarget = null }) { temporary -> resetTarget = null; vm.resetUserPassword(user, temporary) } }
+    state.temporaryPassword?.let { temporary ->
+        SecretSheet("Temporary password", "Give this to ${state.temporaryPasswordFor ?: "the member"} now. It will not be shown again, and they must change it on next sign-in.", temporary) { vm.dismissTemporaryPassword() }
+    }
+}
+
+@Composable private fun SecretSheet(title: String, note: String, secret: String, onDismiss: () -> Unit) {
+    val clipboard = LocalClipboardManager.current
+    val context = LocalContext.current
+    TandemPopup(onDismissRequest = onDismiss, title = { Text(title) }, text = {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(secret, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = { clipboard.setText(AnnotatedString(secret)) }) { Text("Copy") }
+                OutlinedButton(onClick = {
+                    val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                        type = "text/plain"; putExtra(android.content.Intent.EXTRA_TEXT, secret)
+                    }
+                    context.startActivity(android.content.Intent.createChooser(send, title))
+                }) { Text("Share") }
+            }
+        }
+    }, confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } }, dismissButton = { })
+}
+
+@Composable private fun CreateInvitationSheet(onDismiss: () -> Unit, onCreate: (Int, Int) -> Unit) {
+    var uses by remember { mutableIntStateOf(1) }
+    var days by remember { mutableIntStateOf(7) }
+    TandemPopup(onDismissRequest = onDismiss, title = { Text("New invitation code") }, text = {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("The new member registers in the app with this code. All modules are included; you can restrict them afterwards under Module access.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Uses", fontWeight = FontWeight.Bold)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { listOf(1, 2, 5, 10).forEach { option -> FilterChip(selected = uses == option, onClick = { uses = option }, label = { Text(option.toString()) }) } }
+            Text("Expires in", fontWeight = FontWeight.Bold)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { listOf(1, 7, 30).forEach { option -> FilterChip(selected = days == option, onClick = { days = option }, label = { Text("$option day" + if (option == 1) "" else "s") }) } }
+        }
+    }, confirmButton = { Button(onClick = { onCreate(uses, days) }) { Text("Create code") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } })
+}
+
+@Composable private fun ResetPasswordSheet(user: AdminUserDto, onDismiss: () -> Unit, onReset: (String?) -> Unit) {
+    var generate by remember { mutableStateOf(true) }
+    var own by remember { mutableStateOf("") }
+    TandemPopup(onDismissRequest = onDismiss, title = { Text("Reset password for ${user.displayName}?") }, text = {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("${user.email} will be signed out everywhere and must change the temporary password on next sign-in.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(selected = generate, onClick = { generate = true }, label = { Text("Generate for me") })
+                FilterChip(selected = !generate, onClick = { generate = false }, label = { Text("Set my own") })
+            }
+            if (!generate) OutlinedTextField(own, { own = it }, Modifier.fillMaxWidth(), label = { Text("Temporary password (12+ characters)") }, visualTransformation = PasswordVisualTransformation(), singleLine = true)
+        }
+    }, confirmButton = { Button(onClick = { onReset(if (generate) null else own) }, enabled = generate || own.length >= 12) { Text("Reset password") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } })
+}
+
+@Composable private fun FeatureAccessEditor(state: AppState, vm: AppViewModel) {
+    val userId = state.featureAccessUserId ?: return
+    val member = state.users.firstOrNull { it.id == userId }
+    val edited = remember(state.featureAccessRows, userId) { mutableStateListOf<FeatureAccessDto>().apply { addAll(state.featureAccessRows) } }
+    PreviewSectionHead("Module access", count = member?.displayName ?: "member")
+    Text("Modules ${member?.displayName ?: "this member"} can open in the app and on the web. Settings always stays available.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+    edited.forEachIndexed { index, row ->
+        TandemCard(Modifier.fillMaxWidth()) {
+            Row(Modifier.fillMaxWidth().padding(LocalTandemSpacing.current.cardPadding), verticalAlignment = Alignment.CenterVertically) {
+                Text(row.label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                Switch(row.enabled, { enabled -> edited[index] = row.copy(enabled = enabled) })
+            }
+        }
+    }
+    Button(onClick = { vm.saveUserFeatures(userId, edited.filter { it.enabled }.map { it.feature }) }, Modifier.fillMaxWidth(), enabled = !state.loading) { Text("Save module access") }
 }
 
 @Composable private fun PermissionEditor(state: AppState, vm: AppViewModel) {
     val members = remember(state.users) { state.users.filter { it.role != "MASTER_ADMIN" } }
     var owner by remember(state.users) { mutableStateOf(members.firstOrNull()?.id) }
     var viewer by remember(state.users) { mutableStateOf(members.getOrNull(1)?.id ?: members.firstOrNull()?.id) }
-    PreviewSectionHead("Cross-user access", count = "per module")
-    Text("Choose whose data is shared and which account receives access. View, Create, Edit, and Delete are independent.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+    PreviewSectionHead("Privacy · who can see whose data", count = "per module")
+    Text("Choose the data owner and the viewer. A switch on means the viewer can see the owner's records in that module. Master Admin always sees all data.", color = MaterialTheme.colorScheme.onSurfaceVariant)
     TandemCard(Modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth().padding(LocalTandemSpacing.current.cardPadding), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             AdminAccountSelector("Data owner · whose records", members, owner) { owner = it }
@@ -2806,21 +2918,18 @@ visibleUsers.forEach { user ->
     if (state.permissions.isNotEmpty()) {
         val edited = remember(state.permissions) { mutableStateListOf<PermissionDto>().apply { addAll(state.permissions) } }
         Text("Effective permissions for ${state.users.firstOrNull { it.id == state.permissionViewer }?.displayName ?: "selected viewer"} on ${state.users.firstOrNull { it.id == state.permissionOwner }?.displayName ?: "selected owner's"} data")
-        state.permissions.forEachIndexed { index, p ->
+        edited.forEachIndexed { index, p ->
             TandemCard(Modifier.fillMaxWidth()) { Column(Modifier.fillMaxWidth().padding(LocalTandemSpacing.current.cardPadding), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     PreviewTileIcon(iconFor(p.label), index, size = 34.dp)
                     Text(p.label, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                     PreviewChipLabel(p.provenance, MaterialTheme.colorScheme.secondary)
                 }
-                PermissionSwitch("View records", p.view) { edited[index] = updatePermission(edited[index], "View", it) }
-                PermissionSwitch("Create records", p.create) { edited[index] = updatePermission(edited[index], "Create", it) }
-                PermissionSwitch("Edit records", p.edit) { edited[index] = updatePermission(edited[index], "Edit", it) }
-                PermissionSwitch("Delete records", p.delete) { edited[index] = updatePermission(edited[index], "Delete", it) }
+                PermissionSwitch("Viewer can see this module", p.view) { edited[index] = updatePermission(edited[index], "View", it) }
                 Text("Effective source: ${p.provenance}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             } }
         }
-        Button(onClick = { vm.savePermissions(edited.filter { it.view }.map { it.module }, edited.filter { it.create }.map { it.module }, edited.filter { it.edit }.map { it.module }, edited.filter { it.delete }.map { it.module }) }, Modifier.fillMaxWidth(), enabled = !state.loading) { Text("Save access") }
+        Button(onClick = { val view = edited.filter { it.view }.map { it.module }; vm.savePermissions(view, view, view, view) }, Modifier.fillMaxWidth(), enabled = !state.loading) { Text("Save privacy rules") }
     }
 }
 

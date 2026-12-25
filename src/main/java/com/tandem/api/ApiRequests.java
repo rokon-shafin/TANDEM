@@ -58,6 +58,12 @@ public final class ApiRequests {
 
     public record PasswordChange(String currentPassword, String newPassword) { }
 
+    public record InvitationCreate(Integer uses, Integer expiryDays, java.util.List<String> features) { }
+
+    public record FeatureAccessUpdate(java.util.List<String> features) { }
+
+    public record AdminPasswordReset(String temporaryPassword) { }
+
     public record PermissionUpdate(Long ownerId, Long viewerId, java.util.List<String> view,
                                    java.util.List<String> create, java.util.List<String> edit,
                                    java.util.List<String> delete) { }

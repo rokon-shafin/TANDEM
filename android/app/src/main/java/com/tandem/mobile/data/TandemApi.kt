@@ -82,6 +82,12 @@ interface TandemApi {
     @GET("api/v1/admin/permissions") suspend fun permissions(@Query("ownerId") ownerId: Long, @Query("viewerId") viewerId: Long): List<PermissionDto>
     @PUT("api/v1/admin/permissions") suspend fun updatePermissions(@Header("X-Service-Operation-ID") operationId: String, @Body request: PermissionUpdate): Response<Unit>
     @PATCH("api/v1/admin/users/{id}/active") suspend fun setUserActive(@Header("X-Service-Operation-ID") operationId: String, @Path("id") id: Long, @Query("active") active: Boolean): Response<Unit>
+    @GET("api/v1/admin/invitations") suspend fun invitations(): List<InvitationDto>
+    @POST("api/v1/admin/invitations") suspend fun createInvitation(@Header("X-Service-Operation-ID") operationId: String, @Body request: InvitationCreate): CreatedInvitationDto
+    @DELETE("api/v1/admin/invitations/{id}") suspend fun revokeInvitation(@Header("X-Service-Operation-ID") operationId: String, @Path("id") id: Long): Response<Unit>
+    @GET("api/v1/admin/users/{id}/features") suspend fun userFeatures(@Path("id") id: Long): List<FeatureAccessDto>
+    @PUT("api/v1/admin/users/{id}/features") suspend fun updateUserFeatures(@Header("X-Service-Operation-ID") operationId: String, @Path("id") id: Long, @Body request: FeatureAccessUpdate): Response<Unit>
+    @POST("api/v1/admin/users/{id}/reset-password") suspend fun resetUserPassword(@Header("X-Service-Operation-ID") operationId: String, @Path("id") id: Long, @Body request: AdminPasswordReset): TemporaryPasswordDto
 
     // ---- journal ---------------------------------------------------------------
     @GET("api/v1/journal") suspend fun journal(): List<JournalEntryDto>

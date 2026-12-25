@@ -153,13 +153,28 @@ class WorkspaceRepository(private val api: TandemApi, private val vault: Session
     suspend fun settings() = api.settings()
     suspend fun access() = api.access()
     suspend fun updateSettings(value: ProfileUpdate) = api.updateSettings(UUID.randomUUID().toString(), value)
-    suspend fun changePassword(value: PasswordChange) = api.changePassword(UUID.randomUUID().toString(), value)
+    suspend fun changePassword(value: PasswordChange) = requireSuccess(api.changePassword(UUID.randomUUID().toString(), value), "Password could not be changed.")
     suspend fun sessions() = api.sessions()
     suspend fun revokeSession(id: String) = api.revokeSession(id)
     suspend fun users() = api.adminUsers()
     suspend fun permissions(ownerId: Long, viewerId: Long) = api.permissions(ownerId, viewerId)
-    suspend fun updatePermissions(value: PermissionUpdate) = api.updatePermissions(UUID.randomUUID().toString(), value)
-    suspend fun updateActive(id: Long, active: Boolean) = api.setUserActive(UUID.randomUUID().toString(), id, active)
+    suspend fun updatePermissions(value: PermissionUpdate) = requireSuccess(api.updatePermissions(UUID.randomUUID().toString(), value), "Access rules could not be saved.")
+    suspend fun updateActive(id: Long, active: Boolean) = requireSuccess(api.setUserActive(UUID.randomUUID().toString(), id, active), "Account status could not be changed.")
+    suspend fun invitations() = api.invitations()
+    suspend fun createInvitation(value: InvitationCreate) = api.createInvitation(UUID.randomUUID().toString(), value)
+    suspend fun revokeInvitation(id: Long) = requireSuccess(api.revokeInvitation(UUID.randomUUID().toString(), id), "Invitation could not be revoked.")
+    suspend fun userFeatures(id: Long) = api.userFeatures(id)
+    suspend fun updateUserFeatures(id: Long, features: List<String>) = requireSuccess(api.updateUserFeatures(UUID.randomUUID().toString(), id, FeatureAccessUpdate(features)), "Module access could not be saved.")
+    suspend fun resetUserPassword(id: Long, temporaryPassword: String?) = api.resetUserPassword(UUID.randomUUID().toString(), id, AdminPasswordReset(temporaryPassword))
+
+    private fun requireSuccess(response: retrofit2.Response<Unit>, fallback: String) {
+        if (!response.isSuccessful) {
+            val message = runCatching {
+                response.errorBody()?.string()?.let { gson.fromJson(it, ApiError::class.java)?.message }
+            }.getOrNull()
+            throw IllegalStateException(message?.takeIf { it.isNotBlank() } ?: fallback)
+        }
+    }
 
     // ---- journal ---------------------------------------------------------------
     suspend fun journal(): List<JournalEntryDto> = api.journal()

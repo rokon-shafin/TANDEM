@@ -4,7 +4,7 @@ data class LoginRequest(val email: String, val password: String, val deviceName:
 data class RefreshRequest(val refreshToken: String)
 data class RegisterRequest(val email: String, val displayName: String, val password: String, val invitationCode: String)
 data class DeviceSession(val sessionId: String, val deviceName: String, val platform: String, val createdAt: String, val lastUsedAt: String, val expiresAt: String, val current: Boolean)
-data class ApiUser(val id: Long, val email: String, val displayName: String, val role: String, val timezone: String?)
+data class ApiUser(val id: Long, val email: String, val displayName: String, val role: String, val timezone: String?, val mustChangePassword: Boolean = false)
 data class TokenResponse(val accessToken: String, val refreshToken: String, val tokenType: String, val expiresIn: Long, val session: DeviceSession, val user: ApiUser)
 data class ApiError(val timestamp: String? = null, val status: Int = 0, val code: String = "error", val message: String = "Request failed", val requestId: String? = null)
 data class PageDto<T>(val items: List<T> = emptyList(), val page: Int = 0, val size: Int = 0, val totalElements: Long = 0, val totalPages: Int = 0)
@@ -62,6 +62,13 @@ data class AdminUserDto(val id: Long, val email: String, val displayName: String
 data class PermissionDto(val module: String, val label: String, val view: Boolean, val create: Boolean, val edit: Boolean, val delete: Boolean, val provenance: String)
 data class PermissionUpdate(val ownerId: Long, val viewerId: Long, val view: List<String>, val create: List<String>, val edit: List<String>, val delete: List<String>)
 data class ModuleAccessDto(val module: String, val view: Boolean, val create: Boolean, val edit: Boolean, val delete: Boolean)
+data class InvitationDto(val id: Long, val expiresAt: String, val usageLimit: Int, val usedCount: Int, val allowedFeatures: String, val usable: Boolean, val createdBy: String?)
+data class CreatedInvitationDto(val id: Long, val code: String, val expiresAt: String, val usageLimit: Int, val allowedFeatures: String)
+data class InvitationCreate(val uses: Int, val expiryDays: Int, val features: List<String>?)
+data class FeatureAccessDto(val feature: String, val label: String, val enabled: Boolean)
+data class FeatureAccessUpdate(val features: List<String>)
+data class AdminPasswordReset(val temporaryPassword: String?)
+data class TemporaryPasswordDto(val temporaryPassword: String, val mustChangePassword: Boolean)
 
 // ---- journal -----------------------------------------------------------------
 data class JournalEntryDto(

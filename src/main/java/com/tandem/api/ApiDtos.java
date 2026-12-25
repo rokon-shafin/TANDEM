@@ -14,7 +14,7 @@ public final class ApiDtos {
     public record DeviceSession(String sessionId, String deviceName, String platform,
                                 String createdAt, String lastUsedAt, String expiresAt, boolean current) { }
 
-    public record ApiUser(Long id, String email, String displayName, String role, String timezone) { }
+    public record ApiUser(Long id, String email, String displayName, String role, String timezone, boolean mustChangePassword) { }
 
     public record TokenResponse(String accessToken, String refreshToken, String tokenType,
                                 long expiresIn, DeviceSession session, ApiUser user) { }
@@ -185,6 +185,16 @@ public final class ApiDtos {
                                    List<String> edit, List<String> delete) { }
 
     public record ModuleAccessDto(String module, boolean view, boolean create, boolean edit, boolean delete) { }
+
+    public record InvitationDto(Long id, String expiresAt, int usageLimit, int usedCount,
+                                String allowedFeatures, boolean usable, String createdBy) { }
+
+    public record CreatedInvitationDto(Long id, String code, String expiresAt, int usageLimit,
+                                       String allowedFeatures) { }
+
+    public record FeatureAccessDto(String feature, String label, boolean enabled) { }
+
+    public record TemporaryPasswordDto(String temporaryPassword, boolean mustChangePassword) { }
 
     // ---- overview ------------------------------------------------------------
 

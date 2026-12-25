@@ -86,7 +86,7 @@ private fun Map<String, ModuleAccessDto>.accessFor(permissionKey: String): Modul
 
 private fun WorkspaceModule.viewableBy(role: String, access: Map<String, ModuleAccessDto>): Boolean =
     (access.accessFor(permissionKey)?.view == true ||
-        (role == "MASTER_ADMIN" && permissionKey == "PLANNER")) &&
+        (role == "MASTER_ADMIN" && permissionKey in setOf("PLANNER", "USER_MANAGEMENT", "SETTINGS"))) &&
         (permissionKey != "USER_MANAGEMENT" || role == "MASTER_ADMIN")
 
 internal fun availableWorkspaceModules(
