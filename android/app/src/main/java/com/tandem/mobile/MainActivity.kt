@@ -195,7 +195,10 @@ class MainActivity : ComponentActivity() {
                 if (currentBackStackEntry?.destination?.route == "planner" && navController.previousBackStackEntry?.destination?.route == "calendar") vm.select("Calendar")
                 navController.popBackStack(); moreOpen = false
             }
-            BackNavigationAction.RETURN_TO_MORE -> { navController.popBackStack(); moreOpen = true }
+            BackNavigationAction.RETURN_TO_MORE -> {
+                moreOpen = true
+                navController.navigate(MORE_DESTINATION_ROUTE) { launchSingleTop = true }
+            }
             BackNavigationAction.GO_TO_TODAY -> {
                 moreOpen = false
                 vm.select("Today")
@@ -308,7 +311,10 @@ class MainActivity : ComponentActivity() {
                     )
                 }
                 NavigationBarItem(
-                    selected = moreOpen,
+                    // More stays highlighted while a More-hub module (e.g. Focus) is open.
+                    selected = moreOpen || primaryModules.none {
+                        canonicalModuleLabel(it.label) == canonicalModuleLabel(state.navigationModule)
+                    },
                     onClick = {
                         moreOpen = true
                         navController.navigate(MORE_DESTINATION_ROUTE) { launchSingleTop = true }
@@ -635,6 +641,7 @@ class MainActivity : ComponentActivity() {
             rowModules.forEachIndexed { columnIndex, module ->
                 val index = rowIndex * 2 + columnIndex
                 val detail = when (module.label) {
+                    "Focus" -> "Pomodoro sessions and deep work"
                     "Habits & Routines" -> "Streaks, check-ins and weekly classes"
                     "Goals" -> "Milestones and visible progress"
                     "Insights" -> "Focus, tasks and habit trends"

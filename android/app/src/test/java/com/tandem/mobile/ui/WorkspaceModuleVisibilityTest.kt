@@ -48,18 +48,28 @@ class WorkspaceModuleVisibilityTest {
         val primary = mobileNavigationModules(visible)
         val more = moreWorkspaceModules(visible)
 
-        assertEquals(listOf("Today", "Tasks", "Planner", "Calendar", "Focus"), primary.map { it.label })
+        assertEquals(listOf("Today", "Tasks", "Planner", "Calendar"), primary.map { it.label })
         assertTrue(more.map { it.label }.containsAll(listOf("Habits & Routines", "Insights", "Notifications", "Settings")))
         assertTrue(canOpenWorkspaceModule("Calendar", "USER", mapOf("CALENDAR" to access("CALENDAR", true, false, false, false))))
         assertEquals(visible.map { it.permissionKey }.toSet(), (primary + more).map { it.permissionKey }.toSet())
     }
 
-    @Test fun bottomNavigationUsesExactlyTheRequestedSixLabelsInOrder() {
-        assertEquals(listOf("Today", "Tasks", "Planner", "Calendar", "Focus", "More"), mobileBottomNavigationLabels)
+    @Test fun bottomNavigationUsesExactlyTheRequestedFiveLabelsInOrder() {
+        assertEquals(listOf("Today", "Tasks", "Planner", "Calendar", "More"), mobileBottomNavigationLabels)
         val all = availableWorkspaceModules("MASTER_ADMIN", workspaceModules.associate { it.permissionKey to access(it.permissionKey, true, false, false, false) })
-        assertEquals(listOf("today", "tasks", "planner", "calendar", "focus"), mobileNavigationModules(all).map { it.route })
+        assertEquals(listOf("today", "tasks", "planner", "calendar"), mobileNavigationModules(all).map { it.route })
         assertEquals("more", MORE_DESTINATION_ROUTE)
-        assertTrue(moreWorkspaceModules(all).map { it.label }.containsAll(listOf("Habits & Routines", "Insights", "Notifications", "User Management", "Settings")))
+        // Focus moved to the More hub; Planner stays a primary destination.
+        assertTrue(moreWorkspaceModules(all).map { it.label }.containsAll(listOf("Focus", "Habits & Routines", "Insights", "Notifications", "User Management", "Settings")))
+        assertEquals("focus", navigationRoute("Focus", all))
+    }
+
+    @Test fun masterAdminAlwaysKeepsPlannerEvenWithPartialAccessMatrix() {
+        assertTrue(canOpenWorkspaceModule("Planner", "MASTER_ADMIN", emptyMap()))
+        assertTrue(availableWorkspaceModules("MASTER_ADMIN", emptyMap()).any { it.label == "Planner" })
+        assertFalse(canOpenWorkspaceModule("Planner", "USER", emptyMap()))
+        // Access keys match case-insensitively.
+        assertTrue(canOpenWorkspaceModule("Planner", "USER", mapOf("planner" to access("planner", true, false, false, false))))
     }
 
     @Test fun moreModulesNeverIncludesModulesWithoutViewPermission() {
@@ -69,7 +79,7 @@ class WorkspaceModuleVisibilityTest {
             "ANALYTICS" to access("ANALYTICS", true, false, false, false)
         ))
 
-        assertEquals(listOf("Today", "Tasks", "Planner", "Calendar", "Focus"), mobileNavigationModules(visible).map { it.label })
+        assertEquals(listOf("Today", "Tasks", "Planner", "Calendar"), mobileNavigationModules(visible).map { it.label })
         assertEquals(listOf("Insights"), moreWorkspaceModules(visible).map { it.label })
         assertFalse(canOpenWorkspaceModule("Tasks", "USER", emptyMap()))
         assertFalse(canOpenWorkspaceModule("Calendar", "USER", emptyMap()))
@@ -80,7 +90,7 @@ class WorkspaceModuleVisibilityTest {
         val all = availableWorkspaceModules("MASTER_ADMIN", workspaceModules.associate { it.permissionKey to access(it.permissionKey, true, false, false, false) })
 
         assertEquals(workspaceModules.size, all.size)
-        assertEquals(listOf("Today", "Tasks", "Planner", "Calendar", "Focus"), mobileNavigationModules(all).map { it.label })
+        assertEquals(listOf("Today", "Tasks", "Planner", "Calendar"), mobileNavigationModules(all).map { it.label })
         assertTrue((mobileNavigationModules(all) + moreWorkspaceModules(all)).any { it.label == "User Management" })
         // The web-only modules must now be reachable from the phone too.
         assertTrue((mobileNavigationModules(all) + moreWorkspaceModules(all)).any { it.label == "Journal" })
@@ -124,6 +134,7 @@ class WorkspaceModuleVisibilityTest {
         assertEquals(BackNavigationAction.POP_TO_PARENT, workspaceBackAction("more", "focus", false))
         assertEquals(BackNavigationAction.RETURN_TO_MORE, workspaceBackAction("settings", "more", false))
         assertEquals(BackNavigationAction.DISMISS_FOCUS, workspaceBackAction("focus", "today", true))
+        assertEquals(BackNavigationAction.RETURN_TO_MORE, workspaceBackAction("focus", "today", false))
     }
 
     @Test fun calendarAliasIsNotExposedWithoutCalendarViewPermission() {

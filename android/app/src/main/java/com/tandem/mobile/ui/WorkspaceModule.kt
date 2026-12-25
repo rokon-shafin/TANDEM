@@ -35,14 +35,16 @@ internal val workspaceModules = listOf(
 // GOALS remains a legacy, separately permissioned area; it is not folded into the approved nine-module registry.
 private val legacyGoalsModule = WorkspaceModule("Goals", "GOALS", "goals")
 
+// Five bottom-bar destinations only: six items squeezed each label to ~55dp on a
+// phone, which made Planner easy to miss. Planner is a primary destination;
+// Focus lives in the More hub (route unchanged, Today quick action still starts it).
 private val mobileNavigationDefinitions = listOf(
     WorkspaceModule("Today", "PLANNER", "today"),
     WorkspaceModule("Tasks", "TASKS", "tasks"),
     WorkspaceModule("Planner", "PLANNER", "planner"),
-    WorkspaceModule("Calendar", "CALENDAR", "calendar"),
-    WorkspaceModule("Focus", "FOCUS", "focus")
+    WorkspaceModule("Calendar", "CALENDAR", "calendar")
 )
-internal val mobileBottomNavigationLabels = listOf("Today", "Tasks", "Planner", "Calendar", "Focus", "More")
+internal val mobileBottomNavigationLabels = listOf("Today", "Tasks", "Planner", "Calendar", "More")
 internal const val MORE_DESTINATION_ROUTE = "more"
 
 internal enum class BackNavigationAction { DISMISS_FOCUS, POP_TO_PARENT, RETURN_TO_MORE, GO_TO_TODAY, CONFIRM_EXIT }
@@ -51,6 +53,7 @@ internal fun workspaceBackAction(currentRoute: String?, previousRoute: String?, 
     distractionFree -> BackNavigationAction.DISMISS_FOCUS
     currentRoute == MORE_DESTINATION_ROUTE -> BackNavigationAction.POP_TO_PARENT
     currentRoute == "planner" && previousRoute == "calendar" -> BackNavigationAction.POP_TO_PARENT
+    currentRoute == "focus" -> BackNavigationAction.RETURN_TO_MORE
     previousRoute == MORE_DESTINATION_ROUTE -> BackNavigationAction.RETURN_TO_MORE
     currentRoute != null && currentRoute != "today" -> BackNavigationAction.GO_TO_TODAY
     else -> BackNavigationAction.CONFIRM_EXIT
@@ -74,15 +77,24 @@ internal fun navigationRoute(label: String, modules: List<WorkspaceModule>): Str
     if (modules.none { canonicalModuleLabel(it.label) == canonicalModuleLabel(label) }) null
     else (mobileNavigationModules(modules) + moreWorkspaceModules(modules)).firstOrNull { it.label == label }?.route
 
+// Access keys come from the server matrix; match them case-insensitively so a
+// key-format drift can never silently hide a module. The Master Admin always
+// keeps Today/Planner (the server grants admins every feature), so Planner
+// cannot vanish from the bottom bar if the matrix response is partial.
+private fun Map<String, ModuleAccessDto>.accessFor(permissionKey: String): ModuleAccessDto? =
+    this[permissionKey] ?: entries.firstOrNull { it.key.equals(permissionKey, ignoreCase = true) }?.value
+
+private fun WorkspaceModule.viewableBy(role: String, access: Map<String, ModuleAccessDto>): Boolean =
+    (access.accessFor(permissionKey)?.view == true ||
+        (role == "MASTER_ADMIN" && permissionKey == "PLANNER")) &&
+        (permissionKey != "USER_MANAGEMENT" || role == "MASTER_ADMIN")
+
 internal fun availableWorkspaceModules(
     role: String,
     access: Map<String, ModuleAccessDto>
 ): List<WorkspaceModule> {
-    val primary = workspaceModules.filter { module ->
-        access[module.permissionKey]?.view == true &&
-            (module.permissionKey != "USER_MANAGEMENT" || role == "MASTER_ADMIN")
-    }
-    return primary + listOfNotNull(legacyGoalsModule.takeIf { access[legacyGoalsModule.permissionKey]?.view == true })
+    val primary = workspaceModules.filter { module -> module.viewableBy(role, access) }
+    return primary + listOfNotNull(legacyGoalsModule.takeIf { access.accessFor(it.permissionKey)?.view == true })
 }
 
 internal fun canOpenWorkspaceModule(
@@ -97,6 +109,5 @@ internal fun canOpenWorkspaceModule(
     val module = workspaceModules.firstOrNull { it.label == canonicalLabel }
         ?: legacyGoalsModule.takeIf { it.label == canonicalLabel }
         ?: return false
-    return access[module.permissionKey]?.view == true &&
-        (module.permissionKey != "USER_MANAGEMENT" || role == "MASTER_ADMIN")
+    return module.viewableBy(role, access)
 }
