@@ -143,7 +143,7 @@ public class AuthApiController extends ApiController {
     ApiDtos.ApiUser me(HttpServletRequest request) {
         UserAccount user = actor(request);
         return new ApiDtos.ApiUser(user.getId(), user.getEmail(), user.getDisplayName(),
-                user.getRole().name(), user.getTimezone());
+                user.getRole().name(), user.getTimezone(), user.isMustChangePassword());
     }
 
     @GetMapping("/sessions")
@@ -168,7 +168,7 @@ public class AuthApiController extends ApiController {
     private ApiDtos.TokenResponse tokenResponse(MobileTokenService.IssuedTokens issued, MobileSession session, UserAccount user) {
         ApiDtos.DeviceSession sessionDto = sessionDto(session, session.getSessionId());
         ApiDtos.ApiUser userDto = new ApiDtos.ApiUser(user.getId(), user.getEmail(), user.getDisplayName(),
-                user.getRole().name(), user.getTimezone());
+                user.getRole().name(), user.getTimezone(), user.isMustChangePassword());
         return new ApiDtos.TokenResponse(issued.accessToken(), issued.refreshToken(), "Bearer",
                 tokens.accessTokenTtlSeconds(), sessionDto, userDto);
     }

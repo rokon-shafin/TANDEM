@@ -24,6 +24,7 @@ public class UserAccount {
     @Column(name="accountability_early_reminder_minutes",nullable=false) private int accountabilityEarlyReminderMinutes=15;
     @Column(nullable=false,length=64) private String timezone="Asia/Dhaka";
     @Column(name="feature_access",nullable=false,columnDefinition="TEXT") private String featureAccess="ALL";
+    @Column(name="must_change_password", nullable=false) private boolean mustChangePassword=false;
     @Column(name="created_at", nullable=false) private Instant createdAt=Instant.now();
     public Long getId(){return id;} public String getEmail(){return email;} public void setEmail(String v){email=v;}
     public String getDisplayName(){return displayName;} public void setDisplayName(String v){displayName=v;}
@@ -32,6 +33,7 @@ public class UserAccount {
     public String getPasswordHash(){return passwordHash;} public void setPasswordHash(String v){passwordHash=v;}
     public Role getRole(){return role;} public void setRole(Role v){role=v;}
     public boolean isActive(){return active;} public void setActive(boolean v){active=v;}
+    public boolean isMustChangePassword(){return mustChangePassword;} public void setMustChangePassword(boolean v){mustChangePassword=v;}
     public Instant getCreatedAt(){return createdAt;}
     public int getTaskReminderMinutes(){return taskReminderMinutes;}
     public void setTaskReminderMinutes(int value){if(value!=0&&value!=30&&value!=60&&value!=120&&value!=240&&value!=480)throw new IllegalArgumentException("Choose a supported reminder interval.");taskReminderMinutes=value;}

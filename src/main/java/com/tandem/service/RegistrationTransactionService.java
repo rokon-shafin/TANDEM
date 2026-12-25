@@ -30,8 +30,11 @@ public class RegistrationTransactionService {
 
     @Transactional
     public String register(String email, String displayName, String rawPassword, String invitationCode) {
-        Invitation invitation = invitations.findByCodeForUpdate(invitationCode.trim())
+        String presented = invitationCode.trim();
+        Invitation invitation = invitations.findByCodeForUpdate(InvitationCodes.hash(presented))
                 .filter(Invitation::isUsable)
+                // Legacy invitations created before hashing stored the raw code.
+                .or(() -> invitations.findByCodeForUpdate(presented).filter(Invitation::isUsable))
                 .orElse(null);
         if (invitation == null) return RegistrationService.GENERIC_FAILURE;
 

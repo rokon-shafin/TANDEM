@@ -77,7 +77,7 @@ internal fun dashboardQuickActions(access: Map<String, ModuleAccessDto>) = Dashb
 
 internal data class AppState(
     val signedIn: Boolean = false, val authenticating: Boolean = false, val accountId: Long? = null, val displayName: String = "", val role: String = "USER",
-    val timezone: String? = null,
+    val timezone: String? = null, val mustChangePassword: Boolean = false,
     val module: String = "Today", val navigationModule: String = "Today", val loading: Boolean = false, val error: String? = null,
     val deviceAppearance: DeviceAppearance = DeviceAppearance(),
     val loadedScreens: Set<String> = emptySet(),
@@ -107,6 +107,9 @@ internal data class AppState(
     val moduleAccess: Map<String, ModuleAccessDto> = emptyMap(), val adminNotice: String? = null,
     val toast: ToastMessage? = null,
     val permissionOwner: Long? = null, val permissionViewer: Long? = null, val permissions: List<PermissionDto> = emptyList(),
+    val invitations: List<InvitationDto> = emptyList(), val createdInvitation: CreatedInvitationDto? = null,
+    val featureAccessUserId: Long? = null, val featureAccessRows: List<FeatureAccessDto> = emptyList(),
+    val temporaryPasswordFor: String? = null, val temporaryPassword: String? = null,
     val studyPlannerCards: List<StudyPlannerCardDto>? = null,
     // Newly exposed modules.
     val journalEntries: List<JournalEntryDto> = emptyList(),
@@ -138,7 +141,7 @@ internal fun clearWorkspaceCaches(state: AppState): AppState = state.copy(
     habits = emptyList(), focus = null, focusTasks = emptyList(), routines = emptyList(), routinesLoaded = false,
     routineOwners = emptyList(), routineOwnersLoaded = false, plannerOwners = emptyList(), plannerOwnersLoaded = false,
     plannerSuggestions = emptyList(), accountability = emptyList(), accountabilityEvents = emptyMap(), insight = null,
-    notifications = emptyList(), sessions = emptyList(), users = emptyList(), permissions = emptyList()
+    notifications = emptyList(), sessions = emptyList(), users = emptyList(), permissions = emptyList(), invitations = emptyList(), createdInvitation = null, featureAccessRows = emptyList(), temporaryPassword = null, temporaryPasswordFor = null
 )
 
 internal fun preserveServerAppearance(edited: SettingsDto, server: SettingsDto): SettingsDto = edited.copy(
@@ -180,7 +183,7 @@ internal class AppViewModel(private val repository: WorkspaceRepository, private
                     val span = AuthDiagnostics.start("profile_request_and_parse")
                     val profile = repository.me()
                     AuthDiagnostics.complete(span)
-                    mutable.value = mutable.value.copy(displayName = profile.displayName, timezone = profile.timezone)
+                    mutable.value = mutable.value.copy(displayName = profile.displayName, timezone = profile.timezone, mustChangePassword = profile.mustChangePassword)
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (failure: Exception) {
@@ -204,7 +207,7 @@ internal class AppViewModel(private val repository: WorkspaceRepository, private
                         val user = attempt.value.user
                         if (mutable.value.accountId != user.id || !mutable.value.signedIn) invalidateAccountSettings()
                         mutable.value = mutable.value.copy(signedIn = true, authenticating = false, accountId = user.id,
-                            displayName = user.displayName, role = user.role, timezone = user.timezone,
+                            displayName = user.displayName, role = user.role, timezone = user.timezone, mustChangePassword = user.mustChangePassword,
                             accessLoaded = false, loading = true, error = null, module = "Today", navigationModule = "Today", settings = null,
                             deviceAppearance = tokens.readDeviceAppearance() ?: mutable.value.deviceAppearance)
                         AuthDiagnostics.event("authentication", "authentication_succeeded")
@@ -454,6 +457,28 @@ internal class AppViewModel(private val repository: WorkspaceRepository, private
         val rows = repository.permissions(owner, viewer)
         mutable.value = mutable.value.copy(permissionOwner = owner, permissionViewer = viewer, permissions = rows, adminNotice = "Permissions saved and effective access refreshed.")
     }
+    fun createInvitation(uses: Int, expiryDays: Int) = work {
+        val created = repository.createInvitation(InvitationCreate(uses, expiryDays, null))
+        mutable.value = mutable.value.copy(createdInvitation = created, invitations = repository.invitations(), adminNotice = "Invitation created. Copy the code now — it will not be shown again.")
+    }
+    fun dismissCreatedInvitation() { mutable.value = mutable.value.copy(createdInvitation = null) }
+    fun revokeInvitation(id: Long) = work {
+        repository.revokeInvitation(id)
+        mutable.value = mutable.value.copy(invitations = repository.invitations(), adminNotice = "Invitation revoked.")
+    }
+    fun loadUserFeatures(id: Long) = work {
+        mutable.value = mutable.value.copy(featureAccessUserId = id, featureAccessRows = repository.userFeatures(id), adminNotice = null)
+    }
+    fun saveUserFeatures(id: Long, features: List<String>) = work {
+        repository.updateUserFeatures(id, features)
+        mutable.value = mutable.value.copy(featureAccessUserId = id, featureAccessRows = repository.userFeatures(id), adminNotice = "Module access saved. It applies to the app and web.")
+    }
+    fun resetUserPassword(user: AdminUserDto, temporaryPassword: String?) = work {
+        val result = repository.resetUserPassword(user.id, temporaryPassword?.takeIf { it.isNotBlank() })
+        mutable.value = mutable.value.copy(temporaryPasswordFor = user.displayName, temporaryPassword = result.temporaryPassword,
+            adminNotice = "Temporary password set for ${user.displayName}. Their other sessions were signed out.")
+    }
+    fun dismissTemporaryPassword() { mutable.value = mutable.value.copy(temporaryPassword = null, temporaryPasswordFor = null) }
     fun dismissError() { mutable.value = mutable.value.copy(error = null) }
 
     /**
@@ -540,7 +565,7 @@ internal class AppViewModel(private val repository: WorkspaceRepository, private
             "Challenges" -> mutable.value = mutable.value.copy(challenges = repository.challenges())
             "Calendar" -> mutable.value = mutable.value.copy(calendarMonth = repository.calendar(calendarMonthKey()))
             "Study Notebook" -> mutable.value = mutable.value.copy(studyNotebooks = repository.studyNotebooks())
-            "User Management" -> if (mutable.value.role == "MASTER_ADMIN") mutable.value = mutable.value.copy(users = repository.users())
+            "User Management" -> if (mutable.value.role == "MASTER_ADMIN") mutable.value = mutable.value.copy(users = repository.users(), invitations = repository.invitations())
             "Settings" -> {
                 val settings = mutable.value.settings ?: repository.settings()
                 if (canApplyRemoteSettings(settingsRequestRevision, settingsRevision, settingsRequestAccount, mutable.value.accountId) &&

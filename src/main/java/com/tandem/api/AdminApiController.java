@@ -1,14 +1,23 @@
 package com.tandem.api;
 
+import com.tandem.model.AuditLog;
+import com.tandem.model.Invitation;
 import com.tandem.model.MemberDataVisibility;
 import com.tandem.model.UserAccount;
+import com.tandem.repository.AuditLogRepository;
+import com.tandem.repository.InvitationRepository;
 import com.tandem.repository.UserAccountRepository;
 import com.tandem.service.AccountService;
+import com.tandem.service.FeatureAccessService;
+import com.tandem.service.InvitationCodes;
 import com.tandem.service.MemberDataVisibilityService;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.ResponseEntity;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -20,12 +29,19 @@ import java.util.Set;
 public class AdminApiController extends ApiController {
     private final AccountService accounts;
     private final MemberDataVisibilityService visibility;
+    private final InvitationRepository invitations;
+    private final FeatureAccessService featureAccess;
+    private final AuditLogRepository audit;
 
     public AdminApiController(UserAccountRepository users, AccountService accounts,
-                              MemberDataVisibilityService visibility) {
+                              MemberDataVisibilityService visibility, InvitationRepository invitations,
+                              FeatureAccessService featureAccess, AuditLogRepository audit) {
         super(users);
         this.accounts = accounts;
         this.visibility = visibility;
+        this.invitations = invitations;
+        this.featureAccess = featureAccess;
+        this.audit = audit;
     }
 
     @GetMapping("/users")
@@ -63,10 +79,11 @@ public class AdminApiController extends ApiController {
                 .toList();
     }
 
+    @Transactional
     @PutMapping("/permissions")
     ResponseEntity<Void> updatePermissions(@RequestHeader(value = "X-Service-Operation-ID", required = false) String operationId,
                                             @RequestBody ApiRequests.PermissionUpdate body, HttpServletRequest request) {
-        requireAdmin(request);
+        UserAccount admin = requireAdmin(request);
         if (body == null || body.ownerId() == null || body.viewerId() == null) {
             throw ApiException.badRequest("Choose the owner and viewer accounts.");
         }
@@ -76,6 +93,10 @@ public class AdminApiController extends ApiController {
         if (body.edit() != null) selected.addAll(body.edit());
         if (body.delete() != null) selected.addAll(body.delete());
         visibility.save(body.ownerId(), body.viewerId(), new ArrayList<>(selected));
+        audit.save(new AuditLog(admin, users.findById(body.ownerId()).orElse(null), "MEMBER_DATA_VISIBILITY",
+                body.ownerId(), "UPDATE", null,
+                "viewer=" + body.viewerId() + ", modules=" + selected,
+                "Master Admin updated owner/viewer module visibility"));
         return ResponseEntity.noContent().build();
     }
 
@@ -86,6 +107,108 @@ public class AdminApiController extends ApiController {
         UserAccount admin = requireAdmin(request);
         accounts.setActive(id, active, admin);
         return ResponseEntity.noContent().build();
+    }
+
+    // ---- invitations -------------------------------------------------------
+
+    @GetMapping("/invitations")
+    List<ApiDtos.InvitationDto> listInvitations(HttpServletRequest request) {
+        requireAdmin(request);
+        return invitations.findAll().stream()
+                .sorted((a, b) -> b.getExpiresAt().compareTo(a.getExpiresAt()))
+                .map(invitation -> new ApiDtos.InvitationDto(invitation.getId(), iso(invitation.getExpiresAt()),
+                        invitation.getUsageLimit(), invitation.getUsedCount(), invitation.getAllowedFeatures(),
+                        invitation.isUsable(),
+                        invitation.getCreatedBy() == null ? null : invitation.getCreatedBy().getDisplayName()))
+                .toList();
+    }
+
+    @Transactional
+    @PostMapping("/invitations")
+    ResponseEntity<ApiDtos.CreatedInvitationDto> createInvitation(
+            @RequestBody(required = false) ApiRequests.InvitationCreate body, HttpServletRequest request) {
+        UserAccount admin = requireAdmin(request);
+        int uses = body == null || body.uses() == null ? 1 : body.uses();
+        int expiryDays = body == null || body.expiryDays() == null ? 7 : body.expiryDays();
+        if (uses < 1 || uses > 20) throw ApiException.badRequest("Invitation usage must be between 1 and 20.");
+        if (expiryDays < 1 || expiryDays > 90) throw ApiException.badRequest("Invitation expiry must be between 1 and 90 days.");
+        String selectedFeatures = body == null || body.features() == null
+                ? "ALL" : featureAccess.encode(body.features());
+        String code = InvitationCodes.generate();
+        Invitation invitation = new Invitation();
+        invitation.setCode(InvitationCodes.hash(code));
+        invitation.setCreatedBy(admin);
+        invitation.setExpiresAt(Instant.now().plus(expiryDays, ChronoUnit.DAYS));
+        invitation.setUsageLimit(uses);
+        invitation.setAllowedFeatures(selectedFeatures);
+        invitations.save(invitation);
+        audit.save(new AuditLog(admin, null, "INVITATION", invitation.getId(), "CREATE", null,
+                "expires=" + invitation.getExpiresAt() + ", uses=" + uses + ", features=" + selectedFeatures,
+                "Admin created a registration invitation"));
+        return ResponseEntity.status(org.springframework.http.HttpStatus.CREATED)
+                .body(new ApiDtos.CreatedInvitationDto(invitation.getId(), code, iso(invitation.getExpiresAt()),
+                        uses, selectedFeatures));
+    }
+
+    @Transactional
+    @DeleteMapping("/invitations/{id}")
+    ResponseEntity<Void> revokeInvitation(@PathVariable Long id, HttpServletRequest request) {
+        UserAccount admin = requireAdmin(request);
+        Invitation invitation = invitations.findById(id)
+                .orElseThrow(() -> ApiException.notFound("That invitation could not be found."));
+        invitations.delete(invitation);
+        audit.save(new AuditLog(admin, null, "INVITATION", id, "REVOKE", null, null,
+                "Admin revoked a registration invitation"));
+        return ResponseEntity.noContent().build();
+    }
+
+    // ---- per-member module access -------------------------------------------
+
+    @GetMapping("/users/{id}/features")
+    List<ApiDtos.FeatureAccessDto> userFeatures(@PathVariable Long id, HttpServletRequest request) {
+        requireAdmin(request);
+        UserAccount target = users.findById(id)
+                .orElseThrow(() -> ApiException.notFound("That account could not be found."));
+        return featureAccess.options().stream()
+                .map(option -> new ApiDtos.FeatureAccessDto(option.id(), option.label(),
+                        featureAccess.enabled(target, FeatureAccessService.Feature.valueOf(option.id()))))
+                .toList();
+    }
+
+    @Transactional
+    @PutMapping("/users/{id}/features")
+    ResponseEntity<Void> updateUserFeatures(@PathVariable Long id,
+                                            @RequestBody ApiRequests.FeatureAccessUpdate body,
+                                            HttpServletRequest request) {
+        UserAccount admin = requireAdmin(request);
+        UserAccount target = users.findById(id)
+                .orElseThrow(() -> ApiException.notFound("That account could not be found."));
+        if (target.getRole() == UserAccount.Role.MASTER_ADMIN) {
+            throw ApiException.badRequest("Master Admin access cannot be restricted here.");
+        }
+        String encoded = featureAccess.encode(body == null ? null : body.features());
+        target.setFeatureAccess(encoded);
+        users.save(target);
+        audit.save(new AuditLog(admin, target, "USER_FEATURE_ACCESS", target.getId(), "UPDATE",
+                null, encoded.isBlank() ? "no optional features" : encoded,
+                "Master Admin updated member feature access"));
+        return ResponseEntity.noContent().build();
+    }
+
+    // ---- admin password reset ------------------------------------------------
+
+    @PostMapping("/users/{id}/reset-password")
+    ApiDtos.TemporaryPasswordDto resetPassword(@PathVariable Long id,
+                                               @RequestBody(required = false) ApiRequests.AdminPasswordReset body,
+                                               HttpServletRequest request) {
+        UserAccount admin = requireAdmin(request);
+        try {
+            String temporary = accounts.adminResetPassword(id,
+                    body == null ? null : body.temporaryPassword(), admin);
+            return new ApiDtos.TemporaryPasswordDto(temporary, true);
+        } catch (IllegalArgumentException ex) {
+            throw ApiException.badRequest(ex.getMessage());
+        }
     }
 
     private static String moduleLabel(String module) {

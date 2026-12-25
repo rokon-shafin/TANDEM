@@ -9,6 +9,7 @@ import com.tandem.repository.TaskRepository;
 import com.tandem.repository.UserAccountRepository;
 import com.tandem.service.AccountService;
 import com.tandem.service.FeatureAccessService;
+import com.tandem.service.InvitationCodes;
 import com.tandem.service.MemberDataVisibilityService;
 import com.tandem.service.TaskService;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -93,7 +94,7 @@ public class AdminController {
         byte[] bytes = new byte[24];
         random.nextBytes(bytes);
         Invitation invitation = new Invitation();
-        invitation.setCode(Base64.getUrlEncoder().withoutPadding().encodeToString(bytes));
+        invitation.setCode(InvitationCodes.hash(Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)));
         invitation.setCreatedBy(creator);
         invitation.setExpiresAt(Instant.now().plus(7, ChronoUnit.DAYS));
         invitation.setUsageLimit(uses);
