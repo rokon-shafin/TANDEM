@@ -9,7 +9,7 @@ import kotlinx.coroutines.CancellationException
  * IOException) and server errors (HttpException, not an IOException) must
  * always reach the caller so the user is sent to sign in / sees the error.
  */
-internal suspend fun <T> offlineFallback(remote: suspend () -> T, cached: () -> T): T =
+internal suspend fun <T> offlineFallback(remote: suspend () -> T, cached: suspend () -> T): T =
     try {
         remote()
     } catch (cancelled: CancellationException) {

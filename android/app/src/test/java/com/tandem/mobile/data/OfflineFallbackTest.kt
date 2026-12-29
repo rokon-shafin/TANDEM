@@ -1,6 +1,7 @@
 package com.tandem.mobile.data
 
 import java.io.IOException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
@@ -16,6 +17,14 @@ class OfflineFallbackTest {
 
     @Test fun networkFailureServesCache() = runBlocking {
         val result = offlineFallback(remote = { throw IOException("offline") }, cached = { listOf("cached") })
+        assertEquals(listOf("cached"), result)
+    }
+
+    @Test fun cachedLambdaMayCallSuspendFunctions() = runBlocking {
+        // Regression: WorkspaceRepository reads the Room cache (a suspend
+        // function) inside the cached lambda; it must be a suspend lambda.
+        suspend fun readCache(): List<String> { delay(1); return listOf("cached") }
+        val result = offlineFallback(remote = { throw IOException("offline") }, cached = { readCache() })
         assertEquals(listOf("cached"), result)
     }
 
