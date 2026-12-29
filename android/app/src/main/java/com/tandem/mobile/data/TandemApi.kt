@@ -157,7 +157,8 @@ interface TandemApi {
     // ---- sharing: live location + screen time (opt-in per member) ----------
     @GET("api/v1/sharing/me") suspend fun sharingMe(): SharingMeDto
     @PUT("api/v1/sharing/me/consent") suspend fun updateSharingConsent(@Header("X-Service-Operation-ID") operationId: String, @Body request: SharingConsentRequest): SharingConsentDto
-    // Admin moderation: clear a member's category, or delete one item.
+    // Admin moderation: exact counts, clear a member's category, delete one item.
+    @GET("api/v1/admin/users/{userId}/data/counts") suspend fun adminUserDataCounts(@Path("userId") userId: Long): AdminDataCountsDto
     @DELETE("api/v1/admin/users/{userId}/data/{category}") suspend fun adminDeleteUserData(@Header("X-Service-Operation-ID") operationId: String, @Path("userId") userId: Long, @Path("category") category: String): AdminDataDeleteResultDto
     @DELETE("api/v1/admin/users/{userId}/data/{category}/{itemId}") suspend fun adminDeleteUserDataItem(@Header("X-Service-Operation-ID") operationId: String, @Path("userId") userId: Long, @Path("category") category: String, @Path("itemId") itemId: String): AdminDataDeleteResultDto
     @GET("api/v1/sharing/members") suspend fun sharingMembers(): List<SharingMemberDto>

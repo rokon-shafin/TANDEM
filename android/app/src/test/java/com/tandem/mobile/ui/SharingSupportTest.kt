@@ -366,27 +366,72 @@ class SharingSupportTest {
     @Test fun adminModerationVisibilityAndConfirmationCopy() {
         assertTrue(canAdminModerate(viewerIsMasterAdmin = true))
         assertFalse(canAdminModerate(viewerIsMasterAdmin = false))
-        assertTrue(adminDataCategories.containsAll(
-            listOf(
-                "TASKS", "PLANNER", "FOCUS", "HABITS", "LOCATION",
-                "SCREEN_TIME", "JOURNAL", "KNOWLEDGE", "TIME_TRACKING"
+        // Master Admin data is protected: never a delete subject, and a
+        // member actor never moderates anyone.
+        assertTrue(
+            canAdminDeleteSubject(
+                viewerIsMasterAdmin = true, subjectIsMasterAdmin = false
             )
-        ))
+        )
+        assertFalse(
+            canAdminDeleteSubject(
+                viewerIsMasterAdmin = true, subjectIsMasterAdmin = true
+            )
+        )
+        assertFalse(
+            canAdminDeleteSubject(
+                viewerIsMasterAdmin = false, subjectIsMasterAdmin = false
+            )
+        )
+        // Every backend-supported category, canonical ids, in count order.
+        assertEquals(
+            listOf(
+                "tasks", "planner", "accountability", "routines", "focus",
+                "habits", "goals", "weekly-plans", "learning", "knowledge",
+                "journal", "daily-reviews", "time-tracking", "distractions",
+                "challenges", "study-notebooks", "notifications",
+                "quick-capture", "location", "screen-time", "attachments",
+                "achievements", "activity-history"
+            ),
+            adminDataCategories
+        )
         // Calendar is derived; entries delete via the owning category.
-        assertFalse(adminDataCategories.contains("CALENDAR"))
+        assertFalse(adminDataCategories.contains("calendar"))
         assertEquals("TASKS", adminDeleteCategoryForCalendarEntry("TASK"))
         assertEquals("PLANNER", adminDeleteCategoryForCalendarEntry("PLANNER"))
         assertEquals(null, adminDeleteCategoryForCalendarEntry("OTHER"))
-        val clear = adminDeleteConfirmationText("Member", "LOCATION", null, 1)
-        assertTrue(clear.contains("Member"))
+        // Readable labels for canonical ids and People's uppercase aliases.
+        assertEquals("Weekly plans", adminDataCategoryLabel("weekly-plans"))
+        assertEquals("Screen time", adminDataCategoryLabel("screen-time"))
+        assertEquals("Screen time", adminDataCategoryLabel("SCREEN_TIME"))
+        assertEquals("Location history", adminDataCategoryLabel("location"))
+        assertEquals("Study notebooks", adminDataCategoryLabel("study-notebooks"))
+        assertEquals("Activity history", adminDataCategoryLabel("activity-history"))
+        adminDataCategories.forEach { category ->
+            assertTrue(
+                "label for $category",
+                adminDataCategoryLabel(category).isNotBlank() &&
+                    adminDataCategoryLabel(category) != category
+            )
+        }
+        // Member data confirmation states the exact server count.
+        val exact = adminDeleteConfirmationText(
+            "Member", "weekly-plans", null, 7L, exactCount = true
+        )
+        assertTrue(exact.contains("Member"))
+        assertTrue(exact.contains("weekly plans"))
+        assertTrue(exact.contains("exactly 7 item(s)"))
+        assertTrue(exact.contains("cannot be undone"))
+        // People confirmation keeps the honest visible-count wording.
+        val clear = adminDeleteConfirmationText("Member", "LOCATION", null, 1L)
         assertTrue(clear.contains("location history"))
-        assertTrue(clear.contains("cannot be undone"))
+        assertTrue(clear.contains("At least 1 item(s)"))
         val item = adminDeleteConfirmationText(
             "Member", "TASKS", "Buy milk", null
         )
         assertTrue(item.contains("Buy milk"))
         assertTrue(
-            adminDeleteSuccessText("Member", "TASKS", null, 3)
+            adminDeleteSuccessText("Member", "tasks", null, 3L)
                 .contains("Deleted 3")
         )
     }
