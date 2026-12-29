@@ -26,6 +26,7 @@ class FocusAlarmBootReceiver : BroadcastReceiver() {
         FocusAlarmScheduler.pending(context)?.let { (id, triggerAt) -> FocusAlarmScheduler.schedule(context, id, triggerAt) }
         // Exact alarms do not survive a reboot or a clock change, so every stored
         // before/at/after work alert is restored here as well.
+        ReminderCompletionWorker.recover(context)
         WorkReminderScheduler.rescheduleAll(context)
         resumeSharing(context)
     }

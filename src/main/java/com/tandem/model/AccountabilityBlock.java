@@ -23,6 +23,9 @@ public class AccountabilityBlock {
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "owner_id", nullable = false) private UserAccount owner;
 
+    @Column(name = "source_activity_id")
+    private Long sourceActivityId;
+
     @Column(name = "block_date", nullable = false) private LocalDate blockDate;
 
     @Column(name = "start_time") private LocalTime startTime;
@@ -45,6 +48,14 @@ public class AccountabilityBlock {
     @Column(name = "created_at", nullable = false) private Instant createdAt = Instant.now();
 
     public Long getId() { return id; }
+    public Long getSourceActivityId() { return sourceActivityId; }
+    public void setSourceActivityId(Long id) { sourceActivityId = id; }
+    public void updateScheduledDetails(String title, String category, LocalTime start, LocalTime end) {
+        this.title = title;
+        this.category = category;
+        this.startTime = start;
+        this.endTime = end;
+    }
     public String getBlockKey() { return blockKey; }
     public UserAccount getOwner() { return owner; }
     public LocalDate getBlockDate() { return blockDate; }
@@ -60,6 +71,11 @@ public class AccountabilityBlock {
 
     public void begin() { state = State.IN_PROGRESS; }
     public void awaitResponse(Instant deadline) { state = State.AWAITING_RESPONSE; responseDeadline = deadline; }
+    public void timeOut(Instant deadline) {
+        state = State.INCOMPLETE;
+        outcome = Outcome.INCOMPLETE;
+        responseDeadline = deadline;
+    }
     public void respond(Outcome value, Instant when) {
         this.outcome = value;
         this.respondedAt = when;

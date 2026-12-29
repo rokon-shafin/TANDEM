@@ -25,6 +25,10 @@ import com.tandem.mobile.R
  */
 class WorkReminderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
+        if (intent?.action == ACTION_RETRY_COMPLETION) {
+            intent.getStringExtra(EXTRA_OPERATION_ID)?.let { ReminderCompletionWorker.retry(context, it) }
+            return
+        }
         val itemKey = intent?.getStringExtra(EXTRA_ITEM_KEY) ?: return
         val phase = runCatching {
             WorkReminderPhase.valueOf(intent.getStringExtra(EXTRA_PHASE) ?: return)
@@ -32,6 +36,11 @@ class WorkReminderReceiver : BroadcastReceiver() {
         when (intent.action) {
             ACTION_FIRE -> {
                 val reminder = WorkReminderScheduler.find(context, itemKey, phase) ?: return
+                val target = CompletionTarget.create(reminder.accountId, itemKey, reminder.occurrenceDate)
+                if (target != null && ReminderCompletionStore.ledger(context).suppresses(target)) {
+                    WorkReminderScheduler.cancelOccurrence(context, target)
+                    return
+                }
                 WorkReminderScheduler.removePhase(context, itemKey, phase)
                 // Never show another account's (or a legacy unbound) reminder:
                 // after logout/expiry the vault is cleared, so this also
@@ -42,34 +51,38 @@ class WorkReminderReceiver : BroadcastReceiver() {
                         .cancel(workReminderNotificationId(itemKey, phase))
                     return
                 }
+                WorkReminderScheduler.advanceWeekly(context, reminder)
                 showAlert(context, reminder)
             }
             ACTION_SNOOZE -> {
+                if (!reminderBelongsTo(intent.getLongExtra(EXTRA_ACCOUNT_ID, 0L),
+                        WorkReminderScheduler.currentAccountId(context))) return
                 WorkAlarmPlaybackService.stop(context)
                 NotificationManagerCompat.from(context)
                     .cancel(workReminderNotificationId(itemKey, phase))
-                // The fired phase was already removed, so store a fresh snoozed copy.
-                WorkReminderScheduler.scheduleItem(
-                    context = context,
-                    itemKey = "$itemKey-snoozed-${System.currentTimeMillis()}",
+                val reminder = StoredWorkReminder(
+                    itemKey = itemKey,
                     title = intent.getStringExtra(EXTRA_TITLE) ?: "Work reminder",
-                    startMillis = System.currentTimeMillis() + 5 * 60_000L,
-                    endMillis = null,
-                    settings = WorkReminderSettings(
-                        beforeEnabled = false,
-                        atStartEnabled = true,
-                        afterEnabled = false,
-                        vibrationEnabled = intent.getBooleanExtra(EXTRA_VIBRATION, true)
-                    ),
+                    phase = phase,
+                    triggerAtMillis = 0L,
+                    beforeMinutes = intent.getIntExtra(EXTRA_BEFORE_MINUTES, 15),
                     soundChoice = runCatching {
-                        NotificationSoundChoice.valueOf(
-                            intent.getStringExtra(EXTRA_SOUND) ?: NotificationSoundChoice.CHIME.name
-                        )
-                    }.getOrDefault(NotificationSoundChoice.CHIME)
+                        NotificationSoundChoice.valueOf(intent.getStringExtra(EXTRA_SOUND) ?: NotificationSoundChoice.CHIME.name)
+                    }.getOrDefault(NotificationSoundChoice.CHIME),
+                    vibrationEnabled = intent.getBooleanExtra(EXTRA_VIBRATION, true),
+                    accountId = intent.getLongExtra(EXTRA_ACCOUNT_ID, 0L),
+                    weeklyRule = intent.getStringExtra(EXTRA_WEEKLY_RULE)?.let {
+                        runCatching { com.google.gson.Gson().fromJson(it, WeeklyReminderRule::class.java) }.getOrNull()
+                    },
+                    occurrenceDate = intent.getStringExtra(EXTRA_OCCURRENCE_DATE)
                 )
+                val rule = reminder.weeklyRule
+                if (rule != null && WorkReminderScheduler.weeklyRule(context, rule.seriesKey) != rule) return
+                WorkReminderScheduler.snoozeFired(context, reminder)
             }
             ACTION_DISMISS -> {
                 WorkAlarmPlaybackService.stop(context)
+                NotificationManagerCompat.from(context).cancel(workReminderNotificationId(itemKey, phase))
             }
             ACTION_OPEN -> {
                 // Legacy broadcast form only: Android 12+ blocks startActivity
@@ -82,9 +95,20 @@ class WorkReminderReceiver : BroadcastReceiver() {
             }
             ACTION_DONE -> {
                 WorkAlarmPlaybackService.stop(context)
-                NotificationManagerCompat.from(context)
-                    .cancel(workReminderNotificationId(itemKey, phase))
-                WorkReminderScheduler.cancelItem(context, itemKey)
+                val account = intent.getLongExtra(EXTRA_ACCOUNT_ID, 0L)
+                if (!reminderBelongsTo(account, WorkReminderScheduler.currentAccountId(context))) return
+                val source = reminderSource(itemKey)
+                if (source == null) {
+                    WorkReminderScheduler.cancelItem(context, itemKey)
+                    return
+                }
+                val date = intent.getStringExtra(EXTRA_OCCURRENCE_DATE)
+                if (source.first == "planner" && date.isNullOrBlank()) return
+                val target = CompletionTarget.create(account, itemKey, date) ?: return
+                val queued = runCatching { ReminderCompletionWorker.begin(context.applicationContext, target) }.isSuccess
+                android.widget.Toast.makeText(context,
+                    if (queued) "Completion queued" else "Could not save completion. Please retry.",
+                    android.widget.Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -143,8 +167,15 @@ class WorkReminderReceiver : BroadcastReceiver() {
         val (headline, message) = workReminderMessage(reminder.phase, reminder.title, reminder.beforeMinutes)
         val open = openPendingIntent(context, reminder)
         val snooze = actionPendingIntent(context, reminder, ACTION_SNOOZE, 1)
-        val done = actionPendingIntent(context, reminder, ACTION_DONE, 2)
+        val canComplete = reminderSource(reminder.itemKey) != null
+        val done = actionPendingIntent(context, reminder, if (canComplete) ACTION_DONE else ACTION_DISMISS, 2)
+        val extras = android.os.Bundle().apply {
+            putString(EXTRA_ITEM_KEY, reminder.itemKey)
+            putString(EXTRA_OCCURRENCE_DATE, reminder.occurrenceDate)
+            reminder.weeklyRule?.let { putString(EXTRA_SERIES_KEY, it.seriesKey) }
+        }
         val builder = NotificationCompat.Builder(context, channelId)
+            .addExtras(extras)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(headline)
             .setContentText(message)
@@ -159,7 +190,7 @@ class WorkReminderReceiver : BroadcastReceiver() {
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .addAction(0, "Open", open)
             .addAction(0, "Snooze 5 min", snooze)
-            .addAction(0, "Done", done)
+            .addAction(0, if (canComplete) "Done" else "Dismiss", done)
         if (ringEvenOnSilent) {
             // Alarm-style presentation: wakes the screen like a clock alarm
             // (needs USE_FULL_SCREEN_INTENT; Settings guides the grant).
@@ -217,6 +248,10 @@ class WorkReminderReceiver : BroadcastReceiver() {
             putExtra(EXTRA_ITEM_KEY, reminder.itemKey)
             putExtra(EXTRA_PHASE, reminder.phase.name)
             putExtra(EXTRA_TITLE, reminder.title)
+            putExtra(EXTRA_ACCOUNT_ID, reminder.accountId)
+            putExtra(EXTRA_BEFORE_MINUTES, reminder.beforeMinutes)
+            putExtra(EXTRA_WEEKLY_RULE, reminder.weeklyRule?.let { com.google.gson.Gson().toJson(it) })
+            putExtra(EXTRA_OCCURRENCE_DATE, reminder.occurrenceDate)
             putExtra(EXTRA_SOUND, reminder.soundChoice.name)
             putExtra(EXTRA_VIBRATION, reminder.vibrationEnabled)
         },
@@ -224,6 +259,8 @@ class WorkReminderReceiver : BroadcastReceiver() {
     )
 
     companion object {
+        const val ACTION_RETRY_COMPLETION = "com.tandem.mobile.WORK_REMINDER_RETRY_COMPLETION"
+        const val EXTRA_OPERATION_ID = "work_reminder_operation_id"
         const val ACTION_FIRE = "com.tandem.mobile.WORK_REMINDER_FIRE"
         const val ACTION_SNOOZE = "com.tandem.mobile.WORK_REMINDER_SNOOZE"
         const val ACTION_DONE = "com.tandem.mobile.WORK_REMINDER_DONE"
@@ -231,6 +268,11 @@ class WorkReminderReceiver : BroadcastReceiver() {
         const val ACTION_DISMISS = "com.tandem.mobile.WORK_REMINDER_DISMISS"
         const val EXTRA_ITEM_KEY = "work_reminder_item_key"
         const val EXTRA_PHASE = "work_reminder_phase"
+        const val EXTRA_SERIES_KEY = "work_reminder_series_key"
+        const val EXTRA_ACCOUNT_ID = "work_reminder_account_id"
+        const val EXTRA_WEEKLY_RULE = "work_reminder_weekly_rule"
+        const val EXTRA_OCCURRENCE_DATE = "work_reminder_occurrence_date"
+        const val EXTRA_BEFORE_MINUTES = "work_reminder_before_minutes"
         const val EXTRA_TITLE = "work_reminder_title"
         const val EXTRA_SOUND = "work_reminder_sound"
         const val EXTRA_VIBRATION = "work_reminder_vibration"
@@ -247,4 +289,13 @@ class WorkReminderReceiver : BroadcastReceiver() {
         internal fun channelIdFor(choice: NotificationSoundChoice): String =
             "tandem_work_alerts_v1_${choice.name.lowercase()}"
     }
+}
+
+
+/** Parse only the item types with a completion endpoint. */
+internal fun reminderSource(key: String): Pair<String, Long>? {
+    val parts = key.split(":")
+    if (parts.size != 2 || parts[0] !in setOf("task", "planner")) return null
+    val id = parts[1].toLongOrNull()?.takeIf { it > 0 } ?: return null
+    return parts[0] to id
 }

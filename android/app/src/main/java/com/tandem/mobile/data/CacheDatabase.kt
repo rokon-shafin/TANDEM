@@ -1,6 +1,7 @@
 package com.tandem.mobile.data
 
 import androidx.room.*
+import androidx.room.withTransaction
 import com.google.gson.Gson
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -29,9 +30,36 @@ data class CachedRecord(
 @Database(entities = [CachedRecord::class], version = 1, exportSchema = true)
 abstract class TandemCacheDatabase : RoomDatabase() { abstract fun cache(): CacheDao }
 
-class AccountCache(private val dao: CacheDao, private val gson: Gson = Gson()) {
-    suspend fun <T : Any> replaceModule(accountId: Long, module: String, rows: List<T>, owner: (T) -> Long?, id: (T) -> Any) = withContext(Dispatchers.IO) {
-        val now = System.currentTimeMillis(); dao.clearModule(accountId, module)
+class AccountCache(
+    private val dao: CacheDao, private val gson: Gson = Gson(), private val db: TandemCacheDatabase? = null
+) {
+    private suspend fun <T> transaction(block: suspend () -> T): T =
+        if (db != null) db.withTransaction { block() } else block()
+
+    /** Replace only records covered by the response. An unscoped replacement covers the whole module. */
+    suspend fun <T : Any> replaceModule(
+        accountId: Long, module: String, rows: List<T>, owner: (T) -> Long?, id: (T) -> Any,
+        inScope: (CachedRecord) -> Boolean = { true }
+    ) = withContext(Dispatchers.IO) {
+        transaction {
+            val retained = dao.module(accountId, module).filterNot(inScope)
+            dao.clearModule(accountId, module)
+            if (retained.isNotEmpty()) dao.putAll(retained)
+            putRows(accountId, module, rows, owner, id)
+        }
+    }
+
+    /** Merge partial responses whose coverage cannot safely be inferred. */
+    suspend fun <T : Any> merge(
+        accountId: Long, module: String, rows: List<T>, owner: (T) -> Long?, id: (T) -> Any
+    ) = withContext(Dispatchers.IO) {
+        transaction { putRows(accountId, module, rows, owner, id) }
+    }
+
+    private suspend fun <T : Any> putRows(
+        accountId: Long, module: String, rows: List<T>, owner: (T) -> Long?, id: (T) -> Any
+    ) {
+        val now = System.currentTimeMillis()
         dao.putAll(rows.mapNotNull { row -> owner(row)?.let { ownerId ->
             val key = "$accountId:$ownerId:$module:${id(row)}"
             CachedRecord(key, accountId, ownerId, module, id(row).toString(), gson.toJson(row), now, ownerId != accountId)

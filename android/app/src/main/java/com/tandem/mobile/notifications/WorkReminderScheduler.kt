@@ -7,6 +7,8 @@ import android.content.Intent
 import android.os.Build
 import androidx.core.app.NotificationManagerCompat
 import com.tandem.mobile.data.TokenVault
+import com.google.gson.Gson
+import java.time.LocalDate
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.Instant
@@ -22,7 +24,9 @@ data class StoredWorkReminder(
     val soundChoice: NotificationSoundChoice,
     val vibrationEnabled: Boolean,
     /** Owning account; 0 = legacy reminder stored before account binding. */
-    val accountId: Long = 0L
+    val accountId: Long = 0L,
+    val weeklyRule: WeeklyReminderRule? = null,
+    val occurrenceDate: String? = null
 )
 
 /** A reminder may only ever be shown to the account that created it. */
@@ -107,6 +111,7 @@ object WorkReminderScheduler {
      * Replaces every alert for [itemKey] with the phases the user enabled.
      * Returns the alerts actually scheduled (past phases are dropped).
      */
+    @Synchronized
     fun scheduleItem(
         context: Context,
         itemKey: String,
@@ -115,8 +120,17 @@ object WorkReminderScheduler {
         endMillis: Long?,
         settings: WorkReminderSettings,
         soundChoice: NotificationSoundChoice,
-        zone: ZoneId = ZoneId.systemDefault()
+        zone: ZoneId = ZoneId.systemDefault(),
+        weeklyRule: WeeklyReminderRule? = null,
+        occurrenceDate: String? = null
     ): List<StoredWorkReminder> {
+        val target = CompletionTarget.create(currentAccountId(context), itemKey, occurrenceDate)
+        if (target != null && ReminderCompletionStore.ledger(context).suppresses(target)) {
+            cancelOccurrence(context, target)
+            return emptyList()
+        }
+        // A new explicit schedule for a reopened item starts a new completion cycle.
+        if (target != null) ReminderCompletionStore.ledger(context).forgetSynced(target)
         cancelItem(context, itemKey)
         val defaults = readDefaults(context)
         val now = System.currentTimeMillis()
@@ -135,7 +149,9 @@ object WorkReminderScheduler {
                 beforeMinutes = settings.normalised().beforeMinutes,
                 soundChoice = soundChoice,
                 vibrationEnabled = settings.vibrationEnabled,
-                accountId = currentAccountId(context)
+                accountId = currentAccountId(context),
+                weeklyRule = weeklyRule,
+                occurrenceDate = occurrenceDate
             )
         }
         if (scheduled.isNotEmpty()) {
@@ -144,6 +160,45 @@ object WorkReminderScheduler {
         }
         return scheduled
     }
+
+    /** Replace all pending occurrences for a weekly class. */
+    @Synchronized
+    fun scheduleWeekly(context: Context, title: String, rule: WeeklyReminderRule) {
+        cancelSeries(context, rule.seriesKey)
+        scheduleWeeklyOccurrence(context, title, rule, null)
+    }
+
+    @Synchronized
+    fun cancelSeries(context: Context, seriesKey: String) {
+        val keys = load(context).filter { it.weeklyRule?.seriesKey == seriesKey }
+            .map { it.itemKey }.distinct()
+        keys.forEach { cancelItem(context, it) }
+        val manager = context.getSystemService(android.app.NotificationManager::class.java)
+        manager.activeNotifications.filter {
+            it.notification.extras.getString(WorkReminderReceiver.EXTRA_SERIES_KEY) == seriesKey
+        }.forEach { manager.cancel(it.tag, it.id) }
+    }
+
+    private fun scheduleWeeklyOccurrence(
+        context: Context, title: String, rule: WeeklyReminderRule, notBefore: LocalDate?
+    ) {
+        val occurrence = nextWeeklyOccurrence(rule, System.currentTimeMillis(), notBefore) ?: return
+        val key = "${rule.seriesKey}:${occurrence.date}"
+        if (load(context).any { it.itemKey == key }) return
+        scheduleItem(context, key, title, occurrence.startMillis, occurrence.endMillis,
+            rule.settings, rule.soundChoice, ZoneId.of(rule.timezone), rule, occurrence.date.toString())
+    }
+
+    /** Schedule the following week once, even when several phases fire for this occurrence. */
+    @Synchronized
+    fun advanceWeekly(context: Context, reminder: StoredWorkReminder) {
+        val rule = reminder.weeklyRule ?: return
+        val date = reminder.occurrenceDate?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: return
+        scheduleWeeklyOccurrence(context, reminder.title, rule, date.plusWeeks(1))
+    }
+
+    fun weeklyRule(context: Context, seriesKey: String): WeeklyReminderRule? =
+        load(context).firstNotNullOfOrNull { it.weeklyRule?.takeIf { rule -> rule.seriesKey == seriesKey } }
 
     /** A single alert ten seconds out, so the user can verify sound and permissions. */
     fun scheduleTestAlert(context: Context): StoredWorkReminder {
@@ -164,12 +219,33 @@ object WorkReminderScheduler {
         return reminder
     }
 
+    @Synchronized
     fun cancelItem(context: Context, itemKey: String) {
         val existing = load(context)
         val removed = existing.filter { it.itemKey == itemKey }
+        WorkReminderPhase.entries.forEach { phase ->
+            NotificationManagerCompat.from(context).cancel(workReminderNotificationId(itemKey, phase))
+        }
         if (removed.isEmpty()) return
         removed.forEach { cancelAlarm(context, it) }
         save(context, existing - removed.toSet())
+    }
+
+    /** Cancel only this task or planner occurrence, including already posted phases. */
+    @Synchronized
+    fun cancelOccurrence(context: Context, target: CompletionTarget) {
+        val existing = load(context)
+        val removed = existing.filter { target.matches(it) }
+        removed.forEach { cancelAlarm(context, it) }
+        if (removed.isNotEmpty()) save(context, existing - removed.toSet())
+        val manager = context.getSystemService(android.app.NotificationManager::class.java)
+        manager.activeNotifications.filter { posted ->
+            val extras = posted.notification.extras
+            extras.getString(WorkReminderReceiver.EXTRA_ITEM_KEY) == target.key &&
+                extras.getString(WorkReminderReceiver.EXTRA_OCCURRENCE_DATE) == target.date
+        }.forEach { manager.cancel(it.tag, it.id) }
+        // Older notifications did not carry occurrence metadata.
+        removed.forEach { NotificationManagerCompat.from(context).cancel(workReminderNotificationId(it.itemKey, it.phase)) }
     }
 
     fun currentAccountId(context: Context): Long = TokenVault(context).read()?.accountId ?: 0L
@@ -179,6 +255,7 @@ object WorkReminderScheduler {
      * stop any ringing sound, and delete all stored reminders so nothing of
      * the previous account can surface for the next one.
      */
+    @Synchronized
     fun cancelAll(context: Context) {
         val existing = load(context)
         existing.forEach { reminder ->
@@ -187,10 +264,12 @@ object WorkReminderScheduler {
                 .cancel(workReminderNotificationId(reminder.itemKey, reminder.phase))
         }
         WorkAlarmPlaybackService.stop(context)
+        CompletionRetryNotification.hideAll(context)
         save(context, emptyList())
     }
 
     /** Removes one fired phase, keeping the item's later phases scheduled. */
+    @Synchronized
     fun removePhase(context: Context, itemKey: String, phase: WorkReminderPhase) {
         val existing = load(context)
         save(context, existing.filterNot { it.itemKey == itemKey && it.phase == phase })
@@ -201,6 +280,15 @@ object WorkReminderScheduler {
         val target = existing.firstOrNull { it.itemKey == itemKey && it.phase == phase } ?: return
         val snoozed = target.copy(triggerAtMillis = System.currentTimeMillis() + minutes * 60_000L)
         save(context, existing - target + snoozed)
+        setAlarm(context, snoozed)
+    }
+
+    /** Reuse the original item and phase so edits and completion cancel the snooze too. */
+    @Synchronized
+    fun snoozeFired(context: Context, reminder: StoredWorkReminder, minutes: Long = 5L) {
+        val snoozed = reminder.copy(triggerAtMillis = System.currentTimeMillis() + minutes * 60_000L)
+        val remaining = load(context).filterNot { it.itemKey == reminder.itemKey && it.phase == reminder.phase }
+        save(context, remaining + snoozed)
         setAlarm(context, snoozed)
     }
 
@@ -215,12 +303,21 @@ object WorkReminderScheduler {
     }
 
     /** Restores every future alert; called on boot and exact-alarm permission change. */
+    @Synchronized
     fun rescheduleAll(context: Context) {
         val now = System.currentTimeMillis()
         val account = currentAccountId(context)
         val future = load(context).filter { it.triggerAtMillis > now && reminderBelongsTo(it.accountId, account) }
+        val recurring = load(context).filter { reminderBelongsTo(it.accountId, account) && it.weeklyRule != null }
+            .distinctBy { it.weeklyRule!!.seriesKey }
         save(context, future)
         future.forEach { setAlarm(context, it) }
+        recurring.forEach { reminder ->
+            val rule = reminder.weeklyRule ?: return@forEach
+            if (future.none { it.weeklyRule?.seriesKey == rule.seriesKey }) {
+                scheduleWeeklyOccurrence(context, reminder.title, rule, null)
+            }
+        }
     }
 
     fun hasExactAlarmAccess(context: Context): Boolean =
@@ -277,7 +374,11 @@ object WorkReminderScheduler {
                         NotificationSoundChoice.valueOf(item.optString("soundChoice", NotificationSoundChoice.CHIME.name))
                     }.getOrDefault(NotificationSoundChoice.CHIME),
                     vibrationEnabled = item.optBoolean("vibrationEnabled", true),
-                    accountId = item.optLong("accountId", 0L)
+                    accountId = item.optLong("accountId", 0L),
+                    weeklyRule = item.optString("weeklyRule").takeIf { it.isNotBlank() }?.let {
+                        runCatching { Gson().fromJson(it, WeeklyReminderRule::class.java) }.getOrNull()
+                    },
+                    occurrenceDate = item.optString("occurrenceDate").takeIf { it.isNotBlank() }
                 )
             }
         }.getOrDefault(emptyList())
@@ -296,6 +397,8 @@ object WorkReminderScheduler {
                     .put("soundChoice", reminder.soundChoice.name)
                     .put("vibrationEnabled", reminder.vibrationEnabled)
                     .put("accountId", reminder.accountId)
+                    .put("weeklyRule", reminder.weeklyRule?.let { Gson().toJson(it) })
+                    .put("occurrenceDate", reminder.occurrenceDate)
             )
         }
         check(

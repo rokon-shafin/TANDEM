@@ -35,6 +35,9 @@ public interface ScheduledActivityRepository extends JpaRepository<ScheduledActi
                                                        @Param("day") LocalDate day,
                                                        @Param("none") ScheduledActivity.Recurrence none);
 
+    @Query("select a from ScheduledActivity a join fetch a.owner where a.recurrence <> :none")
+    List<ScheduledActivity> findRecurring(@Param("none") ScheduledActivity.Recurrence none);
+
     @Query("select distinct a from ScheduledActivity a join fetch a.owner left join fetch a.task left join fetch a.goal where a.owner.id = :owner")
     List<ScheduledActivity> findAllForOwner(@Param("owner") Long owner);
 }

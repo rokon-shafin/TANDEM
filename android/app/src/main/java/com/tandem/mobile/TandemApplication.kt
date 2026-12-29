@@ -12,6 +12,10 @@ import androidx.work.WorkManager
 import com.tandem.mobile.notifications.NotificationPollWorker
 import com.tandem.mobile.notifications.WorkReminderScheduler
 import com.tandem.mobile.notifications.PushTokenRegistrationWorker
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import java.util.concurrent.TimeUnit
 import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseOptions
@@ -35,8 +39,12 @@ class TandemApplication : Application() {
         val db = Room.databaseBuilder(this, TandemCacheDatabase::class.java, "tandem-cache.db").build()
         repository = WorkspaceRepository(
             ApiClient.create(BuildConfig.API_BASE_URL, tokens) { WorkReminderScheduler.cancelAll(this) },
-            tokens, AccountCache(db.cache(), Gson())
+            tokens, AccountCache(db.cache(), Gson(), db)
         ) { WorkReminderScheduler.cancelAll(this) }
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            com.tandem.mobile.notifications.ReminderCompletionWorker.recover(this@TandemApplication)
+            WorkReminderScheduler.rescheduleAll(this@TandemApplication)
+        }
         PushTokenRegistrationWorker.enqueue(this)
         val work = WorkManager.getInstance(this)
         work.cancelUniqueWork("tandem-notification-poll")

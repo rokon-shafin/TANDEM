@@ -55,6 +55,10 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.compose.currentBackStackEntryAsState
 import com.tandem.mobile.data.*
+import com.tandem.mobile.notifications.WorkReminderScheduler
+import com.tandem.mobile.notifications.WeeklyReminderRule
+import com.tandem.mobile.notifications.WorkReminderSettings
+import com.tandem.mobile.notifications.NotificationSoundChoice
 import com.tandem.mobile.notifications.WorkAlarmPlaybackService
 import com.tandem.mobile.notifications.WorkReminderPhase
 import com.tandem.mobile.notifications.WorkReminderReceiver
@@ -97,6 +101,11 @@ class MainActivity : ComponentActivity() {
 @Composable private fun TandemApp(vm: AppViewModel, openNotifications: Boolean = false, openLocation: Boolean = false) {
     val state by vm.state.collectAsStateWithLifecycle()
     val appContext = LocalContext.current
+    LaunchedEffect(state.signedIn, state.accountId) {
+        if (state.signedIn) withContext(Dispatchers.IO) {
+            com.tandem.mobile.notifications.ReminderCompletionWorker.recover(appContext.applicationContext)
+        }
+    }
     val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     LaunchedEffect(openNotifications, state.signedIn, state.accessLoaded) { if (openNotifications && state.signedIn && state.accessLoaded) vm.select("Notifications") }
     LaunchedEffect(openLocation, state.signedIn, state.accessLoaded) { if (openLocation && state.signedIn && state.accessLoaded) vm.select("Location") }
@@ -540,11 +549,26 @@ class MainActivity : ComponentActivity() {
         }
     }
     }
-    if (taskDialog) CreateTaskDialog(onDismiss = { taskDialog = false }, onCreate = { title, category, priority, date -> vm.createTask(title, category, priority, date, taskRefreshModule); taskDialog = false })
-    taskToEdit?.let { selected -> EditTaskDialog(selected, { taskToEdit = null }) { value -> vm.updateTask(selected.id, value); taskToEdit = null } }
-    if (plannerDialog) PlannerEditorDialog(plannerToEdit, plannerDefaultDate, plannerDefaultStart, plannerDefaultEnd, state.plannerOwners, state.accountId, { plannerDialog = false; plannerToEdit = null }) { id, ownerId, request -> vm.savePlanner(id, request, ownerId, plannerRefreshModule); plannerDialog = false; plannerToEdit = null }
+    if (taskDialog) CreateTaskDialog(timezone = state.timezone, onDismiss = { taskDialog = false }, onCreate = { title, category, priority, date, onSaved -> vm.createTask(title, category, priority, date, taskRefreshModule, onSaved); taskDialog = false })
+    taskToEdit?.let { selected -> EditTaskDialog(selected, state.timezone, { taskToEdit = null }) { value, onSaved -> vm.updateTask(selected.id, value, onSaved); taskToEdit = null } }
+    if (plannerDialog) PlannerEditorDialog(plannerToEdit, plannerDefaultDate, plannerDefaultStart, plannerDefaultEnd, state.plannerOwners, state.accountId, state.timezone, { plannerDialog = false; plannerToEdit = null }) { id, ownerId, request, onSaved -> vm.savePlanner(id, request, ownerId, plannerRefreshModule, onSaved); plannerDialog = false; plannerToEdit = null }
     if (habitDialog) HabitEditorDialog(habitToEdit, state.timezone, state.routineOwners, state.accountId, { habitDialog = false; habitToEdit = null }) { ownerId, request -> habitToEdit?.let { vm.updateHabit(it.id, request) } ?: vm.createHabit(request, ownerId); habitDialog = false; habitToEdit = null }
-    if (routineDialog) CreateRoutineDialog(routineToEdit, state.routineOwners, state.accountId, { routineDialog = false; routineToEdit = null }) { request, ownerId -> routineToEdit?.let { if (state.module == "Planner") vm.updateRoutineFromPlanner(it.id, request) else vm.updateRoutine(it.id, request) } ?: vm.createRoutine(request, ownerId); routineDialog = false; routineToEdit = null }
+    val routineContext = androidx.compose.ui.platform.LocalContext.current.applicationContext
+    if (routineDialog) CreateRoutineDialog(routineToEdit, state.routineOwners, state.accountId, { routineDialog = false; routineToEdit = null }) { request, ownerId, settings, sound ->
+        val appContext = routineContext
+        val onSaved: (Long) -> Unit = { id ->
+            if (ownerId == state.accountId) {
+                val zone = state.timezone ?: "Asia/Dhaka"
+                WorkReminderScheduler.scheduleWeekly(appContext, request.subject, WeeklyReminderRule(
+                    "routine:$id", request.weekday, request.start, request.end, zone, settings, sound))
+            }
+        }
+        routineToEdit?.let {
+            if (state.module == "Planner") vm.updateRoutineFromPlanner(it.id, request, onSaved)
+            else vm.updateRoutine(it.id, request, onSaved)
+        } ?: vm.createRoutine(request, ownerId, onSaved)
+        routineDialog = false; routineToEdit = null
+    }
     if (passwordDialog) ChangePasswordDialog({ passwordDialog = false }) { current, next -> vm.changePassword(current, next); passwordDialog = false }
     if (state.signedIn && state.mustChangePassword) ChangePasswordDialog({ }) { current, next -> vm.changePassword(current, next) }
     if (journalDialog) JournalEditorDialog(onDismiss = { journalDialog = false }) { date, title, content, mood ->
@@ -2918,11 +2942,12 @@ private fun todayClassesLabel(overview: OverviewDto): String {
         if (canCreate) OutlinedButton(onClick = onAdd, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.Add, null); Spacer(Modifier.width(8.dp)); Text("Add a block") }
         if (canCreate) Text("Tap any half-hour slot in the timeline to prefill a new activity.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
-    pendingDelete?.let { block -> TandemPopup(onDismissRequest = { pendingDelete = null }, title = { Text(if (block.routine) "Delete weekly class?" else "Permanently delete activity?") }, text = { Text(if (block.routine) "${block.title} will be removed from the weekly routine." else "${block.title} will be permanently removed. This action cannot be undone.") }, confirmButton = { TextButton(onClick = { if (block.routine) vm.deleteRoutineFromPlanner(block.id) else { com.tandem.mobile.notifications.WorkReminderScheduler.cancelItem(context, "planner:${block.id}"); vm.deletePlanner(block.id) }; pendingDelete = null }) { Text("Delete", color = MaterialTheme.colorScheme.error) } }, dismissButton = { TextButton(onClick = { pendingDelete = null }) { Text("Cancel") } }) }
+    pendingDelete?.let { block -> TandemPopup(onDismissRequest = { pendingDelete = null }, title = { Text(if (block.routine) "Delete weekly class?" else "Permanently delete activity?") }, text = { Text(if (block.routine) "${block.title} will be removed from the weekly routine." else "${block.title} will be permanently removed. This action cannot be undone.") }, confirmButton = { TextButton(onClick = { if (block.routine) vm.deleteRoutineFromPlanner(block.id) { WorkReminderScheduler.cancelSeries(context, "routine:${block.id}") } else { com.tandem.mobile.notifications.WorkReminderScheduler.cancelItem(context, "planner:${block.id}"); vm.deletePlanner(block.id) }; pendingDelete = null }) { Text("Delete", color = MaterialTheme.colorScheme.error) } }, dismissButton = { TextButton(onClick = { pendingDelete = null }) { Text("Cancel") } }) }
     selectedDetails?.let { block -> TandemPopup(onDismissRequest = { selectedDetails = null }, title = { Text(block.title) }, text = { Column(verticalArrangement = Arrangement.spacedBy(6.dp)) { Text("${block.date.format(cachedMainFormatter("EEEE, MMM d"))} · ${if (block.allDay) "All day" else "${displayTime(block.start?.toString())}–${displayTime(block.end?.toString())}"}"); Text("${block.ownerName} · ${block.category}"); Text(block.status.replace('_', ' ')); block.description?.takeIf(String::isNotBlank)?.let { Text(it) }; block.source?.let { row -> Text("${row.recurrence.lowercase().replaceFirstChar { it.uppercase() }}${row.recurrenceUntil?.let { " · until $it" } ?: ""}"); row.taskId?.let { Text("Linked task #$it") }; row.goalId?.let { Text("Linked goal #$it") }; if (row.reminderMinutes >= 0) Text(if (row.reminderMinutes == 0) "Reminder at start" else "Reminder ${row.reminderMinutes} min before"); Text("Recurring activity edits apply to the series. Completion status is tracked for this date.", style = MaterialTheme.typography.bodySmall) }; block.routineSource?.let { it.room?.let { room -> Text("Room $room") }; it.instructor?.let { teacher -> Text("Instructor $teacher") } } } }, confirmButton = { TextButton(onClick = { selectedDetails = null }) { Text("Done") } }) }
 }
 
 @Composable private fun HabitsScreen(state: AppState, vm: AppViewModel, onAddHabit: () -> Unit, onAddRoutine: () -> Unit, onEditRoutine: (RoutineDto) -> Unit, canCreate: Boolean, onEditHabit: (HabitDto) -> Unit) = PageColumn {
+    val context = androidx.compose.ui.platform.LocalContext.current.applicationContext
     var pendingRoutineDelete by remember { mutableStateOf<RoutineDto?>(null) }
     var pendingHabitDelete by remember { mutableStateOf<HabitDto?>(null) }
     ModuleHeading("Habits & Routines", "Tap the check to log today — keep the streak alive.")
@@ -2997,7 +3022,7 @@ private fun todayClassesLabel(overview: OverviewDto): String {
             }
         }
     }
-    pendingRoutineDelete?.let { routine -> TandemPopup(onDismissRequest = { pendingRoutineDelete = null }, title = { Text("Permanently delete class?") }, text = { Text("${routine.subject} will be permanently removed from the weekly routine. This action cannot be undone.") }, confirmButton = { TextButton(onClick = { vm.deleteRoutine(routine.id); pendingRoutineDelete = null }) { Text("Delete permanently", color = MaterialTheme.colorScheme.error) } }, dismissButton = { TextButton(onClick = { pendingRoutineDelete = null }) { Text("Cancel") } }) }
+    pendingRoutineDelete?.let { routine -> TandemPopup(onDismissRequest = { pendingRoutineDelete = null }, title = { Text("Permanently delete class?") }, text = { Text("${routine.subject} will be permanently removed from the weekly routine. This action cannot be undone.") }, confirmButton = { TextButton(onClick = { vm.deleteRoutine(routine.id) { WorkReminderScheduler.cancelSeries(context, "routine:${routine.id}") }; pendingRoutineDelete = null }) { Text("Delete permanently", color = MaterialTheme.colorScheme.error) } }, dismissButton = { TextButton(onClick = { pendingRoutineDelete = null }) { Text("Cancel") } }) }
     pendingHabitDelete?.let { habit -> TandemPopup(onDismissRequest = { pendingHabitDelete = null }, title = { Text("Permanently delete habit?") }, text = { Text("${habit.name} and its completion history will be permanently removed. This cannot be undone.") }, confirmButton = { TextButton(onClick = { vm.deleteHabit(habit.id); pendingHabitDelete = null }) { Text("Delete permanently", color = MaterialTheme.colorScheme.error) } }, dismissButton = { TextButton(onClick = { pendingHabitDelete = null }) { Text("Cancel") } }) }
 }
 
@@ -4558,7 +4583,7 @@ private fun displayTime(value: String?): String = runCatching {
     LocalTime.parse(value).format(cachedMainFormatter("h:mm a"))
 }.getOrDefault(value.orEmpty())
 
-@Composable private fun CreateTaskDialog(onDismiss: () -> Unit, onCreate: (String,String,String,String?) -> Unit) {
+@Composable private fun CreateTaskDialog(timezone: String?, onDismiss: () -> Unit, onCreate: (String,String,String,String?, (Long) -> Unit) -> Unit) {
     val context = rememberTandemDialogContext()
     var title by remember { mutableStateOf("") }; var category by remember { mutableStateOf("Personal") }; var priority by remember { mutableStateOf("MEDIUM") }; var deadline by remember { mutableStateOf("") }
     var dueTime by remember { mutableStateOf("19:00") }
@@ -4590,11 +4615,12 @@ private fun displayTime(value: String?): String = runCatching {
             }
         } },
         confirmButton = { Button(onClick = {
-            if (deadline.isNotBlank()) scheduleWorkAlerts(context, "task:new:${title.trim()}:$deadline", title, deadline, if (setTime) dueTime else "09:00", null, alertSettings, alertSound)
-            onCreate(title.trim(), category.trim(), priority, if (deadline.isBlank()) null else if (setTime) "$deadline" + "T" + dueTime else deadline) }, enabled = title.isNotBlank() && category.isNotBlank()) { Icon(Icons.Default.Add, null); Text("Create task") } },
+            onCreate(title.trim(), category.trim(), priority, if (deadline.isBlank()) null else if (setTime) "$deadline" + "T" + dueTime else deadline) { id ->
+                scheduleWorkAlerts(context.applicationContext, "task:$id", title, deadline, if (setTime) dueTime else null, null, alertSettings, alertSound, timezone)
+            } }, enabled = title.isNotBlank() && category.isNotBlank()) { Icon(Icons.Default.Add, null); Text("Create task") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } })
 }
-@Composable private fun PlannerEditorDialog(initial: PlannerDto?, defaultDate: String, defaultStart: String, defaultEnd: String, owners: List<PlannerOwnerOption>, accountId: Long?, onDismiss: () -> Unit, onSave: (Long?, Long?, PlannerCreate) -> Unit) {
+@Composable private fun PlannerEditorDialog(initial: PlannerDto?, defaultDate: String, defaultStart: String, defaultEnd: String, owners: List<PlannerOwnerOption>, accountId: Long?, timezone: String?, onDismiss: () -> Unit, onSave: (Long?, Long?, PlannerCreate, (Long) -> Unit) -> Unit) {
     val context = rememberTandemDialogContext()
     var title by remember(initial) { mutableStateOf(initial?.title.orEmpty()) }
     var description by remember(initial) { mutableStateOf(initial?.description.orEmpty()) }
@@ -4662,9 +4688,10 @@ private fun displayTime(value: String?): String = runCatching {
         } },
         confirmButton = { Button(onClick = {
             val normalizedDays = if (recurrence == "CUSTOM") selectedDays.sorted().joinToString(",") else null
-            scheduleWorkAlerts(context, if (initial != null) "planner:${initial.id}" else "planner:new:${title.trim()}:$date:$start",
-                title, date, if (allDay) "09:00" else start, if (allDay) "10:00" else end, alertSettings, alertSound)
-            onSave(initial?.id, if (initial == null) selectedOwner else null, PlannerCreate(title.trim(), description.trim().ifBlank { null }, date, if (allDay) null else start, if (allDay) null else end, allDay, category.trim(), priority, notes.trim().ifBlank { null }, taskId.toLongOrNull(), goalId.toLongOrNull(), recurrence, normalizedDays, recurrenceUntil.ifBlank { null }, if (alertSettings.beforeEnabled) alertSettings.beforeMinutes else -1))
+            onSave(initial?.id, if (initial == null) selectedOwner else null, PlannerCreate(title.trim(), description.trim().ifBlank { null }, date, if (allDay) null else start, if (allDay) null else end, allDay, category.trim(), priority, notes.trim().ifBlank { null }, taskId.toLongOrNull(), goalId.toLongOrNull(), recurrence, normalizedDays, recurrenceUntil.ifBlank { null }, if (alertSettings.beforeEnabled) alertSettings.beforeMinutes else -1)) { savedId ->
+                if (selectedOwner == accountId) scheduleWorkAlerts(context.applicationContext, "planner:$savedId",
+                    title, date, if (allDay) null else start, if (allDay) null else end, alertSettings, alertSound, timezone)
+            }
         }, enabled = valid) { Text(if (initial == null) "Add activity" else "Save series") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } })
 }
@@ -4732,8 +4759,12 @@ private fun displayTime(value: String?): String = runCatching {
         onSave(selectedOwnerId, HabitCreate(name.trim(), description.trim().ifBlank { null }, category.trim(), frequency, sortedDays, parsedTarget!!, startDate, reminder.ifBlank { null }))
     }, enabled = valid) { Text(if (initial == null) "Create habit" else "Save changes") } }, dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } })
 }
-@Composable private fun CreateRoutineDialog(initial: RoutineDto?, owners: List<PlannerOwnerOption>, accountId: Long?, onDismiss: () -> Unit, onCreate: (RoutineWrite, Long?) -> Unit) {
+@Composable private fun CreateRoutineDialog(initial: RoutineDto?, owners: List<PlannerOwnerOption>, accountId: Long?, onDismiss: () -> Unit, onCreate: (RoutineWrite, Long?, WorkReminderSettings, NotificationSoundChoice) -> Unit) {
     val context = rememberTandemDialogContext()
+    val defaults = remember { WorkReminderScheduler.readDefaults(context) }
+    val existingRule = remember(initial) { initial?.let { WorkReminderScheduler.weeklyRule(context, "routine:${it.id}") } }
+    var alertSettings by remember(initial) { mutableStateOf(existingRule?.settings ?: if (initial == null) defaults.settings else WorkReminderSettings(false, 15, false, false)) }
+    var alertSound by remember(initial) { mutableStateOf(existingRule?.soundChoice ?: defaults.soundChoice) }
     var subject by remember(initial) { mutableStateOf(initial?.subject ?: "") }; var weekday by remember(initial) { mutableStateOf(initial?.weekday ?: "MONDAY") }
     var start by remember(initial) { mutableStateOf(initial?.start?.take(5) ?: "09:00") }; var end by remember(initial) { mutableStateOf(initial?.end?.take(5) ?: "10:00") }
     var room by remember(initial) { mutableStateOf(initial?.room ?: "") }; var instructor by remember(initial) { mutableStateOf(initial?.instructor ?: "") }
@@ -4760,10 +4791,11 @@ private fun displayTime(value: String?): String = runCatching {
             }
             OutlinedTextField(room, { room = it }, label = { Text("Room") }, singleLine = true)
             OutlinedTextField(instructor, { instructor = it }, label = { Text("Instructor (optional)") }, singleLine = true)
+            WorkReminderControls(alertSettings, { alertSettings = it }, alertSound) { alertSound = it }
         }
-    }, confirmButton = { Button(onClick = { onCreate(RoutineWrite(subject.trim(), weekday, start, end, room.ifBlank { null }, instructor.ifBlank { null }, initial?.color ?: "BLUE"), selectedOwnerId) }, enabled = subject.isNotBlank() && selectedOwnerId != null && runCatching { LocalTime.parse(end).isAfter(LocalTime.parse(start)) }.getOrDefault(false)) { Text("Save class") } }, dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } })
+    }, confirmButton = { Button(onClick = { onCreate(RoutineWrite(subject.trim(), weekday, start, end, room.ifBlank { null }, instructor.ifBlank { null }, initial?.color ?: "BLUE"), selectedOwnerId, alertSettings, alertSound) }, enabled = subject.isNotBlank() && selectedOwnerId != null && runCatching { LocalTime.parse(end).isAfter(LocalTime.parse(start)) }.getOrDefault(false)) { Text("Save class") } }, dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } })
 }
-@Composable private fun EditTaskDialog(task: TaskDto, onDismiss: () -> Unit, onSave: (TaskUpdate) -> Unit) {
+@Composable private fun EditTaskDialog(task: TaskDto, timezone: String?, onDismiss: () -> Unit, onSave: (TaskUpdate, (Long) -> Unit) -> Unit) {
     var title by remember(task) { mutableStateOf(task.title) }; var description by remember(task) { mutableStateOf(task.description.orEmpty()) }
     var category by remember(task) { mutableStateOf(task.category) }; var priority by remember(task) { mutableStateOf(task.priority) }
     var deadline by remember(task) { mutableStateOf(task.deadline?.take(10).orEmpty()) }
@@ -4796,8 +4828,9 @@ private fun displayTime(value: String?): String = runCatching {
             }
         } },
         confirmButton = { Button(onClick = {
-            scheduleWorkAlerts(context, "task:${task.id}", title, deadline.ifBlank { null }, if (setTime) dueTime else "09:00", null, alertSettings, alertSound)
-            onSave(TaskUpdate(title.trim(), description.ifBlank { null }, category.trim(), priority, if (deadline.isBlank()) null else if (setTime) "$deadline" + "T" + dueTime else deadline, task.estimatedMinutes)) }, enabled = title.isNotBlank() && category.isNotBlank()) { Icon(Icons.Default.Check, null); Text("Save changes") } },
+            onSave(TaskUpdate(title.trim(), description.ifBlank { null }, category.trim(), priority, if (deadline.isBlank()) null else if (setTime) "$deadline" + "T" + dueTime else deadline, task.estimatedMinutes)) { id ->
+                scheduleWorkAlerts(context.applicationContext, "task:$id", title, deadline.ifBlank { null }, if (setTime) dueTime else null, null, alertSettings, alertSound, timezone)
+            } }, enabled = title.isNotBlank() && category.isNotBlank()) { Icon(Icons.Default.Check, null); Text("Save changes") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } })
 }
 @Composable private fun ChangePasswordDialog(onDismiss: () -> Unit, onChange: (String,String) -> Unit) {

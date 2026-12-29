@@ -2,6 +2,7 @@ package com.tandem.service;
 
 import com.tandem.model.AccountabilityBlock;
 import com.tandem.model.AccountabilityEvent;
+import com.tandem.model.ScheduledActivity;
 import com.tandem.model.UserAccount;
 import com.tandem.repository.AccountabilityBlockRepository;
 import com.tandem.repository.AccountabilityEventRepository;
@@ -69,6 +70,52 @@ class AccountabilityServiceTest {
     }
 
     @Test
+    void plannerOccurrenceIsLinkedAndNotCreatedTwice() {
+        ScheduledActivity activity = org.mockito.Mockito.mock(ScheduledActivity.class);
+        LocalDate date = LocalDate.of(2026, 12, 29);
+        when(activity.getId()).thenReturn(7L);
+        when(activity.getOwner()).thenReturn(owner);
+        when(activity.occursOn(date)).thenReturn(true);
+        when(activity.getTitle()).thenReturn("Study");
+        when(activity.getCategory()).thenReturn("Work");
+        when(activity.getStartTime()).thenReturn(LocalTime.of(9, 0));
+        when(activity.getEndTime()).thenReturn(LocalTime.of(10, 0));
+        when(blocks.findBySourceActivityIdAndBlockDate(7L, date)).thenReturn(Optional.empty());
+        service.scheduleForActivity(activity, date);
+        org.mockito.ArgumentCaptor<AccountabilityBlock> captured =
+                org.mockito.ArgumentCaptor.forClass(AccountabilityBlock.class);
+        verify(blocks, org.mockito.Mockito.atLeastOnce()).save(captured.capture());
+        assertEquals(7L, captured.getValue().getSourceActivityId());
+        when(blocks.findBySourceActivityIdAndBlockDate(7L, date)).thenReturn(Optional.of(captured.getValue()));
+        service.scheduleForActivity(activity, date);
+        verify(events).save(any(AccountabilityEvent.class));
+    }
+
+    @Test
+    void deletingAPlannerSeriesCancelsOnlyPendingCommitments() {
+        AccountabilityBlock pending = blockIn(AccountabilityBlock.State.SCHEDULED);
+        AccountabilityBlock completed = blockIn(AccountabilityBlock.State.SCHEDULED);
+        completed.respond(AccountabilityBlock.Outcome.COMPLETED, Instant.now());
+        when(blocks.findAllBySourceActivityId(7L)).thenReturn(List.of(pending, completed));
+        service.cancelActivity(7L);
+        assertEquals(AccountabilityBlock.State.CANCELLED, pending.getState());
+        assertEquals(AccountabilityBlock.State.COMPLETED, completed.getState());
+    }
+
+    @Test
+    void plannerCompletionUpdatesItsPendingCommitment() {
+        ScheduledActivity activity = org.mockito.Mockito.mock(ScheduledActivity.class);
+        LocalDate date = LocalDate.of(2026, 12, 29);
+        AccountabilityBlock block = blockIn(AccountabilityBlock.State.SCHEDULED);
+        when(activity.getId()).thenReturn(7L);
+        when(activity.occursOn(date)).thenReturn(true);
+        when(blocks.findBySourceActivityIdAndBlockDate(7L, date)).thenReturn(Optional.of(block));
+        service.activityStatus(activity, date, ScheduledActivity.Status.COMPLETED);
+        assertEquals(AccountabilityBlock.State.COMPLETED, block.getState());
+        assertNotNull(block.getRespondedAt());
+    }
+
+    @Test
     void schedulingRejectsAnEndTimeThatIsNotAfterTheStart() {
         assertThrows(IllegalArgumentException.class, () -> service.schedule(owner, LocalDate.of(2026, 1, 31),
                 LocalTime.of(11, 0), LocalTime.of(9, 0), "Finish the report", "Work"));
@@ -129,8 +176,21 @@ class AccountabilityServiceTest {
 
         service.applyTimeouts(owner, ZoneId.of("UTC"));
 
-        assertEquals(AccountabilityBlock.State.AWAITING_RESPONSE, block.getState());
+        assertEquals(AccountabilityBlock.State.INCOMPLETE, block.getState());
         assertNotNull(block.getResponseDeadline());
+        verify(events).save(any(AccountabilityEvent.class));
+    }
+
+    @Test
+    void scheduledTimeoutProcessesOldBlocksWithoutAListRequest() {
+        AccountabilityBlock block = blockIn(AccountabilityBlock.State.SCHEDULED);
+        block.setBlockDateForCreation(LocalDate.of(2020, 1, 1));
+        block.setEndTimeForCreation(LocalTime.NOON);
+        when(blocks.findAllByStateIn(any())).thenReturn(List.of(block));
+        service.processTimeouts();
+        assertEquals(AccountabilityBlock.State.INCOMPLETE, block.getState());
+        assertEquals(AccountabilityBlock.Outcome.INCOMPLETE, block.getOutcome());
+        service.processTimeouts();
         verify(events).save(any(AccountabilityEvent.class));
     }
 

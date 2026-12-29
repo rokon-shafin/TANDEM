@@ -3,6 +3,7 @@ package com.tandem.service;
 import com.tandem.model.AccountabilityBlock;
 import com.tandem.model.AccountabilityEvent;
 import com.tandem.model.UserAccount;
+import com.tandem.model.ScheduledActivity;
 import com.tandem.repository.AccountabilityBlockRepository;
 import com.tandem.repository.AccountabilityEventRepository;
 import org.springframework.stereotype.Service;
@@ -54,6 +55,71 @@ public class AccountabilityService {
         return block;
     }
 
+    /** Materialize one planner occurrence without duplicating an existing commitment. */
+    @Transactional
+    public void scheduleForActivity(ScheduledActivity activity, LocalDate date) {
+        if (activity.getId() == null || !activity.occursOn(date)) return;
+        if (blocks.findBySourceActivityIdAndBlockDate(activity.getId(), date).isPresent()) return;
+        AccountabilityBlock block = schedule(activity.getOwner(), date, activity.getStartTime(),
+                activity.getEndTime(), activity.getTitle(), activity.getCategory());
+        block.setSourceActivityId(activity.getId());
+        blocks.save(block);
+    }
+
+    /** Update future pending commitments after a series edit, preserving recorded outcomes. */
+    @Transactional
+    public void syncActivity(ScheduledActivity activity) {
+        LocalDate today = LocalDate.now(ZoneId.of(activity.getOwner().getTimezone()));
+        for (AccountabilityBlock block : blocks.findAllBySourceActivityId(activity.getId())) {
+            if (block.getBlockDate().isBefore(today) || !pending(block)) continue;
+            if (!activity.occursOn(block.getBlockDate())) {
+                cancelPending(block);
+            } else {
+                block.updateScheduledDetails(activity.getTitle(), activity.getCategory(),
+                        activity.getStartTime(), activity.getEndTime());
+                blocks.save(block);
+            }
+        }
+        if (!activity.getActivityDate().isBefore(today)) scheduleForActivity(activity, activity.getActivityDate());
+    }
+
+    @Transactional
+    public void cancelActivity(Long activityId) {
+        for (AccountabilityBlock block : blocks.findAllBySourceActivityId(activityId)) {
+            if (pending(block)) cancelPending(block);
+        }
+    }
+
+    @Transactional
+    public void activityStatus(ScheduledActivity activity, LocalDate date, ScheduledActivity.Status status) {
+        if (status != ScheduledActivity.Status.COMPLETED && status != ScheduledActivity.Status.SKIPPED) return;
+        scheduleForActivity(activity, date);
+        var found = blocks.findBySourceActivityIdAndBlockDate(activity.getId(), date);
+        if (found.isEmpty() || !pending(found.get())) return;
+        AccountabilityBlock block = found.get();
+        if (status == ScheduledActivity.Status.COMPLETED) {
+            String before = block.getState().name();
+            block.respond(AccountabilityBlock.Outcome.COMPLETED, Instant.now());
+            blocks.save(block);
+            record(block, "RESPONDED", null, before, block.getState().name());
+        } else if (status == ScheduledActivity.Status.SKIPPED) {
+            cancelPending(block);
+        }
+    }
+
+    private boolean pending(AccountabilityBlock block) {
+        return block.getState() == AccountabilityBlock.State.SCHEDULED
+                || block.getState() == AccountabilityBlock.State.IN_PROGRESS
+                || block.getState() == AccountabilityBlock.State.AWAITING_RESPONSE;
+    }
+
+    private void cancelPending(AccountabilityBlock block) {
+        String before = block.getState().name();
+        block.cancel();
+        blocks.save(block);
+        record(block, "CANCELLED", null, before, block.getState().name());
+    }
+
     @Transactional(readOnly = true)
     public List<AccountabilityBlock> list(UserAccount owner, LocalDate from, LocalDate to) {
         return blocks.findAllByOwnerIdAndBlockDateBetweenOrderByBlockDateAscStartTimeAsc(owner.getId(), from, to);
@@ -89,29 +155,45 @@ public class AccountabilityService {
         return block;
     }
 
-    /**
-     * Advances blocks whose response window has closed, marking them as timed out.
-     * Called before the list is served so the client always sees current state.
-     */
+    /** Process pending blocks periodically, even when no member opens the list. */
+    @org.springframework.scheduling.annotation.Scheduled(fixedDelay = 60_000)
+    @Transactional
+    public void processTimeouts() {
+        for (AccountabilityBlock block : blocks.findAllByStateIn(List.of(
+                AccountabilityBlock.State.SCHEDULED, AccountabilityBlock.State.IN_PROGRESS,
+                AccountabilityBlock.State.AWAITING_RESPONSE))) {
+            ZoneId zone;
+            try {
+                zone = ZoneId.of(block.getOwner().getTimezone());
+            } catch (java.time.DateTimeException | NullPointerException invalidZone) {
+                zone = ZoneId.of("Asia/Dhaka");
+            }
+            applyTimeout(block, zone, Instant.now());
+        }
+    }
+
+    /** Also refresh state when a list is requested. */
     @Transactional
     public void applyTimeouts(UserAccount owner, ZoneId zone) {
         Instant now = Instant.now();
         for (AccountabilityBlock block : blocks.findAllByOwnerIdAndBlockDateBetweenOrderByBlockDateAscStartTimeAsc(
                 owner.getId(), LocalDate.now(zone).minusDays(30), LocalDate.now(zone).plusDays(30))) {
-            if (block.getState() != AccountabilityBlock.State.SCHEDULED
-                    && block.getState() != AccountabilityBlock.State.IN_PROGRESS
-                    && block.getState() != AccountabilityBlock.State.AWAITING_RESPONSE) {
-                continue;
-            }
-            LocalTime end = block.getEndTime();
-            if (end == null) continue;
-            Instant deadline = block.getBlockDate().atTime(end).atZone(zone).toInstant().plus(RESPONSE_WINDOW);
-            if (now.isBefore(deadline)) continue;
-            String before = block.getState().name();
-            block.awaitResponse(deadline);
-            blocks.save(block);
-            record(block, "TIMED_OUT", null, before, block.getState().name());
+            applyTimeout(block, zone, now);
         }
+    }
+
+    private void applyTimeout(AccountabilityBlock block, ZoneId zone, Instant now) {
+        if (block.getState() != AccountabilityBlock.State.SCHEDULED
+                && block.getState() != AccountabilityBlock.State.IN_PROGRESS
+                && block.getState() != AccountabilityBlock.State.AWAITING_RESPONSE) return;
+        LocalTime end = block.getEndTime();
+        if (end == null) return;
+        Instant deadline = block.getBlockDate().atTime(end).atZone(zone).toInstant().plus(RESPONSE_WINDOW);
+        if (now.isBefore(deadline)) return;
+        String before = block.getState().name();
+        block.timeOut(deadline);
+        blocks.save(block);
+        record(block, "TIMED_OUT", null, before, block.getState().name());
     }
 
     /** True when the block passed its response deadline without a recorded outcome. */

@@ -120,24 +120,42 @@ class WorkspaceRepository(private val api: TandemApi, private val vault: Session
     suspend fun me(): ApiUser = api.me()
     suspend fun dashboard(): OverviewDto = api.dashboard().also { result ->
         val account = vault.read()?.accountId ?: return@also
-        cache.replaceModule(account, CACHE_TASKS, result.priorities, { it.ownerId }, { it.id })
-        cache.replaceModule(account, CACHE_PLANNER, result.schedule, { it.ownerId }, { it.id })
-        cache.replaceModule(account, CACHE_HABITS, result.habits, { it.ownerId }, { it.id })
+        cache.merge(account, CACHE_TASKS, result.priorities, { it.ownerId }, { it.id })
+        cache.merge(account, CACHE_PLANNER, result.schedule, { it.ownerId }, { "${it.date}:${it.id}" })
+        cache.merge(account, CACHE_HABITS, result.habits, { it.ownerId }, { it.id })
     }
     suspend fun tasks(query: String = "", status: String? = null, page: Int = 0): PageDto<TaskDto> = withContext(Dispatchers.IO) {
         val account = vault.read()?.accountId ?: throw IllegalStateException("Sign in again to continue.")
         offlineFallback(
-            remote = { api.tasks(query, status, page).also { cache.replaceModule(account, CACHE_TASKS, it.items, { r -> r.ownerId }, { r -> r.id }) } },
+            remote = {
+                api.tasks(query, status, page.coerceAtLeast(0)).also { result ->
+                    if (page <= 0 && result.items.size.toLong() == result.totalElements) {
+                        cache.replaceModule(account, CACHE_TASKS, result.items, { it.ownerId }, { it.id }) { record ->
+                            taskMatches(gson.fromJson(record.payload, TaskDto::class.java), query, status)
+                        }
+                    } else {
+                        cache.merge(account, CACHE_TASKS, result.items, { it.ownerId }, { it.id })
+                    }
+                }
+            },
             cached = {
-                val cached = cache.read(account, CACHE_TASKS).map { gson.fromJson(it.payload, TaskDto::class.java) }.filter { query.isBlank() || it.title.contains(query, true) || it.category.contains(query, true) }
-                PageDto(cached, page, cached.size, cached.size.toLong(), if (cached.isEmpty()) 0 else 1)
+                val rows = cache.read(account, CACHE_TASKS).map { gson.fromJson(it.payload, TaskDto::class.java) }
+                offlineTaskPage(rows, query, status, page)
             },
         )
     }
     suspend fun planner(date: String): List<PlannerDto> {
         val account = vault.read()?.accountId
         return offlineFallback(
-            remote = { api.planner(date).also { rows -> account?.let { cache.replaceModule(it, CACHE_PLANNER, rows, { r -> r.ownerId }, { r -> r.id }) } } },
+            remote = {
+                api.planner(date).also { rows ->
+                    account?.let { accountId ->
+                        cache.replaceModule(accountId, CACHE_PLANNER, rows, { it.ownerId }, { "${it.date}:${it.id}" }) {
+                            gson.fromJson(it.payload, PlannerDto::class.java).date == date
+                        }
+                    }
+                }
+            },
             cached = {
                 if (account == null) throw IllegalStateException("Sign in again to continue.")
                 plannerForDate(cache.read(account, CACHE_PLANNER).map { gson.fromJson(it.payload, PlannerDto::class.java) }, date)
@@ -147,7 +165,15 @@ class WorkspaceRepository(private val api: TandemApi, private val vault: Session
     suspend fun plannerRange(from: String, to: String): List<PlannerDto> {
         val account = vault.read()?.accountId
         return offlineFallback(
-            remote = { api.plannerRange(from, to).also { rows -> account?.let { cache.replaceModule(it, CACHE_PLANNER, rows, { r -> r.ownerId }, { r -> "${r.id}:${r.date}" }) } } },
+            remote = {
+                api.plannerRange(from, to).also { rows ->
+                    account?.let { accountId ->
+                        cache.replaceModule(accountId, CACHE_PLANNER, rows, { it.ownerId }, { "${it.date}:${it.id}" }) {
+                            gson.fromJson(it.payload, PlannerDto::class.java).date in from..to
+                        }
+                    }
+                }
+            },
             cached = {
                 if (account == null) throw IllegalStateException("Sign in again to continue.")
                 plannerForRange(cache.read(account, CACHE_PLANNER).map { gson.fromJson(it.payload, PlannerDto::class.java) }, from, to)
@@ -177,6 +203,11 @@ class WorkspaceRepository(private val api: TandemApi, private val vault: Session
     suspend fun apiFocus(): FocusSummary = api.focus()
     suspend fun createTask(request: TaskCreate) = idempotent("createTask:$request") { op -> api.createTask(op, request) }
     suspend fun updateTask(id: Long, request: TaskUpdate) = idempotent("updateTask:$id:$request") { op -> api.updateTask(op, id, request) }
+    /** Reuses the durable notification operation ID on every retry. */
+    suspend fun completeReminderTask(operationId: String, id: Long) =
+        api.updateTaskStatus(operationId, id, StatusChange("COMPLETED"))
+    suspend fun completeReminderPlanner(operationId: String, id: Long, date: String) =
+        api.plannerStatus(operationId, id, date, StatusChange("COMPLETED"))
     suspend fun setTaskStatus(id: Long, status: String) = idempotent("setTaskStatus:$id:$status") { op -> api.updateTaskStatus(op, id, StatusChange(status)) }
     suspend fun removeTask(id: Long) = idempotent("removeTask:$id") { op -> api.deleteTask(op, id) }
     suspend fun goals(): List<GoalDto> = api.goals()

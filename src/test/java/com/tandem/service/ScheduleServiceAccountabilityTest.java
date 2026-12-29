@@ -66,8 +66,7 @@ class ScheduleServiceAccountabilityTest {
                 ScheduledActivity.Recurrence.NONE, null, null, ScheduledActivity.NO_REMINDER);
 
         ArgumentCaptor<AccountabilityBlock> block = ArgumentCaptor.forClass(AccountabilityBlock.class);
-        verify(accountability).schedule(eq(owner), eq(date), eq(start), eq(end), eq("Deep work"), eq("Work"));
-        verify(accountability).schedule(any(UserAccount.class), any(), any(), any(), anyString(), anyString());
+        verify(accountability).scheduleForActivity(any(ScheduledActivity.class), eq(date));
     }
 
     @Test
@@ -80,7 +79,7 @@ class ScheduleServiceAccountabilityTest {
                 "Personal", TaskRecord.Priority.MEDIUM, null, null, null,
                 ScheduledActivity.Recurrence.CUSTOM, "MONDAY", LocalDate.of(2026, 4, 10), ScheduledActivity.NO_REMINDER);
 
-        verify(accountability).schedule(eq(owner), eq(date), eq(start), eq(end), eq("Study"), eq("Personal"));
+        verify(accountability).scheduleForActivity(any(ScheduledActivity.class), eq(date));
     }
 
     @Test
@@ -91,7 +90,6 @@ class ScheduleServiceAccountabilityTest {
                 "Personal", TaskRecord.Priority.LOW, null, null, null,
                 ScheduledActivity.Recurrence.NONE, null, null, ScheduledActivity.NO_REMINDER);
 
-        verify(accountability).schedule(eq(owner), eq(date), eq((LocalTime) null), eq((LocalTime) null),
-                eq("All day workshop"), eq("Personal"));
+        verify(accountability).scheduleForActivity(any(ScheduledActivity.class), eq(date));
     }
 }

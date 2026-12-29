@@ -36,6 +36,9 @@ import com.tandem.mobile.notifications.AlarmSoundPreview
 import com.tandem.mobile.notifications.NotificationSoundChoice
 import com.tandem.mobile.notifications.WorkReminderDefaults
 import com.tandem.mobile.notifications.WorkReminderScheduler
+import com.tandem.mobile.notifications.CompletionState
+import com.tandem.mobile.notifications.ReminderCompletionStore
+import com.tandem.mobile.notifications.ReminderCompletionWorker
 import com.tandem.mobile.notifications.WorkReminderSettings
 import java.time.Instant
 import java.time.ZoneId
@@ -149,6 +152,10 @@ internal fun WorkReminderSettingsCard(onRequestNotificationPermission: () -> Uni
     var defaults by remember { mutableStateOf(WorkReminderScheduler.readDefaults(context)) }
     var upcoming by remember { mutableStateOf(WorkReminderScheduler.upcoming(context)) }
     var message by remember { mutableStateOf<String?>(null) }
+    fun failedCompletions() = ReminderCompletionStore.ledger(context).all().filter {
+        it.target.account == WorkReminderScheduler.currentAccountId(context) && it.state == CompletionState.FAILED
+    }
+    var failed by remember { mutableStateOf(failedCompletions()) }
 
     fun save(updated: WorkReminderDefaults) {
         defaults = updated
@@ -319,6 +326,20 @@ internal fun WorkReminderSettingsCard(onRequestNotificationPermission: () -> Uni
             message?.let {
                 Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
             }
+            TextButton(onClick = { failed = failedCompletions() }) { Text("Refresh completion status") }
+            if (failed.isNotEmpty()) {
+                Text("Completions needing attention", style = MaterialTheme.typography.titleSmall)
+                failed.forEach { completion ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(completion.target.key, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                        TextButton(onClick = {
+                            ReminderCompletionWorker.retry(context, completion.operationId)
+                            failed = failedCompletions()
+                            message = "Completion queued for retry."
+                        }) { Text("Retry") }
+                    }
+                }
+            }
             Text(
                 "Next scheduled alerts",
                 style = MaterialTheme.typography.titleSmall,
@@ -389,25 +410,16 @@ internal fun scheduleWorkAlerts(
     startTime: String?,
     endTime: String?,
     settings: WorkReminderSettings,
-    soundChoice: NotificationSoundChoice
+    soundChoice: NotificationSoundChoice,
+    timezone: String? = null
 ) {
-    val parsedDate = date?.take(10)?.let {
-        runCatching { java.time.LocalDate.parse(it) }.getOrNull()
-    }
-    if (parsedDate == null || title.isBlank()) {
+    val zone = runCatching { ZoneId.of(timezone ?: "Asia/Dhaka") }.getOrDefault(ZoneId.of("Asia/Dhaka"))
+    val times = workAlertTimes(date, startTime, endTime, zone)
+    if (times == null || title.isBlank()) {
         WorkReminderScheduler.cancelItem(context, itemKey)
         return
     }
-    val zone = ZoneId.systemDefault()
-    fun millis(time: String?, fallbackHour: Int): Long {
-        val parsed = time?.take(5)?.let {
-            runCatching { java.time.LocalTime.parse(it) }.getOrNull()
-        } ?: java.time.LocalTime.of(fallbackHour, 0)
-        return parsedDate.atTime(parsed).atZone(zone).toInstant().toEpochMilli()
-    }
-    val startMillis = millis(startTime, 9)
-    val endMillis = endTime?.let { millis(it, 10) }?.takeIf { it > startMillis }
-        ?: (startMillis + 60 * 60_000L)
+    val (startMillis, endMillis) = times
     WorkReminderScheduler.scheduleItem(
         context = context,
         itemKey = itemKey,
@@ -416,6 +428,18 @@ internal fun scheduleWorkAlerts(
         endMillis = endMillis,
         settings = settings,
         soundChoice = soundChoice,
-        zone = zone
+        zone = zone,
+        occurrenceDate = date
     )
+}
+
+
+/** Missing or invalid start times never generate alarms. End times are optional. */
+internal fun workAlertTimes(date: String?, start: String?, end: String?, zone: ZoneId): Pair<Long, Long?>? {
+    val day = runCatching { java.time.LocalDate.parse(date?.take(10)) }.getOrNull() ?: return null
+    fun instant(value: String?): Long? = value?.let {
+        runCatching { day.atTime(java.time.LocalTime.parse(it)).atZone(zone).toInstant().toEpochMilli() }.getOrNull()
+    }
+    val first = instant(start) ?: return null
+    return first to instant(end)?.takeIf { it > first }
 }
