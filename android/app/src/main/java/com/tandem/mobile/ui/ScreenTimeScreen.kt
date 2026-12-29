@@ -80,7 +80,10 @@ internal fun ScreenTimeScreen(state: AppState, vm: AppViewModel) {
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
     LaunchedEffect(resumeTick) {
-        if (resumeTick > 0) vm.refreshSharingMe()
+        if (resumeTick > 0) {
+            vm.refreshSharingMe()
+            vm.refreshSharingMembers()
+        }
     }
     val hasUsageAccess = remember(resumeTick) { SharingPermissions.hasUsageAccess(context) }
 
@@ -89,13 +92,15 @@ internal fun ScreenTimeScreen(state: AppState, vm: AppViewModel) {
     val sharingOn = consent?.screenTimeEnabled == true
     val selfId = state.accountId
     val subjectId = state.screenTimeSubjectId ?: selfId
-    val subjects = remember(me, selfId, state.displayName) {
-        val people = linkedMapOf<Long, String>()
-        if (selfId != null) people[selfId] = state.displayName.ifBlank { "You" }
-        me?.safeCanView()
-            ?.filter { "SCREEN_TIME" in it.safeTypes() }
-            ?.forEach { people.putIfAbsent(it.userId, it.safeName()) }
-        people.entries.map { it.key to it.value }
+    // Selector from the unified member list; blocked members stay
+    // selectable so selecting them explains why (not onboarded / no
+    // grant / consent off) instead of hiding them.
+    val subjects = remember(state.sharingMembers, state.role, me?.masterAdmin) {
+        buildPeople(
+            state.sharingMembers,
+            viewerIsMasterAdmin = state.role == "MASTER_ADMIN" ||
+                me?.masterAdmin == true
+        )
     }
     val days = state.screenTimeDays.sortedBy { it.date.orEmpty() }
     val today = LocalDate.now().toString()
@@ -178,11 +183,27 @@ internal fun ScreenTimeScreen(state: AppState, vm: AppViewModel) {
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            subjects.forEach { (userId, name) ->
+            subjects.forEach { person ->
                 FilterChip(
-                    selected = subjectId == userId,
-                    onClick = { vm.loadScreenTime(userId, state.screenTimeRangeDays) },
-                    label = { Text(name + if (userId == selfId) " (you)" else "") },
+                    selected = subjectId == person.userId,
+                    onClick = {
+                        vm.loadScreenTime(person.userId, state.screenTimeRangeDays)
+                    },
+                    label = {
+                        Text(
+                            person.displayName + when {
+                                person.isSelf -> " (you)"
+                                person.accessFor("SCREEN_TIME") ==
+                                    CategoryAccess.NOT_ONBOARDED ->
+                                    " (setup not finished)"
+                                person.accessFor("SCREEN_TIME") ==
+                                    CategoryAccess.CONSENT_OFF -> " (paused)"
+                                person.accessFor("SCREEN_TIME") ==
+                                    CategoryAccess.LOCKED -> " (locked)"
+                                else -> ""
+                            }
+                        )
+                    },
                     modifier = Modifier.heightIn(min = spacing.minTouchTarget)
                 )
             }
@@ -461,6 +482,7 @@ internal fun ScreenTimeScreen(state: AppState, vm: AppViewModel) {
             title = "Your sharing",
             subtitle = "Only this phone's usage, only while you keep it on"
         )
+        OnboardingVisibilityNote(state)
         SharingSwitchRow(
             icon = Icons.Default.Schedule,
             title = "Share my screen time",

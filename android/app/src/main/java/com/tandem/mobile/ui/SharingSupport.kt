@@ -230,7 +230,9 @@ internal fun sharingTypeLabel(type: String): String = when (type) {
 // ---- onboarding + People visibility (pure, unit-tested) ----------------------
 
 /** Onboarding shows once per account on this phone (or until the server
- *  records it done), never before sign-in and never for another account. */
+ *  records it done), never before sign-in and never for another account.
+ *  Existing users therefore get the prompt once after the update; choosing
+ *  "Not now" records only that device prompt, never server onboarding. */
 internal fun shouldShowSharingOnboarding(
     signedIn: Boolean,
     accountId: Long?,
@@ -247,15 +249,56 @@ internal enum class OnboardingStep {
 
 internal val onboardingSteps = OnboardingStep.entries.toList()
 
+/**
+ * The explicit visibility consequence of completing setup, shown on the
+ * welcome and agreement steps and wherever a consent switch could otherwise
+ * complete onboarding silently. Completing setup is the first consent save,
+ * even with both sensitive switches off.
+ */
+internal fun onboardingVisibilityText(masterAdmin: Boolean): String =
+    if (masterAdmin) {
+        "Completing this setup saves your sharing choices. Members can see " +
+            "your tasks, planner, calendar, focus and habits only where you " +
+            "grant them in Sharing access. Your live location and screen " +
+            "time are visible only while your own switches for them stay " +
+            "on, and you can pause or turn them off later in Settings."
+    } else {
+        "Completing this setup makes your tasks, planner, calendar, focus " +
+            "and habits visible to the Master Admin, and to any member the " +
+            "Master Admin grants each category to. Your live location and " +
+            "screen time are different: they are visible only while your " +
+            "own switches for them stay on. You can pause or turn location " +
+            "and screen-time sharing off later in Settings, and Settings " +
+            "shows exactly who can see you."
+    }
+
+/** Consequence line for a sensitive switch whose Android permission is missing. */
+internal fun onboardingPermissionConsequence(
+    type: String,
+    switchOn: Boolean,
+    permissionGranted: Boolean
+): String? = when {
+    !switchOn -> null
+    type == "LOCATION" && !permissionGranted ->
+        "Location switch will be on, but nothing can upload until you allow " +
+            "location permission for TANDEM on this phone."
+    type == "SCREEN_TIME" && !permissionGranted ->
+        "Screen-time switch will be on, but nothing can be read or uploaded " +
+            "until you allow Usage Access for TANDEM on this phone."
+    else -> null
+}
+
 /** Why a category of a person is or is not readable right now. */
 internal enum class CategoryAccess {
     /** Your own data. */
     SELF,
-    /** The admin granted you this category (and consent, where needed, is on or unknown). */
+    /** In the server's viewableTypes for this subject. */
     ALLOWED,
-    /** No grant: the admin has not shared this category with you. */
+    /** Member subject has not completed sharing setup yet. */
+    NOT_ONBOARDED,
+    /** No admin grant for this category (blockedReason NO_GRANT). */
     LOCKED,
-    /** Granted, but the member's own location/screen-time switch is off. */
+    /** Granted (or admin viewer), but the subject's own switch is off. */
     CONSENT_OFF
 }
 
@@ -264,96 +307,97 @@ internal data class PeoplePerson(
     val displayName: String,
     val masterAdmin: Boolean = false,
     val isSelf: Boolean = false,
-    /** Categories the viewer may read, before consent checks. */
+    val viewerIsMasterAdmin: Boolean = false,
+    /** Categories the server says this viewer may read right now. */
+    val viewableTypes: Set<String> = emptySet(),
+    /** Stored admin grants for this viewer -> subject pair. */
     val grantedTypes: Set<String> = emptySet(),
-    val locationConsent: Boolean? = null,
-    val screenTimeConsent: Boolean? = null,
-    val onboardingCompleted: Boolean? = null
+    val onboardingCompleted: Boolean = false,
+    /** NOT_ONBOARDED / NO_GRANT / null, exactly as the server sent it. */
+    val blockedReason: String? = null
 ) {
     fun accessFor(type: String): CategoryAccess = when {
         isSelf -> CategoryAccess.SELF
-        type !in grantedTypes -> CategoryAccess.LOCKED
-        type == "LOCATION" && locationConsent == false -> CategoryAccess.CONSENT_OFF
-        type == "SCREEN_TIME" && screenTimeConsent == false -> CategoryAccess.CONSENT_OFF
-        else -> CategoryAccess.ALLOWED
+        type in viewableTypes -> CategoryAccess.ALLOWED
+        // A member subject who never completed setup is invisible in every
+        // category, grant or not. The admin as subject needs no onboarding:
+        // grants (plus the admin's own sensitive switches) decide.
+        !masterAdmin && !onboardingCompleted -> CategoryAccess.NOT_ONBOARDED
+        // Granted but not viewable can only be the subject's sensitive
+        // switch being off; same for the admin viewer, who needs no grant
+        // for an onboarded member's location/screen time.
+        type in grantedTypes -> CategoryAccess.CONSENT_OFF
+        viewerIsMasterAdmin && !masterAdmin &&
+            (type == "LOCATION" || type == "SCREEN_TIME") ->
+            CategoryAccess.CONSENT_OFF
+        else -> CategoryAccess.LOCKED
     }
 
     fun canRead(type: String): Boolean =
         accessFor(type) == CategoryAccess.SELF || accessFor(type) == CategoryAccess.ALLOWED
 }
 
-/**
- * Builds the People list from what the server already returns.
- *
- * Direction is always viewer -> subject: [canView] rows are subjects the
- * signed-in viewer may read, per category. The Master Admin additionally
- * sees every member (from the admin user list) in every category, with
- * location/screen time still blocked when that member's consent is off.
- * A live point implies a LOCATION grant even if canView lagged behind.
- * Members the viewer has no grant for are not invented: without a server
- * people list the app cannot know they exist, and says so in the UI.
- */
-internal fun buildPeople(
-    selfId: Long?,
-    selfName: String,
-    viewerIsMasterAdmin: Boolean,
-    canView: List<com.tandem.mobile.data.SharingPersonTypesDto>,
-    liveUserIds: Map<Long, String>,
-    adminUsers: List<com.tandem.mobile.data.SharingUserDto>
-): List<PeoplePerson> {
-    val people = linkedMapOf<Long, PeoplePerson>()
-    if (selfId != null) {
-        people[selfId] = PeoplePerson(
-            userId = selfId,
-            displayName = selfName.ifBlank { "You" },
-            masterAdmin = viewerIsMasterAdmin,
-            isSelf = true,
-            grantedTypes = sharingTypeKeys.toSet()
-        )
-    }
-    canView.forEach { row ->
-        if (row.userId <= 0L || row.userId == selfId) return@forEach
-        val existing = people[row.userId]
-        people[row.userId] = PeoplePerson(
-            userId = row.userId,
-            displayName = row.safeName(),
-            masterAdmin = row.masterAdmin || existing?.masterAdmin == true,
-            grantedTypes = (existing?.grantedTypes.orEmpty() +
-                row.safeTypes().map { it.uppercase() }).intersect(sharingTypeKeys.toSet()),
-            locationConsent = row.locationConsent ?: existing?.locationConsent,
-            screenTimeConsent = row.screenTimeConsent ?: existing?.screenTimeConsent,
-            onboardingCompleted = row.onboardingCompleted ?: existing?.onboardingCompleted
-        )
-    }
-    liveUserIds.forEach { (userId, name) ->
-        if (userId <= 0L || userId == selfId) return@forEach
-        val existing = people[userId]
-        people[userId] = (existing ?: PeoplePerson(userId, name)).copy(
-            displayName = existing?.displayName ?: name,
-            grantedTypes = (existing?.grantedTypes.orEmpty() + "LOCATION")
-        )
-    }
-    if (viewerIsMasterAdmin) {
-        adminUsers.forEach { user ->
-            if (user.id <= 0L || user.id == selfId) return@forEach
-            val existing = people[user.id]
-            people[user.id] = PeoplePerson(
-                userId = user.id,
-                displayName = user.safeName(),
-                masterAdmin = user.masterAdmin,
-                grantedTypes = sharingTypeKeys.toSet(),
-                locationConsent = user.locationConsent ?: existing?.locationConsent,
-                screenTimeConsent = user.screenTimeConsent ?: existing?.screenTimeConsent,
-                onboardingCompleted = user.onboardingCompleted ?: existing?.onboardingCompleted
-            )
+/** Plain-language reason a whole member (or one category) is not visible. */
+internal fun peopleBlockedMessage(person: PeoplePerson, type: String? = null): String {
+    val category = type?.let { sharingTypeLabel(it).lowercase() }
+    return when (if (type == null) null else person.accessFor(type)) {
+        CategoryAccess.NOT_ONBOARDED ->
+            "${person.displayName} has not completed sharing setup yet, so " +
+                "nothing of theirs is visible — not even to the Master Admin. " +
+                "They finish it on their own phone; nobody can complete it for them."
+        CategoryAccess.CONSENT_OFF ->
+            "${person.displayName} has turned $category sharing off on their " +
+                "phone, so it is blocked for everyone, the Master Admin included, " +
+                "until they turn it back on."
+        CategoryAccess.LOCKED ->
+            "Not shared with you. The Master Admin has not granted you " +
+                "${person.displayName}'s $category; the admin can grant it in " +
+                "User Management, Sharing access."
+        else -> when (person.blockedReason) {
+            "NOT_ONBOARDED" ->
+                "${person.displayName} has not completed sharing setup yet, so " +
+                    "nothing of theirs is visible — not even to the Master Admin. " +
+                    "They finish it on their own phone."
+            "NO_GRANT" ->
+                "The Master Admin has not granted you any of " +
+                    "${person.displayName}'s data yet. The admin can grant " +
+                    "categories in User Management, Sharing access."
+            else -> "Nothing of ${person.displayName}'s is shared with you right now."
         }
     }
+}
+
+/**
+ * Builds the People/member-selector list from GET sharing/members only.
+ * The server returns everyone pickable with viewable/granted types and the
+ * blocked reason, so the client never invents visibility from canView,
+ * live points or the admin user list.
+ */
+internal fun buildPeople(
+    members: List<com.tandem.mobile.data.SharingMemberDto>,
+    viewerIsMasterAdmin: Boolean
+): List<PeoplePerson> = members
+    .filter { it.userId > 0L }
+    .map { member ->
+        PeoplePerson(
+            userId = member.userId,
+            displayName = member.safeName(),
+            masterAdmin = member.masterAdmin,
+            isSelf = member.self,
+            viewerIsMasterAdmin = viewerIsMasterAdmin,
+            viewableTypes = member.safeViewableTypes()
+                .intersect(sharingTypeKeys.toSet()),
+            grantedTypes = member.safeGrantedTypes()
+                .intersect(sharingTypeKeys.toSet()),
+            onboardingCompleted = member.onboardingCompleted,
+            blockedReason = member.blockedReason
+        )
+    }
     // Self first, then alphabetical: stable selector order across refreshes.
-    return people.values.sortedWith(
+    .sortedWith(
         compareByDescending<PeoplePerson> { it.isSelf }
             .thenBy { it.displayName.lowercase() }
     )
-}
 
 /** One matrix cell lookup; direction is viewer -> subject, never reversed. */
 internal fun sharingGrantAllowed(
@@ -366,7 +410,80 @@ internal fun sharingGrantAllowed(
         it.type.equals(type, ignoreCase = true) && it.allowed
 }
 
-/** "Who can see me", grouped by viewer with every category they may read. */
+/** Effective (actually viewable now) matrix cell, from effectiveAllowed. */
+internal fun sharingEffectiveAllowed(
+    permissions: List<com.tandem.mobile.data.SharingPermissionDto>,
+    viewerId: Long,
+    subjectId: Long,
+    type: String
+): Boolean = permissions.any {
+    it.viewerId == viewerId && it.subjectId == subjectId &&
+        it.type.equals(type, ignoreCase = true) && it.effectiveAllowed
+}
+
+/**
+ * Why a matrix cell is or is not effective right now, for the admin screen.
+ * Null when the plain toggle already tells the whole story.
+ */
+internal fun matrixCellNote(
+    viewer: com.tandem.mobile.data.SharingUserDto,
+    subject: com.tandem.mobile.data.SharingUserDto,
+    type: String,
+    allowed: Boolean,
+    effectiveAllowed: Boolean
+): String? = when {
+    effectiveAllowed && !allowed ->
+        "Visible to the Master Admin without a grant (setup completed" +
+            if (type == "LOCATION" || type == "SCREEN_TIME") {
+                " and the member's switch is on)."
+            } else {
+                ")."
+            }
+    allowed && !effectiveAllowed && !subject.masterAdmin &&
+        !subject.onboardingCompleted ->
+        "Granted, but not visible yet: ${subject.safeName()} has not " +
+            "completed sharing setup on their phone."
+    allowed && !effectiveAllowed && type == "LOCATION" ->
+        "Granted, but not visible: ${subject.safeName()}'s location switch is off."
+    allowed && !effectiveAllowed && type == "SCREEN_TIME" ->
+        "Granted, but not visible: ${subject.safeName()}'s screen-time switch is off."
+    allowed && effectiveAllowed -> "Visible now."
+    else -> null
+}
+
+/** Save confirmation that never claims more than effectiveAllowed allows. */
+internal fun sharingPermissionNotice(
+    viewerName: String,
+    subjectName: String,
+    type: String,
+    allowed: Boolean,
+    effectiveAllowed: Boolean
+): String {
+    val label = sharingTypeLabel(type).lowercase()
+    return when {
+        allowed && effectiveAllowed ->
+            "Saved: $viewerName can now view $subjectName's $label."
+        allowed ->
+            "Saved: $viewerName is granted $subjectName's $label, but cannot " +
+                "see it yet — the subject has not completed setup or their " +
+                "own switch for it is off."
+        effectiveAllowed ->
+            "Saved: the grant for $subjectName's $label was removed, but " +
+                "$viewerName can still view it as Master Admin while setup " +
+                "is completed" +
+                if (type == "LOCATION" || type == "SCREEN_TIME") {
+                    " and the member's switch is on."
+                } else {
+                    "."
+                }
+        else ->
+            "Saved: $viewerName can no longer view $subjectName's $label."
+    }
+}
+
+/** "Who can see me", grouped by viewer with every category they may read.
+ *  sharing/me viewer types are already effective (grant + onboarding +
+ *  sensitive consent applied server-side). */
 internal fun whoCanSeeMe(
     viewers: List<com.tandem.mobile.data.SharingPersonTypesDto>
 ): List<Pair<String, List<String>>> = viewers
@@ -378,3 +495,91 @@ internal fun whoCanSeeMe(
     }
     .filter { it.second.isNotEmpty() }
     .sortedBy { it.first.lowercase() }
+
+/** Empty "who can see me" explanation, distinguishing not-onboarded. */
+internal fun whoCanSeeMeEmptyMessage(
+    masterAdmin: Boolean,
+    onboardingCompleted: Boolean,
+    locationEnabled: Boolean,
+    screenTimeEnabled: Boolean
+): String = when {
+    !masterAdmin && !onboardingCompleted ->
+        "Nobody yet — you have not completed sharing setup, so none of your " +
+            "data is visible to the Master Admin or any member. Complete " +
+            "Permissions & sharing setup below to change that."
+    masterAdmin && !locationEnabled && !screenTimeEnabled ->
+        "Nobody right now. Members see your data only where you grant it in " +
+            "Sharing access, and your location/screen time only while your " +
+            "own switches are on."
+    else ->
+        "Nobody right now. The Master Admin chooses who may view each " +
+            "member, category by category, and location/screen time only " +
+            "while your own switches are on."
+}
+
+// ---- admin moderation (pure, unit-tested) ------------------------------------
+
+/** Categories the Master Admin can clear per member. Calendar is derived
+ *  from tasks/planner, so it has no clear of its own; its entries delete
+ *  through their underlying category. */
+internal val adminDataCategories = listOf(
+    "TASKS", "PLANNER", "FOCUS", "HABITS", "LOCATION", "SCREEN_TIME",
+    "JOURNAL", "KNOWLEDGE", "TIME_TRACKING", "GOALS", "ROUTINES"
+)
+
+internal fun adminDataCategoryLabel(category: String): String = when (category) {
+    "LOCATION" -> "Location history"
+    "JOURNAL" -> "Journal"
+    "KNOWLEDGE" -> "Knowledge"
+    "TIME_TRACKING" -> "Time tracking"
+    "GOALS" -> "Goals"
+    "ROUTINES" -> "Routines"
+    else -> sharingTypeLabel(category)
+}
+
+/** Only the Master Admin ever sees delete-others controls. */
+internal fun canAdminModerate(viewerIsMasterAdmin: Boolean): Boolean =
+    viewerIsMasterAdmin
+
+/** Calendar entries delete through the category that owns the entry. */
+internal fun adminDeleteCategoryForCalendarEntry(entryType: String?): String? =
+    when (entryType?.uppercase()) {
+        "TASK", "TASKS" -> "TASKS"
+        "PLANNER" -> "PLANNER"
+        else -> null
+    }
+
+/** Confirmation copy: member, category, count if known, irreversible. */
+internal fun adminDeleteConfirmationText(
+    memberName: String,
+    category: String,
+    itemLabel: String?,
+    knownCount: Int?
+): String {
+    val label = adminDataCategoryLabel(category).lowercase()
+    return if (itemLabel != null) {
+        "Delete \"$itemLabel\" from $memberName's $label? This is permanent " +
+            "and cannot be undone."
+    } else {
+        val count = knownCount?.let {
+            " At least $it item(s) are currently visible; stored data " +
+                "beyond what is shown here is deleted too."
+        } ?: ""
+        "Delete all of $memberName's $label data?$count This is permanent " +
+            "and cannot be undone. The account itself is not deleted."
+    }
+}
+
+internal fun adminDeleteSuccessText(
+    memberName: String,
+    category: String,
+    itemLabel: String?,
+    deletedCount: Int
+): String {
+    val label = adminDataCategoryLabel(category).lowercase()
+    return if (itemLabel != null) {
+        "Deleted \"$itemLabel\" from $memberName's $label."
+    } else {
+        "Deleted $deletedCount item(s) from $memberName's $label."
+    }
+}
