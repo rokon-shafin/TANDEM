@@ -105,7 +105,7 @@ class AppUpdateController(
 
     val badge: Boolean get() = badgeVisible(offer)
 
-    fun setAutoCheck(enabled: Boolean) {
+    fun updateAutoCheck(enabled: Boolean) {
         autoCheck = enabled
         store.autoCheckEnabled = enabled
     }
@@ -611,7 +611,7 @@ fun AppUpdateSettingsSection(controller: AppUpdateController) {
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                Switch(checked = controller.autoCheck, onCheckedChange = { controller.setAutoCheck(it) })
+                Switch(checked = controller.autoCheck, onCheckedChange = { controller.updateAutoCheck(it) })
             }
             Spacer(Modifier.height(2.dp))
         }
