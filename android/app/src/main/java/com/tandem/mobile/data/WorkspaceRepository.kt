@@ -123,15 +123,34 @@ class WorkspaceRepository(private val api: TandemApi, private val vault: Session
     }
     suspend fun tasks(query: String = "", status: String? = null, page: Int = 0): PageDto<TaskDto> = withContext(Dispatchers.IO) {
         val account = vault.read()?.accountId ?: throw IllegalStateException("Sign in again to continue.")
-        runCatching { api.tasks(query, status, page).also { cache.replaceModule(account, CACHE_TASKS, it.items, { r -> r.ownerId }, { r -> r.id }) } }
-            .getOrElse { failure ->
-                if (failure !is IOException) throw failure
+        offlineFallback(
+            remote = { api.tasks(query, status, page).also { cache.replaceModule(account, CACHE_TASKS, it.items, { r -> r.ownerId }, { r -> r.id }) } },
+            cached = {
                 val cached = cache.read(account, CACHE_TASKS).map { gson.fromJson(it.payload, TaskDto::class.java) }.filter { query.isBlank() || it.title.contains(query, true) || it.category.contains(query, true) }
                 PageDto(cached, page, cached.size, cached.size.toLong(), if (cached.isEmpty()) 0 else 1)
-            }
+            },
+        )
     }
-    suspend fun planner(date: String): List<PlannerDto> = api.planner(date).also { rows -> vault.read()?.accountId?.let { account -> cache.replaceModule(account, CACHE_PLANNER, rows, { it.ownerId }, { it.id }) } }
-    suspend fun plannerRange(from: String, to: String): List<PlannerDto> = api.plannerRange(from, to).also { rows -> vault.read()?.accountId?.let { account -> cache.replaceModule(account, CACHE_PLANNER, rows, { it.ownerId }, { "${it.id}:${it.date}" }) } }
+    suspend fun planner(date: String): List<PlannerDto> {
+        val account = vault.read()?.accountId
+        return offlineFallback(
+            remote = { api.planner(date).also { rows -> account?.let { cache.replaceModule(it, CACHE_PLANNER, rows, { r -> r.ownerId }, { r -> r.id }) } } },
+            cached = {
+                if (account == null) throw IllegalStateException("Sign in again to continue.")
+                plannerForDate(cache.read(account, CACHE_PLANNER).map { gson.fromJson(it.payload, PlannerDto::class.java) }, date)
+            },
+        )
+    }
+    suspend fun plannerRange(from: String, to: String): List<PlannerDto> {
+        val account = vault.read()?.accountId
+        return offlineFallback(
+            remote = { api.plannerRange(from, to).also { rows -> account?.let { cache.replaceModule(it, CACHE_PLANNER, rows, { r -> r.ownerId }, { r -> "${r.id}:${r.date}" }) } } },
+            cached = {
+                if (account == null) throw IllegalStateException("Sign in again to continue.")
+                plannerForRange(cache.read(account, CACHE_PLANNER).map { gson.fromJson(it.payload, PlannerDto::class.java) }, from, to)
+            },
+        )
+    }
     suspend fun accountability(from: String, to: String): List<AccountabilityDto> = api.accountability(from, to)
     suspend fun accountabilityEvents(id: String): List<AccountabilityEventDto> = api.accountabilityEvents(id)
     suspend fun respondAccountability(id: String, outcome: String) =
@@ -140,7 +159,16 @@ class WorkspaceRepository(private val api: TandemApi, private val vault: Session
         idempotent("cancelAccountability:$id") { op -> api.accountabilityCancel(op, id) }
     suspend fun plannerOwners(): List<PlannerOwnerOption> = api.plannerOwners()
     suspend fun plannerSuggestions(date: String): List<PlannerSuggestionDto> = api.plannerSuggestions(date)
-    suspend fun habits(): List<HabitDto> = api.habits().also { rows -> vault.read()?.accountId?.let { account -> cache.replaceModule(account, CACHE_HABITS, rows, { it.ownerId }, { it.id }) } }
+    suspend fun habits(): List<HabitDto> {
+        val account = vault.read()?.accountId
+        return offlineFallback(
+            remote = { api.habits().also { rows -> account?.let { cache.replaceModule(it, CACHE_HABITS, rows, { r -> r.ownerId }, { r -> r.id }) } } },
+            cached = {
+                if (account == null) throw IllegalStateException("Sign in again to continue.")
+                cache.read(account, CACHE_HABITS).map { gson.fromJson(it.payload, HabitDto::class.java) }.distinctBy { it.id }
+            },
+        )
+    }
     suspend fun habitOwners(): List<PlannerOwnerOption> = api.habitOwners()
     suspend fun routines(): List<RoutineDto> = api.routines()
     suspend fun apiFocus(): FocusSummary = api.focus()
