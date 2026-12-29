@@ -42,8 +42,8 @@ interface TandemApi {
     @DELETE("api/v1/planner/{id}") suspend fun deletePlanner(@Header("X-Service-Operation-ID") operationId: String, @Path("id") id: Long): Response<Unit>
     @GET("api/v1/accountability") suspend fun accountability(@Query("from") from: String, @Query("to") to: String): List<AccountabilityDto>
     @GET("api/v1/accountability/{id}/events") suspend fun accountabilityEvents(@Path("id") id: String): List<AccountabilityEventDto>
-    @POST("api/v1/accountability/{id}/response") suspend fun accountabilityResponse(@Path("id") id: String, @Body request: AccountabilityResponse): Response<AccountabilityDto>
-    @POST("api/v1/accountability/{id}/cancel") suspend fun accountabilityCancel(@Path("id") id: String): Response<AccountabilityDto>
+    @POST("api/v1/accountability/{id}/response") suspend fun accountabilityResponse(@Header("X-Service-Operation-ID") operationId: String, @Path("id") id: String, @Body request: AccountabilityResponse): Response<AccountabilityDto>
+    @POST("api/v1/accountability/{id}/cancel") suspend fun accountabilityCancel(@Header("X-Service-Operation-ID") operationId: String, @Path("id") id: String): Response<AccountabilityDto>
     @GET("api/v1/habits") suspend fun habits(): List<HabitDto>
     @GET("api/v1/habits/owners") suspend fun habitOwners(): List<PlannerOwnerOption>
     @POST("api/v1/habits/owners/{ownerId}") suspend fun createHabitForOwner(@Header("X-Service-Operation-ID") operationId: String, @Path("ownerId") ownerId: Long, @Body request: HabitCreate): Long
