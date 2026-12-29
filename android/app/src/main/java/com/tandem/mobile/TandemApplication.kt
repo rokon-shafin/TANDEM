@@ -12,6 +12,7 @@ import androidx.work.WorkManager
 import com.tandem.mobile.notifications.NotificationPollWorker
 import com.tandem.mobile.notifications.WorkReminderScheduler
 import com.tandem.mobile.notifications.PushTokenRegistrationWorker
+import com.tandem.mobile.notifications.runIsolatedRecoverySteps
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -42,8 +43,17 @@ class TandemApplication : Application() {
             tokens, AccountCache(db.cache(), Gson(), db)
         ) { WorkReminderScheduler.cancelAll(this) }
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
-            com.tandem.mobile.notifications.ReminderCompletionWorker.recover(this@TandemApplication)
-            WorkReminderScheduler.rescheduleAll(this@TandemApplication)
+            // Isolated: a completion-ledger failure must not block work-alarm restore.
+            runIsolatedRecoverySteps(
+                listOf(
+                    "completion_recovery" to {
+                        com.tandem.mobile.notifications.ReminderCompletionWorker.recover(this@TandemApplication)
+                    },
+                    "work_alarm_restore" to { WorkReminderScheduler.rescheduleAll(this@TandemApplication) }
+                )
+            ) { step, failure ->
+                android.util.Log.w("TandemStartup", "recovery_step_failed step=$step type=${failure.javaClass.simpleName}")
+            }
         }
         PushTokenRegistrationWorker.enqueue(this)
         val work = WorkManager.getInstance(this)
@@ -56,7 +66,10 @@ class TandemApplication : Application() {
             .setConstraints(constraints)
             .build()
         work.enqueueUniquePeriodicWork("tandem-notification-poll-v2", ExistingPeriodicWorkPolicy.KEEP, refresh)
-        resumeSharingIfConsented()
+        // Isolated from the recovery steps above so sharing still resumes.
+        runIsolatedRecoverySteps(listOf("sharing_resume" to { resumeSharingIfConsented() })) { step, failure ->
+            android.util.Log.w("TandemStartup", "recovery_step_failed step=$step type=${failure.javaClass.simpleName}")
+        }
     }
 
     /** OpenStreetMap (osmdroid) configuration: user agent and cache locations. */

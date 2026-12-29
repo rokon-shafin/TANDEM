@@ -107,4 +107,138 @@ class ReminderCompletionLedgerTest {
         ledger.forgetSynced(target)
         assertTrue(ledger.all().isEmpty())
     }
+
+    // --- Corrupt / incompatible payload recovery (issue 3) ---
+
+    private fun ledgerOver(initial: String?, quarantined: MutableList<String> = mutableListOf()): Pair<CompletionLedger, () -> String?> {
+        var stored = initial
+        val ledger = CompletionLedger({ stored }, { stored = it }, { "operation-${++ids}" }, { quarantined += it })
+        return ledger to { stored }
+    }
+
+    @Test fun corruptJsonIsQuarantinedResetAndNeverThrows() {
+        val quarantined = mutableListOf<String>()
+        val (ledger, stored) = ledgerOver("{not json", quarantined)
+        assertTrue(ledger.all().isEmpty())
+        assertEquals(listOf("{not json"), quarantined)
+        assertEquals("[]", stored())
+        // The ledger is usable again immediately (Done/settings/alarm paths).
+        val record = ledger.begin(target)
+        assertEquals(record, ledger.find(record.operationId))
+        assertTrue(ledger.suppresses(target))
+    }
+
+    @Test fun wrongTypesAndIncompatibleSchemasResetToEmpty() {
+        val badPayloads = listOf(
+            "\"just a string\"",
+            "{\"records\":[]}",
+            "[42]",
+            // account as string (Gson would coerce), key as number, state unknown
+            "[{\"target\":{\"account\":\"1\",\"key\":\"planner:7\",\"date\":\"2026-12-29\"},\"operationId\":\"op\",\"state\":\"PENDING\",\"updatedAtMillis\":1}]",
+            "[{\"target\":{\"account\":1,\"key\":7,\"date\":\"2026-12-29\"},\"operationId\":\"op\",\"state\":\"PENDING\",\"updatedAtMillis\":1}]",
+            "[{\"target\":{\"account\":1,\"key\":\"planner:7\",\"date\":\"2026-12-29\"},\"operationId\":\"op\",\"state\":\"DONE\",\"updatedAtMillis\":1}]",
+            // fractional / negative / missing fields
+            "[{\"target\":{\"account\":1.5,\"key\":\"planner:7\",\"date\":\"2026-12-29\"},\"operationId\":\"op\",\"state\":\"PENDING\",\"updatedAtMillis\":1}]",
+            "[{\"target\":{\"account\":0,\"key\":\"planner:7\",\"date\":\"2026-12-29\"},\"operationId\":\"op\",\"state\":\"PENDING\",\"updatedAtMillis\":-1}]",
+            "[{\"target\":{\"account\":1,\"key\":\"planner:7\",\"date\":\"2026-12-29\"},\"operationId\":\"op\",\"updatedAtMillis\":1}]",
+            // unknown field = incompatible schema
+            "[{\"target\":{\"account\":1,\"key\":\"planner:7\",\"date\":\"2026-12-29\"},\"operationId\":\"op\",\"state\":\"PENDING\",\"updatedAtMillis\":1,\"extra\":true}]",
+            // planner without a date, blank operation id, duplicate operation
+            "[{\"target\":{\"account\":1,\"key\":\"planner:7\"},\"operationId\":\"op\",\"state\":\"PENDING\",\"updatedAtMillis\":1}]",
+            "[{\"target\":{\"account\":1,\"key\":\"task:7\"},\"operationId\":\" \",\"state\":\"PENDING\",\"updatedAtMillis\":1}]"
+        )
+        badPayloads.forEach { payload ->
+            val quarantined = mutableListOf<String>()
+            val (ledger, stored) = ledgerOver(payload, quarantined)
+            assertTrue("payload should reset: $payload", ledger.all().isEmpty())
+            assertEquals(listOf(payload), quarantined)
+            assertEquals("[]", stored())
+            assertFalse(ledger.suppresses(target))
+            ledger.pruneSynced()
+            ledger.forgetSynced(target)
+            assertNull(ledger.find("op"))
+        }
+    }
+
+    @Test fun nullNestedFieldsResetToEmpty() {
+        val badPayloads = listOf(
+            "[null]",
+            "[{\"target\":null,\"operationId\":\"op\",\"state\":\"PENDING\",\"updatedAtMillis\":1}]",
+            "[{\"target\":{\"account\":null,\"key\":\"planner:7\",\"date\":\"2026-12-29\"},\"operationId\":\"op\",\"state\":\"PENDING\",\"updatedAtMillis\":1}]",
+            "[{\"target\":{\"account\":1,\"key\":null,\"date\":\"2026-12-29\"},\"operationId\":\"op\",\"state\":\"PENDING\",\"updatedAtMillis\":1}]",
+            "[{\"target\":{\"account\":1,\"key\":\"planner:7\",\"date\":\"2026-12-29\"},\"operationId\":null,\"state\":\"PENDING\",\"updatedAtMillis\":1}]",
+            "[{\"target\":{\"account\":1,\"key\":\"planner:7\",\"date\":\"2026-12-29\"},\"operationId\":\"op\",\"state\":null,\"updatedAtMillis\":1}]",
+            "[{\"target\":{\"account\":1,\"key\":\"planner:7\",\"date\":null},\"operationId\":\"op\",\"state\":\"PENDING\",\"updatedAtMillis\":1}]"
+        )
+        badPayloads.forEach { payload ->
+            val (ledger, stored) = ledgerOver(payload)
+            assertTrue("payload should reset: $payload", ledger.all().isEmpty())
+            assertEquals("[]", stored())
+        }
+    }
+
+    @Test fun validRecordsRoundTripExactly() {
+        val taskTarget = CompletionTarget.create(2, "task:9", null)!!
+        val records = listOf(
+            ReminderCompletion(target, "op-1", CompletionState.PENDING, null, 1_700_000_000_000L),
+            ReminderCompletion(taskTarget, "op-2", CompletionState.FAILED, 422, 1_700_000_100_000L),
+            ReminderCompletion(CompletionTarget.create(3, "planner:8", "2026-12-30")!!, "op-3", CompletionState.SYNCED, null, 0L)
+        )
+        val (writer, stored) = ledgerOver(null)
+        records.forEach { writer.begin(it.target) }
+        // Rewrite with the exact records (begin stamps its own ids/times).
+        val (ledger, _) = ledgerOver(com.google.gson.Gson().toJson(records))
+        assertEquals(records, ledger.all())
+        assertEquals(records[1], ledger.find("op-2"))
+        assertTrue(ledger.suppresses(target))
+        assertFalse(ledger.suppresses(records[2].target))
+        assertNotNull(stored())
+    }
+
+    @Test fun quarantineIsBoundedAndReadFailureResets() {
+        val quarantined = mutableListOf<String>()
+        val huge = "[" + "x".repeat(50_000)
+        val (ledger, stored) = ledgerOver(huge, quarantined)
+        assertTrue(ledger.all().isEmpty())
+        assertEquals(1, quarantined.size)
+        assertTrue(quarantined.single().length <= 8_192)
+        assertEquals("[]", stored())
+
+        var resetTo: String? = null
+        val throwingRead = CompletionLedger(
+            { throw ClassCastException("stored type changed") },
+            { resetTo = it },
+            { "operation-x" },
+            { quarantined += it }
+        )
+        assertTrue(throwingRead.all().isEmpty())
+        assertEquals("[]", resetTo)
+    }
+
+    @Test fun recoveryStepsAreIsolatedFromEachOther() {
+        val ran = mutableListOf<String>()
+        val failures = mutableListOf<String>()
+        runIsolatedRecoverySteps(
+            listOf(
+                "completion_recovery" to { throw IllegalStateException("corrupt ledger") },
+                "work_alarm_restore" to { ran += "alarms" },
+                "sharing_resume" to { ran += "sharing" }
+            )
+        ) { step, _ -> failures += step }
+        assertEquals(listOf("alarms", "sharing"), ran)
+        assertEquals(listOf("completion_recovery"), failures)
+    }
+
+    @Test fun oneRecordRecoveryFailureDoesNotBlockOthers() {
+        val records = listOf(
+            ReminderCompletion(target, "op-bad", CompletionState.PENDING, null, 1L),
+            ReminderCompletion(CompletionTarget.create(1, "task:5", null)!!, "op-good", CompletionState.PENDING, null, 2L)
+        )
+        val queued = mutableListOf<String>()
+        recoverCompletionRecords(records, { record ->
+            if (record.operationId == "op-bad") throw IllegalStateException("enqueue failed")
+            queued += record.operationId
+        }, { fail("Unexpected failure") }, { fail("Unexpected receipt") })
+        assertEquals(listOf("op-good"), queued)
+    }
 }
