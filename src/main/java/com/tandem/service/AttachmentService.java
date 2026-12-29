@@ -154,6 +154,30 @@ public class AttachmentService {
         return attachment.getTask().getId();
     }
 
+    /**
+     * Deletes the stored files for attachment rows removed by admin
+     * moderation, after the surrounding transaction commits so a rollback
+     * never loses a file whose row survives. Names that would escape the
+     * upload directory are skipped.
+     */
+    public void deleteStoredFilesAfterCommit(java.util.Collection<String> storedNames) {
+        if (storedNames == null || storedNames.isEmpty()) return;
+        java.util.List<Path> files = new java.util.ArrayList<>();
+        for (String storedName : storedNames) {
+            if (storedName == null || storedName.isBlank()) continue;
+            Path file = root.resolve(storedName).normalize();
+            if (file.startsWith(root)) files.add(file);
+        }
+        if (files.isEmpty()) return;
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override public void afterCommit() { files.forEach(AttachmentService.this::deleteQuietly); }
+            });
+        } else {
+            files.forEach(this::deleteQuietly);
+        }
+    }
+
     public record Download(String filename, String mediaType, long size, Path path) { }
 
     private byte[] content(MultipartFile file) {

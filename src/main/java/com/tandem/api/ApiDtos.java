@@ -196,6 +196,13 @@ public final class ApiDtos {
 
     public record TemporaryPasswordDto(String temporaryPassword, boolean mustChangePassword) { }
 
+    /** Primary-row counts per moderation category; numbers only, never content. */
+    public record AdminDataCountsDto(Long userId, java.util.Map<String, Long> counts) { }
+
+    /** Result of an admin category clear or single-item delete. */
+    public record AdminDataDeleteDto(Long userId, String category, String itemId,
+                                     long deletedCount) { }
+
     // ---- overview ------------------------------------------------------------
 
     public record DashboardTaskSummary(long total, long completed, long pending, long inProgress,
