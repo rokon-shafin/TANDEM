@@ -76,8 +76,12 @@ internal fun SharingConsentSync(state: AppState) {
         val consent = me.safeConsent()
         SharingStore(context).bind(accountId, consent.locationEnabled, consent.screenTimeEnabled)
         if (consent.locationEnabled) {
-            if (SharingPermissions.hasForegroundLocation(context)) {
-                LocationSharingService.start(context, accountId)
+            if (SharingPermissions.hasForegroundLocation(context) &&
+                !LocationSharingService.start(context, accountId)
+            ) {
+                // Android refused the start (background restrictions); the
+                // Location screen retries on resume and tells the user.
+                android.util.Log.w("TandemSharing", "location_start_refused_in_sync")
             }
         } else {
             LocationSharingService.stop(context)

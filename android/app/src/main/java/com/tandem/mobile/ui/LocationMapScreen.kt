@@ -136,6 +136,19 @@ internal fun LocationMapScreen(state: AppState, vm: AppViewModel) {
     var onboardingOpen by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
 
+    // If a background start was refused earlier, retry while the user is
+    // looking at this screen and consent + permission both hold. start()
+    // re-checks eligibility and never throws.
+    LaunchedEffect(resumed, sharingOn, hasForeground) {
+        if (resumed && sharingOn && hasForeground) {
+            val accountId = state.accountId
+            if (accountId != null && !LocationSharingService.start(context, accountId)) {
+                message = "Sharing is on, but Android would not start it yet. " +
+                    "Check location permission, then reopen this screen."
+            }
+        }
+    }
+
     val liveById = state.liveLocations.associateBy { it.userId }
     val selected: LiveLocationDto? = selectedUserId?.let { liveById[it] }
     LaunchedEffect(selectedUserId, trailHours) {
@@ -169,11 +182,16 @@ internal fun LocationMapScreen(state: AppState, vm: AppViewModel) {
 
     fun turnSharingOn() {
         message = null
+        // Do NOT start the service here: consent saves asynchronously and
+        // SharingConsentSync mirrors it into SharingStore, then starts the
+        // service. Starting immediately raced that save — the service saw
+        // consent still off, stopped before startForeground(), and Android
+        // crashed the app (ForegroundServiceDidNotStartInTimeException).
+        // If the save fails, the switch stays off and the error toast shows.
         vm.setSharingConsent(
             locationEnabled = true,
             screenTimeEnabled = consent?.screenTimeEnabled == true
         )
-        state.accountId?.let { LocationSharingService.start(context, it) }
     }
     fun pauseSharing() {
         LocationSharingService.stop(context)
