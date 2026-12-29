@@ -32,6 +32,9 @@ class ReminderCompletionWorker(context: Context, params: WorkerParameters) : Cor
             if (!reminderBelongsTo(account, app.tokens.read()?.accountId)) return Result.failure()
             val target = CompletionTarget.create(account, inputData.getString("key") ?: return Result.failure(),
                 inputData.getString("date")) ?: return Result.failure()
+            // Legacy work for an operation the user has since superseded by
+            // rescheduling/reopening must not start a new completion cycle.
+            if (ledger.findByTarget(target)?.state == CompletionState.SUPERSEDED) return Result.success()
             ledger.begin(target).also { WorkReminderScheduler.cancelOccurrence(applicationContext, target) }.operationId
         }
         val record = ledger.find(id) ?: return Result.success()
@@ -39,6 +42,9 @@ class ReminderCompletionWorker(context: Context, params: WorkerParameters) : Cor
         if (!reminderBelongsTo(target.account, app.tokens.read()?.accountId)) return Result.failure()
         if (record.state == CompletionState.FAILED) return Result.failure()
         if (record.state == CompletionState.SYNCED) return Result.success()
+        // Superseded by an explicit reschedule/reopen: never submit, and do
+        // not cancel the rescheduled item's new alert.
+        if (record.state == CompletionState.SUPERSEDED) return Result.success()
         val source = reminderSource(target.key) ?: return Result.failure()
         var status: Int? = null
         val outcome = completionAttempt(ledger, id) {
@@ -57,6 +63,12 @@ class ReminderCompletionWorker(context: Context, params: WorkerParameters) : Cor
                 Result.success()
             }
             CompletionResult.RETRY -> Result.retry()
+            CompletionResult.SUPERSEDED -> {
+                // Rechecked immediately before submit (or superseded in
+                // flight): the new occurrence and its alert stay untouched.
+                CompletionRetryNotification.cancel(applicationContext, id)
+                Result.success()
+            }
             CompletionResult.FAILED -> {
                 CompletionRetryNotification.show(applicationContext, id)
                 Result.failure()
@@ -96,6 +108,35 @@ class ReminderCompletionWorker(context: Context, params: WorkerParameters) : Cor
             WorkReminderScheduler.cancelOccurrence(context, record.target)
             CompletionRetryNotification.cancel(context, record.operationId)
             // Keep a short synchronized receipt to absorb delayed duplicate Done actions.
+        }
+
+        /** Cancel one operation's queued WorkManager work and retry notification. */
+        fun cancelWork(context: Context, id: String) {
+            WorkManager.getInstance(context).cancelUniqueWork("reminder-complete:$id")
+            CompletionRetryNotification.cancel(context, id)
+        }
+
+        /**
+         * Explicit reschedule (date/time moved) or task reopen: tombstone the
+         * item's old completion in every state and cancel its queued work,
+         * so the new alert is not suppressed and the old worker cannot
+         * complete the rescheduled/reopened item.
+         */
+        fun supersedeItem(context: Context, itemKey: String) {
+            val account = WorkReminderScheduler.currentAccountId(context)
+            if (account <= 0 || reminderSource(itemKey) == null) return
+            supersedeCompletionForItem(ReminderCompletionStore.ledger(context), account, itemKey) { id ->
+                cancelWork(context, id)
+            }
+        }
+
+        /** Explicit reopen of one planner occurrence; other occurrences keep their completions. */
+        fun supersedeOccurrence(context: Context, itemKey: String, date: String?) {
+            val account = WorkReminderScheduler.currentAccountId(context)
+            val target = CompletionTarget.create(account, itemKey, date) ?: return
+            supersedeCompletionForOccurrence(ReminderCompletionStore.ledger(context), target) { id ->
+                cancelWork(context, id)
+            }
         }
 
         fun begin(context: Context, target: CompletionTarget) {
