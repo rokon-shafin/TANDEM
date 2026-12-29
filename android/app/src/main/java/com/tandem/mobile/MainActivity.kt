@@ -12,7 +12,6 @@ import androidx.activity.viewModels
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
@@ -105,7 +104,11 @@ class MainActivity : ComponentActivity() {
     val appearanceSettings = remember(state.deviceAppearance) {
         state.deviceAppearance.let { TandemSettings(it.theme, it.accent, it.background, it.compact, it.reduceMotion) }
     }
-    TandemTheme(appearanceSettings) {
+    // Preview screens open on the plain page ground with a plain appbar;
+    // only Focus (and login) keep a hero band. The status bar follows.
+    val plainTop = state.signedIn && state.accessLoaded &&
+        state.navigationModule != "Focus"
+    TandemTheme(appearanceSettings, plainTop = plainTop) {
         TandemAppBackground {
         Surface(Modifier.fillMaxSize(), color = Color.Transparent) {
             Box(Modifier.fillMaxSize()) {
@@ -453,7 +456,7 @@ class MainActivity : ComponentActivity() {
         // so there the tiles take surface colours — white frosted icons would
         // vanish on the light ground. Gradient mode keeps the frosted tiles,
         // because its ground is deep.
-        val plainTodayTop = selectedRoute == "today" && !moreOpen &&
+        val plainTodayTop = selectedRoute != "focus" &&
             appearance.mode != TandemColorMode.GRADIENT
         val overlayTileColor = if (plainTodayTop) MaterialTheme.colorScheme.surface else Color.White.copy(alpha = .18f)
         val overlayTileBorder = if (plainTodayTop) MaterialTheme.colorScheme.outlineVariant else Color.White.copy(alpha = .30f)
@@ -472,7 +475,7 @@ class MainActivity : ComponentActivity() {
                         "GRADIENT" -> Icons.Default.Palette
                         else -> Icons.Default.SettingsBrightness
                     }
-                    Icon(themeIcon, contentDescription = "Change appearance · ${theme.lowercase()}", tint = overlayIconTint, modifier = Modifier.size(21.dp))
+                    Icon(themeIcon, contentDescription = "Change light/dark mode · ${theme.lowercase()}", tint = overlayIconTint, modifier = Modifier.size(21.dp))
                 }
             }
             if (visibleModules.any { it.label == "Notifications" }) Surface(shape = RoundedCornerShape(14.dp), color = overlayTileColor, border = BorderStroke(1.dp, overlayTileBorder)) {
@@ -707,11 +710,10 @@ class MainActivity : ComponentActivity() {
 
 
 @Composable private fun ModuleHeading(title: String, subtitle: String? = null, modifier: Modifier = Modifier) {
-    // Preview opens every module with the gradient hero band: kicker, big title, one-line
-    // subtitle and a frosted icon tile. Full-bleed is done with a layout modifier widening
-    // past the page padding — never negative padding (Compose crashes on that).
-    val pagePadding = LocalTandemSpacing.current.pagePadding
-    val tokens = rememberTandemSurfaceTokens()
+    // Preview plain appbar: kicker + title + subtitle on the page ground,
+    // in the same row as the overlaid action tiles (end reserve keeps type
+    // clear of them). The old full-bleed gradient hero band was not in the
+    // approved preview and made every screen look unchanged.
     val kicker = when (title) {
         "Today" -> "Your day"
         "More" -> "TANDEM"
@@ -729,33 +731,14 @@ class MainActivity : ComponentActivity() {
         "Screen Time" -> "Sharing"
         else -> "TANDEM"
     }
-    TandemHero(
-        modifier.layout { measurable, constraints ->
-            val extra = pagePadding.roundToPx() * 2
-            val placeable = measurable.measure(
-                constraints.copy(
-                    minWidth = constraints.maxWidth + extra,
-                    maxWidth = constraints.maxWidth + extra
-                )
-            )
-            layout(constraints.maxWidth, placeable.height) { placeable.place(-extra / 2, 0) }
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Spacer(Modifier.height(WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 10.dp))
+        Column(Modifier.fillMaxWidth().padding(end = 150.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(kicker.uppercase(), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, letterSpacing = .96.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+            Text(title, style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.onSurface, maxLines = 2)
         }
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(13.dp)) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(kicker.uppercase(), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp, color = tokens.heroKicker)
-                Text(title, style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.ExtraBold, color = Color.White)
-                subtitle?.takeIf(String::isNotBlank)?.let {
-                    Text(it, style = MaterialTheme.typography.bodyMedium, color = tokens.heroSub)
-                }
-            }
-            Box(
-                Modifier.size(50.dp).clip(RoundedCornerShape(16.dp)).background(Color.White.copy(alpha = .18f))
-                    .border(1.dp, Color.White.copy(alpha = .30f), RoundedCornerShape(16.dp)),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(iconFor(title), contentDescription = null, tint = Color.White, modifier = Modifier.size(25.dp))
-            }
+        subtitle?.takeIf(String::isNotBlank)?.let {
+            Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -977,12 +960,13 @@ private fun todayPriorityRank(task: TaskDto, today: LocalDate): Triple<Int, Int,
             val plannerItems = if (plannerView) overview.schedule else emptyList()
             val deadlineTasks = if (taskView) taskSummary.todayDeadlines.orEmpty().distinctBy { it.id } else emptyList()
             val today = runCatching { LocalDate.parse(overview.date) }.getOrDefault(accountToday(state.timezone))
-            // Tick twice a minute so the Now progress bar, ends-in pill and
-            // countdowns stay honest while Today sits open.
+            // Tick on the minute boundary: every value below is minute
+            // precision, and each tick recomposes Today, so twice a minute
+            // was pure cost.
             var nowMinutes by remember { mutableStateOf(LocalTime.now().toSecondOfDay() / 60) }
             LaunchedEffect(Unit) {
                 while (true) {
-                    delay(30_000)
+                    delay(60_000L - (System.currentTimeMillis() % 60_000L))
                     nowMinutes = LocalTime.now().toSecondOfDay() / 60
                 }
             }
@@ -1006,6 +990,17 @@ private fun todayPriorityRank(task: TaskDto, today: LocalDate): Triple<Int, Int,
             }
 
             TodayTopBar(state.displayName, overview, taskSummary)
+
+            // One-time Indigo Dusk offer for devices whose saved accent
+            // predates the theme. Their saved choice stays until they tap
+            // Try it; Keep dismisses for good. Nothing is overridden.
+            if (shouldShowIndigoPrompt(state.deviceAppearance.accent, state.deviceAppearance.indigoPromptDismissed)) {
+                IndigoDuskPrompt(
+                    currentAccent = state.deviceAppearance.accent,
+                    onTry = { vm.updateAppearance(accent = DEFAULT_TANDEM_ACCENT, indigoPromptDismissed = true) },
+                    onKeep = { vm.updateAppearance(indigoPromptDismissed = true) }
+                )
+            }
 
             // --- Now card: current planner/class block, or honest free time ---
             StaggeredReveal(panelIndex++) {
@@ -1597,11 +1592,9 @@ private fun todayPriorityRank(task: TaskDto, today: LocalDate): Triple<Int, Int,
 }
 
 /**
- * Preview v2 top: date kicker, greeting, avatar on the plain page ground.
- * The frosted theme/notification/account tiles overlay the top of every
- * screen, so the greeting reserves the same status-bar space the hero bands
- * do and starts below them. In gradient mode the ground is deep, so the type
- * flips to white.
+ * Preview v2 top: date kicker and greeting on the plain page ground, in the
+ * same row as the overlaid theme/notification/account tiles. In gradient
+ * mode the ground is deep, so the type flips to white.
  */
 @Composable private fun TodayTopBar(displayName: String, overview: OverviewDto, summary: DashboardTaskSummary) {
     val greeting = when (LocalTime.now().hour) {
@@ -1622,58 +1615,83 @@ private fun todayPriorityRank(task: TaskDto, today: LocalDate): Triple<Int, Int,
     val gradientMode = LocalTandemAppearance.current.mode == TandemColorMode.GRADIENT
     val titleColor = if (gradientMode) Color.White else MaterialTheme.colorScheme.onSurface
     val mutedColor = if (gradientMode) Color.White.copy(alpha = .78f) else MaterialTheme.colorScheme.onSurfaceVariant
-    val tokens = rememberTandemSurfaceTokens()
-    Spacer(Modifier.height(WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 54.dp))
-    Row(
-        Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    // Compact preview top: greeting sits in the same row as the overlaid
+    // theme/notification/account tiles (status bar + 10dp, 42dp tall), with
+    // the end reserve keeping type clear of them. The old layout reserved
+    // status + 54dp of empty ground above the greeting, which read as a
+    // blank band under a dark status strip.
+    Spacer(Modifier.height(WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 10.dp))
+    Column(
+        Modifier.fillMaxWidth().padding(end = 150.dp),
+        verticalArrangement = Arrangement.spacedBy(1.dp)
     ) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+        Text(
+            "$dateLabel · ${todayClassesLabel(overview)}".uppercase(),
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = .8.sp,
+            color = mutedColor,
+            maxLines = 1,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+        )
+        Text(
+            "$greeting, $firstName",
+            style = MaterialTheme.typography.displayMedium,
+            fontWeight = FontWeight.ExtraBold,
+            color = titleColor,
+            maxLines = 2,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+        )
+    }
+    Text(
+        headline + if (overview.unreadNotifications > 0) " · ${overview.unreadNotifications} unread" else "",
+        style = MaterialTheme.typography.bodySmall,
+        fontWeight = FontWeight.SemiBold,
+        color = mutedColor
+    )
+}
+
+/**
+ * One-time offer of the new Indigo Dusk theme, shown on Today only to
+ * devices whose saved accent predates it. Try it switches and dismisses;
+ * Keep dismisses and leaves the saved theme exactly as chosen.
+ */
+@Composable private fun IndigoDuskPrompt(currentAccent: String, onTry: () -> Unit, onKeep: () -> Unit) {
+    val indigo = TandemPalettes.getValue(DEFAULT_TANDEM_ACCENT)
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(TandemRadii.card))
+            .background(Brush.linearGradient(indigo.gradient))
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
-                "$dateLabel · ${todayClassesLabel(overview)}".uppercase(),
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = .8.sp,
-                color = mutedColor,
-                maxLines = 1,
-                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
-            )
-            Text(
-                "$greeting, $firstName",
-                style = MaterialTheme.typography.displayMedium,
+                "New theme: Indigo Dusk",
+                style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.ExtraBold,
-                color = titleColor,
-                maxLines = 1,
-                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                color = Color.White
             )
             Text(
-                headline + if (overview.unreadNotifications > 0) " · ${overview.unreadNotifications} unread" else "",
+                "You're on ${appearanceAccentLabel(currentAccent)}. Try the new look, or keep yours — change anytime in Settings → Colour theme.",
                 style = MaterialTheme.typography.bodySmall,
-                fontWeight = FontWeight.SemiBold,
-                color = mutedColor
+                color = Color.White.copy(alpha = .85f)
             )
         }
-        Box(contentAlignment = Alignment.TopEnd) {
-            Box(
-                Modifier.size(44.dp).clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.primary),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    firstName.take(1).uppercase(),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.ExtraBold,
-                    color = MaterialTheme.colorScheme.onPrimary
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Button(
+                onClick = onTry,
+                modifier = Modifier.heightIn(min = 48.dp),
+                shape = RoundedCornerShape(TandemRadii.pill),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Color.White,
+                    contentColor = indigo.gradient[0]
                 )
-            }
-            if (overview.unreadNotifications > 0) {
-                Box(
-                    Modifier.size(11.dp).clip(CircleShape)
-                        .background(tokens.amberFill)
-                        .border(2.dp, tokens.ground, CircleShape)
-                )
-            }
+            ) { Text("Try it", fontWeight = FontWeight.ExtraBold, maxLines = 1) }
+            TextButton(
+                onClick = onKeep,
+                modifier = Modifier.heightIn(min = 48.dp)
+            ) { Text("Keep mine", color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1) }
         }
     }
 }
@@ -1711,12 +1729,15 @@ private fun todayPriorityRank(task: TaskDto, today: LocalDate): Triple<Int, Int,
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Box(Modifier.size(9.dp).clip(CircleShape).background(tokens.amberFill))
+            Box(
+                Modifier.size(9.dp).clip(CircleShape)
+                    .background(if (block == null) tokens.heroSub else tokens.amberFill)
+            )
             Text(
                 when (block?.kind) {
                     TodayBlockKind.PLANNER -> "NOW · PLANNER"
                     TodayBlockKind.CLASS -> "NOW · CLASS"
-                    null -> "NOW"
+                    null -> "NOW · FREE"
                 },
                 Modifier.weight(1f),
                 style = MaterialTheme.typography.labelMedium,
@@ -2285,7 +2306,9 @@ private fun todayClassesLabel(overview: OverviewDto): String {
 ) {
     val elevation = LocalTandemElevation.current
     Card(
-        modifier = modifier.then(if (LocalTandemAppearance.current.reduceMotion) Modifier else Modifier.animateContentSize(tween(150))),
+        // No animateContentSize: it ran a layout animation on every card
+        // whenever any content changed size, in a scrolling column of cards.
+        modifier = modifier,
         shape = RoundedCornerShape(TandemRadii.card),
         colors = CardDefaults.cardColors(containerColor = containerColor),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
@@ -2639,41 +2662,24 @@ private fun todayClassesLabel(overview: OverviewDto): String {
     calendarMode: Boolean, selected: LocalDate, today: LocalDate, itemCount: Int, classCount: Int,
     onPrevious: () -> Unit, onToday: () -> Unit, onNext: () -> Unit, onAdd: (() -> Unit)?
 ) {
-    // Preview page head over the gradient hero: month kicker, screen title,
-    // the selected day as the subtitle, then day/month navigation.
-    val pagePadding = LocalTandemSpacing.current.pagePadding
-    TandemHero(
-        Modifier.fillMaxWidth().layout { measurable, constraints ->
-            val extra = pagePadding.roundToPx() * 2
-            val placeable = measurable.measure(constraints.copy(minWidth = constraints.maxWidth + extra, maxWidth = constraints.maxWidth + extra))
-            layout(constraints.maxWidth, placeable.height) { placeable.place(-extra / 2, 0) }
+    // Preview plain appbar: month kicker, title, day summary, then the
+    // day/month navigation as a surface row below.
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Spacer(Modifier.height(WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 10.dp))
+        Column(Modifier.fillMaxWidth().padding(end = 150.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(selected.format(cachedMainFormatter("MMMM yyyy")).uppercase(), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, letterSpacing = .96.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+            Text(if (calendarMode) "Calendar" else "Planner", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.onSurface)
         }
-    ) {
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Text(selected.format(cachedMainFormatter("MMMM yyyy")).uppercase(), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp, color = Color.White.copy(alpha = .82f))
-                    Text(if (calendarMode) "Calendar" else "Planner", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = Color.White)
-                    Text(
-                        "${selected.format(cachedMainFormatter("EEEE, MMM d"))} · $itemCount plan${if (itemCount == 1) "" else "s"} · $classCount class${if (classCount == 1) "" else "es"}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Color.White.copy(alpha = .88f)
-                    )
-                }
-                Box(
-                    Modifier.size(50.dp).clip(RoundedCornerShape(16.dp)).background(Color.White.copy(alpha = .18f))
-                        .border(1.dp, Color.White.copy(alpha = .30f), RoundedCornerShape(16.dp)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(if (calendarMode) Icons.Default.CalendarMonth else Icons.Default.Schedule, null, tint = Color.White, modifier = Modifier.size(25.dp))
-                }
-            }
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                IconButton(onClick = onPrevious, modifier = Modifier.clip(CircleShape).background(Color.White.copy(alpha = .18f))) { Icon(Icons.Default.ChevronLeft, "Previous ${if (calendarMode) "month" else "day"}", tint = Color.White) }
-                TextButton(onClick = onToday, modifier = Modifier.weight(1f)) { Text(if (selected == today) "Today" else "Go to today", color = Color.White, fontWeight = FontWeight.Bold) }
-                if (!calendarMode) onAdd?.let { FilledTonalButton(onClick = it) { Icon(Icons.Default.Add, null); Text("Plan") } }
-                IconButton(onClick = onNext, modifier = Modifier.clip(CircleShape).background(Color.White.copy(alpha = .18f))) { Icon(Icons.Default.ChevronRight, "Next ${if (calendarMode) "month" else "day"}", tint = Color.White) }
-            }
+        Text(
+            "${selected.format(cachedMainFormatter("EEEE, MMM d"))} · $itemCount plan${if (itemCount == 1) "" else "s"} · $classCount class${if (classCount == 1) "" else "es"}",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            IconButton(onClick = onPrevious, modifier = Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.surface)) { Icon(Icons.Default.ChevronLeft, "Previous ${if (calendarMode) "month" else "day"}") }
+            TextButton(onClick = onToday, modifier = Modifier.weight(1f)) { Text(if (selected == today) "Today" else "Go to today", fontWeight = FontWeight.Bold) }
+            if (!calendarMode) onAdd?.let { FilledTonalButton(onClick = it) { Icon(Icons.Default.Add, null); Text("Plan") } }
+            IconButton(onClick = onNext, modifier = Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.surface)) { Icon(Icons.Default.ChevronRight, "Next ${if (calendarMode) "month" else "day"}") }
         }
     }
 }
@@ -3842,7 +3848,7 @@ visibleUsers.forEach { user ->
         TandemCard { Column(Modifier.padding(LocalTandemSpacing.current.cardPadding), verticalArrangement = Arrangement.spacedBy(LocalTandemSpacing.current.pageGap)) {
             Text("Android appearance is saved on this device and does not change your web theme.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             OptionRow("Theme", theme, listOf("LIGHT", "DARK", "SYSTEM", "GRADIENT"), ::appearanceThemeLabel) { selected -> theme = selected; vm.updateAppearance(theme = selected) }
-            Text("Color preset", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+            Text("Colour theme", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
             // Every preset stays selectable: Indigo Dusk is an addition, the previous
             // Ocean/Sage/Violet/Graphite/Ember themes are not removed.
             TandemAccentPresets.chunked(3).forEach { rowPresets ->
@@ -3866,7 +3872,7 @@ visibleUsers.forEach { user ->
                             ) {
                                 if (selected) Icon(Icons.Default.Check, contentDescription = "${appearanceAccentLabel(preset)} selected", tint = Color.White, modifier = Modifier.size(18.dp))
                             }
-                            Text(appearanceAccentLabel(preset), style = MaterialTheme.typography.labelSmall, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium, color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant, textAlign = androidx.compose.ui.text.style.TextAlign.Center, maxLines = 2)
+                            Text(appearanceAccentLabel(preset) + if (preset == DEFAULT_TANDEM_ACCENT) " · New" else "", style = MaterialTheme.typography.labelSmall, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium, color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant, textAlign = androidx.compose.ui.text.style.TextAlign.Center, maxLines = 2)
                         }
                     }
                 }

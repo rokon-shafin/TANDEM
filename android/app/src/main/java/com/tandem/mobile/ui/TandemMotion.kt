@@ -84,18 +84,18 @@ internal object TandemMotion {
      * other way and fades quickly so the movement reads as depth rather than a swap.
      */
     fun forward(): ContentTransform = ContentTransform(
-        targetContentEnter = slideInHorizontally(tween(MEDIUM, easing = TandemEaseOut)) { it / 5 } +
-            fadeIn(tween(MEDIUM, easing = TandemEaseStandard)),
-        initialContentExit = slideOutHorizontally(tween(MEDIUM, easing = TandemEaseStandard)) { -it / 10 } +
-            fadeOut(tween(FAST))
+        // 160ms: both screens compose during the transition, so a long
+        // slide doubles the frame cost and reads as slowness.
+        targetContentEnter = slideInHorizontally(tween(160, easing = TandemEaseOut)) { it / 6 } +
+            fadeIn(tween(160, easing = TandemEaseStandard)),
+        initialContentExit = fadeOut(tween(FAST))
     )
 
     /** Slide-and-fade used when a screen returns to the leading edge. */
     fun backward(): ContentTransform = ContentTransform(
-        targetContentEnter = slideInHorizontally(tween(MEDIUM, easing = TandemEaseOut)) { -it / 5 } +
-            fadeIn(tween(MEDIUM, easing = TandemEaseStandard)),
-        initialContentExit = slideOutHorizontally(tween(MEDIUM, easing = TandemEaseStandard)) { it / 10 } +
-            fadeOut(tween(FAST))
+        targetContentEnter = slideInHorizontally(tween(160, easing = TandemEaseOut)) { -it / 6 } +
+            fadeIn(tween(160, easing = TandemEaseStandard)),
+        initialContentExit = fadeOut(tween(FAST))
     )
 
     /**

@@ -134,12 +134,10 @@ internal fun ScreenTimeScreen(state: AppState, vm: AppViewModel) {
             ),
         verticalArrangement = Arrangement.spacedBy(spacing.pageGap)
     ) {
-        // Preview appbar composition on the theme hero band (floating
-        // workspace actions stay visible top-right; end reserve as Location).
+        // Preview plain appbar on the page ground (end reserve as Location).
         Box(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(TandemRadii.hero))
-                .background(rememberTandemHeroBrush())
-                .padding(start = spacing.cardPadding, end = 150.dp, top = 14.dp, bottom = 14.dp)
+            Modifier.fillMaxWidth()
+                .padding(end = 150.dp, top = 2.dp, bottom = 2.dp)
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
@@ -151,19 +149,19 @@ internal fun ScreenTimeScreen(state: AppState, vm: AppViewModel) {
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = 1.sp,
-                    color = tokens.heroKicker
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Text(
                     "Screen Time",
                     style = MaterialTheme.typography.displayMedium,
                     fontWeight = FontWeight.ExtraBold,
-                    color = Color.White
+                    color = MaterialTheme.colorScheme.onSurface
                 )
                 Text(
                     if (sharingOn) "Sharing on · pause any time"
                     else "Your usage stays on this phone",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = tokens.heroSub
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }

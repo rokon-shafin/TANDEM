@@ -35,6 +35,17 @@ internal fun PressableCard(
 ) {
     val reduced = LocalTandemAppearance.current.reduceMotion
     val elevation = LocalTandemElevation.current
+    if (onClick == null) {
+        Card(
+            modifier = modifier,
+            shape = RoundedCornerShape(TandemRadii.card),
+            colors = CardDefaults.cardColors(containerColor = containerColor),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            elevation = CardDefaults.cardElevation(defaultElevation = elevation.cardElevation),
+            content = content
+        )
+        return
+    }
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
 
@@ -50,8 +61,7 @@ internal fun PressableCard(
     val shadow = if (pressed) elevation.pressedElevation else elevation.cardElevation
 
     Card(
-        onClick = onClick ?: {},
-        enabled = onClick != null,
+        onClick = onClick,
         modifier = modifier.graphicsLayer {
             scaleX = scale.value
             scaleY = scale.value

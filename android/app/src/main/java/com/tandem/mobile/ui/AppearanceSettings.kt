@@ -39,6 +39,15 @@ fun normalizeAccent(accent: String?): String = when (accent?.uppercase()) {
     else -> DEFAULT_TANDEM_ACCENT
 }
 
+/**
+ * Whether to offer the new Indigo Dusk theme once. Devices that saved an
+ * appearance before Indigo Dusk existed have an older accent (often Ocean,
+ * written incidentally by any appearance toggle) and never saw the new
+ * theme; offer it, but keep their saved choice until they tap Try it.
+ */
+fun shouldShowIndigoPrompt(accent: String?, dismissed: Boolean): Boolean =
+    !dismissed && normalizeAccent(accent) != DEFAULT_TANDEM_ACCENT
+
 /** Display name for an accent preset, e.g. "Indigo Dusk" in the Settings picker. */
 fun appearanceAccentLabel(accent: String?): String = when (normalizeAccent(accent)) {
     "INDIGO_DUSK" -> "Indigo Dusk"

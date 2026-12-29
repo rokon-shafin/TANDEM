@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -168,7 +169,9 @@ internal fun StaggeredReveal(
     content: @Composable () -> Unit
 ) {
     val reduced = LocalTandemAppearance.current.reduceMotion
-    if (reduced) {
+    // Only the first screenful animates. Animating every row of a long
+    // scrolling column keeps dozens of graphics layers alive at once.
+    if (reduced || index > 6) {
         content()
         return
     }
@@ -196,26 +199,8 @@ internal fun StaggeredReveal(
 
 @Composable
 internal fun FeatureHeading(title: String, subtitle: String? = null) {
-    // The mockup opens every module with a full-width colour band carrying the screen name.
-    // Compose padding cannot be negative, so widen the header past the page padding
-    // with a layout modifier instead of crashing on a negative padding value.
-    val pagePadding = LocalTandemSpacing.current.pagePadding
-    TandemPageHeader(
-        title = title,
-        subtitle = subtitle,
-        modifier = Modifier.layout { measurable, constraints ->
-            val extra = pagePadding.roundToPx() * 2
-            val placeable = measurable.measure(
-                constraints.copy(
-                    minWidth = constraints.maxWidth + extra,
-                    maxWidth = constraints.maxWidth + extra
-                )
-            )
-            layout(constraints.maxWidth, placeable.height) {
-                placeable.place(-extra / 2, 0)
-            }
-        }
-    )
+    // Preview plain appbar on the page ground (see TandemPageHeader).
+    TandemPageHeader(title = title, subtitle = subtitle)
 }
 
 @Composable
@@ -368,7 +353,7 @@ private fun previewGradient(): Brush {
     return remember(palette) { Brush.verticalGradient(palette.gradient) }
 }
 
-/** Gradient hero heading: kicker, title, subtitle, optional trailing pill. */
+/** Preview plain appbar heading: kicker, title, subtitle, optional trailing pill. */
 @Composable
 private fun FeatureHero(
     kicker: String,
@@ -378,51 +363,58 @@ private fun FeatureHero(
     onTrailing: (() -> Unit)? = null
 ) {
     Column(
-        Modifier
-            .widenToPageEdge()
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp))
-            .background(previewGradient())
-            .padding(start = 20.dp, end = 20.dp, top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 62.dp, bottom = 22.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp)
+        Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Spacer(Modifier.height(WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 10.dp))
+        Row(
+            Modifier.fillMaxWidth().padding(end = 150.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             Text(
                 kicker.uppercase(Locale.getDefault()),
                 Modifier.weight(1f),
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.ExtraBold,
-                letterSpacing = 1.4.sp,
-                color = Color.White.copy(alpha = 0.78f)
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = .96.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1
+            )
+        }
+        Text(
+            title,
+            Modifier.padding(end = 150.dp),
+            style = MaterialTheme.typography.headlineLarge,
+            fontWeight = FontWeight.ExtraBold,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 2
+        )
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                subtitle,
+                Modifier.weight(1f),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             if (trailingLabel != null && onTrailing != null) {
                 Box(
                     Modifier
                         .clip(RoundedCornerShape(999.dp))
-                        .background(Color.White.copy(alpha = 0.18f))
+                        .background(MaterialTheme.colorScheme.primaryContainer)
                         .clickable { onTrailing() }
-                        .padding(horizontal = 14.dp, vertical = 8.dp)
+                        .heightIn(min = 48.dp)
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                    contentAlignment = Alignment.Center
                 ) {
                     Text(
                         trailingLabel,
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.ExtraBold,
-                        color = Color.White
+                        color = MaterialTheme.colorScheme.onPrimaryContainer
                     )
                 }
             }
         }
-        Text(
-            title,
-            style = MaterialTheme.typography.headlineMedium,
-            fontWeight = FontWeight.Bold,
-            color = Color.White
-        )
-        Text(
-            subtitle,
-            style = MaterialTheme.typography.bodySmall,
-            color = Color.White.copy(alpha = 0.85f)
-        )
     }
 }
 
