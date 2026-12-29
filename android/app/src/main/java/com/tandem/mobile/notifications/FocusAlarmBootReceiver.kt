@@ -23,12 +23,24 @@ class FocusAlarmBootReceiver : BroadcastReceiver() {
             action != Intent.ACTION_TIME_CHANGED &&
             action != Intent.ACTION_TIMEZONE_CHANGED
         ) return
-        FocusAlarmScheduler.pending(context)?.let { (id, triggerAt) -> FocusAlarmScheduler.schedule(context, id, triggerAt) }
-        // Exact alarms do not survive a reboot or a clock change, so every stored
-        // before/at/after work alert is restored here as well.
-        ReminderCompletionWorker.recover(context)
-        WorkReminderScheduler.rescheduleAll(context)
-        resumeSharing(context)
+        // Each step is isolated: a completion-ledger (or any other) failure
+        // must not block work-alarm restore or location-sharing resumption.
+        // Exact alarms do not survive a reboot or a clock change, so every
+        // stored before/at/after work alert is restored here as well.
+        runIsolatedRecoverySteps(
+            listOf(
+                "focus_alarm_restore" to {
+                    FocusAlarmScheduler.pending(context)?.let { (id, triggerAt) ->
+                        FocusAlarmScheduler.schedule(context, id, triggerAt)
+                    }
+                },
+                "completion_recovery" to { ReminderCompletionWorker.recover(context) },
+                "work_alarm_restore" to { WorkReminderScheduler.rescheduleAll(context) },
+                "sharing_resume" to { resumeSharing(context) }
+            )
+        ) { step, failure ->
+            android.util.Log.w("TandemBoot", "recovery_step_failed step=$step type=${failure.javaClass.simpleName}")
+        }
     }
 
     /**

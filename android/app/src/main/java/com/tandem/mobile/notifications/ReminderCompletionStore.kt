@@ -2,7 +2,9 @@ package com.tandem.mobile.notifications
 
 import android.content.Context
 import com.google.gson.Gson
-import com.google.gson.reflect.TypeToken
+import com.google.gson.JsonElement
+import com.google.gson.JsonObject
+import com.google.gson.JsonParser
 import kotlinx.coroutines.CancellationException
 import java.io.IOException
 import java.util.UUID
@@ -27,19 +29,111 @@ data class ReminderCompletion(
     val updatedAtMillis: Long = System.currentTimeMillis()
 )
 
-/** The backing store must commit synchronously before any alarm is cancelled. */
+/**
+ * The backing store must commit synchronously before any alarm is cancelled.
+ *
+ * A corrupt or incompatible payload must never crash startup, boot recovery,
+ * alarm firing/scheduling or settings: [all] validates the stored schema
+ * field by field (Gson reflection would silently produce nulls in non-null
+ * fields), quarantines a bounded copy of a bad payload, resets the ledger to
+ * a safe empty state and returns empty instead of throwing. Valid records
+ * written by this app are preserved exactly.
+ */
 class CompletionLedger(
     private val read: () -> String?,
     private val write: (String) -> Unit,
-    private val newId: () -> String = { UUID.randomUUID().toString() }
+    private val newId: () -> String = { UUID.randomUUID().toString() },
+    /** Receives a bounded copy of a corrupt payload; must not throw. */
+    private val quarantine: (String) -> Unit = {}
 ) {
     private val gson = Gson()
-    private val listType = object : TypeToken<List<ReminderCompletion>>() {}.type
 
     @Synchronized
     fun all(): List<ReminderCompletion> {
-        val raw = read() ?: return emptyList()
-        return gson.fromJson<List<ReminderCompletion>>(raw, listType) ?: emptyList()
+        val raw = try {
+            read()
+        } catch (_: Exception) {
+            // E.g. the stored value changed type: reset rather than crash.
+            recoverFromCorruption(null)
+            return emptyList()
+        } ?: return emptyList()
+        return try {
+            parseRecords(raw)
+        } catch (_: Exception) {
+            recoverFromCorruption(raw)
+            emptyList()
+        }
+    }
+
+    /** Best-effort quarantine + reset; recovery itself never throws. */
+    private fun recoverFromCorruption(raw: String?) {
+        runCatching { quarantine(raw?.take(MAX_QUARANTINE_CHARS).orEmpty()) }
+        runCatching { write("[]") }
+    }
+
+    private fun parseRecords(raw: String): List<ReminderCompletion> {
+        require(raw.length <= MAX_PAYLOAD_CHARS) { "completion payload too large" }
+        val root = JsonParser.parseString(raw)
+        require(root.isJsonArray) { "completion payload is not a list" }
+        val array = root.asJsonArray
+        require(array.size() <= MAX_RECORDS) { "too many completion records" }
+        val records = array.map { parseRecord(it) }
+        require(records.distinctBy { it.operationId }.size == records.size) { "duplicate operation" }
+        require(records.distinctBy { it.target }.size == records.size) { "duplicate target" }
+        return records
+    }
+
+    private fun parseRecord(element: JsonElement): ReminderCompletion {
+        val obj = element.asObject()
+        require(obj.keySet() - RECORD_FIELDS == emptySet<String>()) { "unknown completion field" }
+        val targetObj = obj.required("target").asObject()
+        require(targetObj.keySet() - TARGET_FIELDS == emptySet<String>()) { "unknown target field" }
+        val account = targetObj.required("account").asLongExact()
+        val key = targetObj.required("key").asBoundedString(MAX_KEY_CHARS)
+        val date = targetObj.optionalString("date", MAX_DATE_CHARS)
+        val target = CompletionTarget.create(account, key, date)
+        // Reject anything create() would normalise away (blank date, bad key).
+        require(target != null && target == CompletionTarget(account, key, date)) { "invalid target" }
+        val operationId = obj.required("operationId").asBoundedString(MAX_ID_CHARS)
+        require(operationId.isNotBlank()) { "blank operation" }
+        val state = CompletionState.valueOf(obj.required("state").asBoundedString(MAX_STATE_CHARS))
+        val failureCode = obj.get("failureCode")?.takeUnless { it.isJsonNull }?.asIntExact()
+        val updatedAtMillis = obj.required("updatedAtMillis").asLongExact()
+        require(updatedAtMillis >= 0) { "invalid updatedAtMillis" }
+        return ReminderCompletion(target, operationId, state, failureCode, updatedAtMillis)
+    }
+
+    private fun JsonElement.asObject(): JsonObject {
+        require(isJsonObject) { "expected object" }
+        return asJsonObject
+    }
+
+    private fun JsonObject.required(name: String): JsonElement {
+        val value = get(name)
+        require(value != null && !value.isJsonNull) { "missing $name" }
+        return value
+    }
+
+    private fun JsonObject.optionalString(name: String, maxChars: Int): String? {
+        val value = get(name) ?: return null
+        if (value.isJsonNull) return null
+        return value.asBoundedString(maxChars)
+    }
+
+    private fun JsonElement.asBoundedString(maxChars: Int): String {
+        require(isJsonPrimitive && asJsonPrimitive.isString) { "expected string" }
+        return asString.also { require(it.length <= maxChars) { "string too long" } }
+    }
+
+    private fun JsonElement.asLongExact(): Long {
+        require(isJsonPrimitive && asJsonPrimitive.isNumber) { "expected number" }
+        // Reject fractions/exponents and values Gson would coerce from strings.
+        return asString.toLongOrNull() ?: throw IllegalArgumentException("expected integer")
+    }
+
+    private fun JsonElement.asIntExact(): Int {
+        require(isJsonPrimitive && asJsonPrimitive.isNumber) { "expected number" }
+        return asString.toIntOrNull() ?: throw IllegalArgumentException("expected integer")
     }
 
     @Synchronized
@@ -81,18 +175,46 @@ class CompletionLedger(
     }
 
     private fun save(records: List<ReminderCompletion>) = write(gson.toJson(records))
+
+    private companion object {
+        const val MAX_PAYLOAD_CHARS = 262_144
+        const val MAX_QUARANTINE_CHARS = 8_192
+        const val MAX_RECORDS = 1_000
+        const val MAX_KEY_CHARS = 128
+        const val MAX_DATE_CHARS = 32
+        const val MAX_ID_CHARS = 128
+        const val MAX_STATE_CHARS = 32
+        val RECORD_FIELDS = setOf("target", "operationId", "state", "failureCode", "updatedAtMillis")
+        val TARGET_FIELDS = setOf("account", "key", "date")
+    }
 }
 
 object ReminderCompletionStore {
     private const val PREFS = "tandem_reminder_completions_v1"
     private const val KEY = "records"
+    private const val QUARANTINE_KEY = "records_quarantine_v1"
     @Volatile private var instance: CompletionLedger? = null
 
     fun ledger(context: Context): CompletionLedger = instance ?: synchronized(this) {
         instance ?: context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).let { prefs ->
-            CompletionLedger({ prefs.getString(KEY, null) }, { value ->
-                check(prefs.edit().putString(KEY, value).commit()) { "Could not save completion." }
-            }).also { instance = it }
+            CompletionLedger(
+                read = { prefs.getString(KEY, null) },
+                write = { value ->
+                    check(prefs.edit().putString(KEY, value).commit()) { "Could not save completion." }
+                },
+                quarantine = { bounded ->
+                    // Single bounded slot in the same private prefs file: the
+                    // payload is not copied anywhere new or expanded, and the
+                    // ledger is reset in the same commit.
+                    android.util.Log.w("TandemReminderLedger", "corrupt_completion_payload_quarantined")
+                    runCatching {
+                        prefs.edit()
+                            .putString(QUARANTINE_KEY, bounded)
+                            .putString(KEY, "[]")
+                            .commit()
+                    }
+                }
+            ).also { instance = it }
         }
     }
 }
@@ -156,10 +278,34 @@ internal fun recoverCompletionRecords(
     synced: (ReminderCompletion) -> Unit
 ) {
     records.forEach { record ->
-        when (record.state) {
-            CompletionState.PENDING -> pending(record)
-            CompletionState.FAILED -> failed(record)
-            CompletionState.SYNCED -> synced(record)
+        // One record failing to requeue must not block recovery of the rest;
+        // it stays in the ledger and is retried on the next recovery pass.
+        try {
+            when (record.state) {
+                CompletionState.PENDING -> pending(record)
+                CompletionState.FAILED -> failed(record)
+                CompletionState.SYNCED -> synced(record)
+            }
+        } catch (_: Exception) {
+            // Isolated per record; see above.
+        }
+    }
+}
+
+/**
+ * Runs startup/boot recovery steps independently: a failure in one step
+ * (e.g. the completion ledger) must never block work-alarm restore or
+ * location-sharing resumption. Failures are reported by step name only.
+ */
+internal fun runIsolatedRecoverySteps(
+    steps: List<Pair<String, () -> Unit>>,
+    onFailure: (String, Exception) -> Unit = { _, _ -> }
+) {
+    steps.forEach { (name, step) ->
+        try {
+            step()
+        } catch (failure: Exception) {
+            runCatching { onFailure(name, failure) }
         }
     }
 }
