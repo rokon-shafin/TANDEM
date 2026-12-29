@@ -123,7 +123,8 @@ class AppUpdateGateTest {
         assertTrue(memberCheck.updateAvailable());
         assertEquals(143, memberCheck.update().versionCode());
         assertEquals(SHA, memberCheck.update().sha256());
-        assertTrue(memberCheck.update().apkUrl().endsWith("/TANDEM-143.apk"));
+        assertEquals("/api/v1/app-update/download/143", memberCheck.update().apkUrl(),
+                "phones get the backend proxy path, never a private GitHub URL");
 
         // Already on it (or ahead of it): up to date, no metadata.
         assertFalse(controller.check(143, requestAs(member)).updateAvailable());
@@ -224,5 +225,71 @@ class AppUpdateGateTest {
         assertEquals("unavailable", status.status());
         assertEquals(143, status.approved().versionCode());
         assertTrue(controller.check(142, requestAs(member)).updateAvailable());
+    }
+
+    @Test
+    void downloadGateAdminPendingMemberApprovedOnly() {
+        // Pending 143: admin may download to check it, member may not.
+        assertEquals(143, service.authorizeDownload(admin, 143).versionCode());
+        ApiException memberDenied = assertThrows(ApiException.class,
+                () -> service.authorizeDownload(member, 143));
+        assertEquals(HttpStatus.FORBIDDEN, memberDenied.getStatus());
+        // Unknown version denied to both.
+        assertThrows(ApiException.class, () -> service.authorizeDownload(admin, 999));
+        assertThrows(ApiException.class, () -> service.authorizeDownload(member, 999));
+
+        // After approval the member may download exactly 143.
+        controller.approve(new AppUpdateApiController.VersionCodeRequest(143L), requestAs(admin));
+        assertEquals(143, service.authorizeDownload(member, 143).versionCode());
+        assertEquals(143, service.authorizeDownload(admin, 143).versionCode());
+
+        // A newer pending build stays admin-only.
+        published.set(metadata(144));
+        assertEquals(144, service.authorizeDownload(admin, 144).versionCode());
+        assertThrows(ApiException.class, () -> service.authorizeDownload(member, 144));
+        // Approved older build remains downloadable by members.
+        assertEquals(143, service.authorizeDownload(member, 143).versionCode());
+    }
+
+    @Test
+    void heldVersionDownloadDeniedToEveryone() {
+        controller.hold(new AppUpdateApiController.VersionCodeRequest(143L), requestAs(admin));
+        assertThrows(ApiException.class, () -> service.authorizeDownload(admin, 143));
+        assertThrows(ApiException.class, () -> service.authorizeDownload(member, 143));
+    }
+
+    @Test
+    void missingGithubTokenIsAClearAdminErrorAndBlocksDownloads() {
+        AppUpdateStateRepository states = mock(AppUpdateStateRepository.class);
+        when(states.findById(AppUpdateState.SINGLETON_ID)).thenAnswer(inv -> Optional.of(state));
+        AuditLogRepository audit = mock(AuditLogRepository.class);
+        AppUpdateService unconfigured = new AppUpdateService(states, audit,
+                new AppUpdateService.GitHubReleaseClient(""));
+        var status = unconfigured.adminStatus(true);
+        assertEquals("unavailable", status.status());
+        assertTrue(status.fetchError().contains("TANDEM_GITHUB_UPDATE_TOKEN"),
+                "admin must be told exactly which Render variable to add");
+        ApiException ex = assertThrows(ApiException.class,
+                () -> unconfigured.authorizeDownload(admin, 143));
+        assertEquals(HttpStatus.SERVICE_UNAVAILABLE, ex.getStatus());
+        assertTrue(ex.getMessage().contains("TANDEM_GITHUB_UPDATE_TOKEN"));
+        // Members are unaffected: still simply up to date.
+        assertFalse(unconfigured.checkForMember(1).updateAvailable());
+    }
+
+    @Test
+    void githubReleaseAssetsParseByName() throws Exception {
+        String raw = """
+                {"tag_name":"latest-debug","assets":[
+                  {"id":11,"name":"update.json","size":321},
+                  {"id":12,"name":"TANDEM-231.apk","size":12345678},
+                  {"id":0,"name":"broken","size":1}]}
+                """;
+        var assets = AppUpdateService.GitHubReleaseClient.parseAssets(
+                raw, new com.fasterxml.jackson.databind.ObjectMapper());
+        assertEquals(11, assets.get("update.json").id());
+        assertEquals(12, assets.get("TANDEM-231.apk").id());
+        assertEquals(12345678, assets.get("TANDEM-231.apk").sizeBytes());
+        assertNull(assets.get("broken"));
     }
 }

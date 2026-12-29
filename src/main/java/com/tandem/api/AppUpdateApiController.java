@@ -9,7 +9,13 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.core.io.InputStreamResource;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 
 /**
  * Staged Android auto-update endpoints.
@@ -35,8 +41,12 @@ public class AppUpdateApiController extends ApiController {
                                     String sha256, long sizeBytes, String notes) {
         static UpdateMetadataDto of(AppUpdateService.ReleaseMetadata metadata) {
             if (metadata == null) return null;
+            // The repository is private: phones never receive a GitHub URL.
+            // apkUrl is the authenticated backend proxy path for exactly
+            // this version; the gate is re-checked on download.
             return new UpdateMetadataDto(metadata.versionCode(), metadata.versionName(),
-                    metadata.apkUrl(), metadata.sha256(), metadata.sizeBytes(), metadata.notes());
+                    "/api/v1/app-update/download/" + metadata.versionCode(),
+                    metadata.sha256(), metadata.sizeBytes(), metadata.notes());
         }
     }
 
@@ -86,6 +96,37 @@ public class AppUpdateApiController extends ApiController {
                               HttpServletRequest request) {
         UserAccount admin = requireAdmin(request);
         return AdminUpdateStatusDto.of(updates.hold(admin, requiredVersionCode(body)));
+    }
+
+    /**
+     * Authenticated APK proxy. The service re-checks the staged gate for
+     * this exact version (Master Admin: pending or approved; members:
+     * approved only; held/unknown denied), then streams the private
+     * release asset. Range requests are passed through for resume.
+     */
+    @GetMapping("/app-update/download/{versionCode}")
+    public ResponseEntity<InputStreamResource> download(@PathVariable long versionCode,
+                                                        HttpServletRequest request) {
+        UserAccount user = actor(request);
+        AppUpdateService.ReleaseMetadata metadata = updates.authorizeDownload(user, versionCode);
+        String range = request.getHeader(HttpHeaders.RANGE);
+        AppUpdateService.ApkStream stream = updates.openDownload(metadata, range);
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.parseMediaType("application/vnd.android.package-archive"));
+        headers.set(HttpHeaders.CONTENT_DISPOSITION,
+                "attachment; filename=\"TANDEM-" + versionCode + ".apk\"");
+        headers.set(HttpHeaders.ACCEPT_RANGES, "bytes");
+        headers.setETag("\"" + metadata.sha256() + "\"");
+        if (stream.contentRange() != null) {
+            headers.set(HttpHeaders.CONTENT_RANGE, stream.contentRange());
+        }
+        if (stream.contentLength() >= 0) {
+            headers.setContentLength(stream.contentLength());
+        } else if (stream.statusCode() == 200 && metadata.sizeBytes() > 0) {
+            headers.setContentLength(metadata.sizeBytes());
+        }
+        HttpStatus status = stream.statusCode() == 206 ? HttpStatus.PARTIAL_CONTENT : HttpStatus.OK;
+        return new ResponseEntity<>(new InputStreamResource(stream.body()), headers, status);
     }
 
     private static long requiredVersionCode(VersionCodeRequest body) {
