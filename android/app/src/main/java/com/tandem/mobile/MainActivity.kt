@@ -3443,10 +3443,11 @@ private fun todayClassesLabel(overview: OverviewDto): String {
         val maxValue = buckets.maxOfOrNull { it.focusMinutes } ?: 0L
         val gridColor = MaterialTheme.colorScheme.outlineVariant
         val barColor = MaterialTheme.colorScheme.secondary
+        val highlightColor = MaterialTheme.colorScheme.tertiary
         Canvas(Modifier.fillMaxWidth().height(132.dp).semantics { contentDescription = "Focus minutes trend chart" }) {
             val plotHeight = size.height - 8.dp.toPx(); val step = size.width / buckets.size.coerceAtLeast(1); val barWidth = (step * .55f).coerceAtLeast(3.dp.toPx())
             for (line in 0..3) { val y = plotHeight - plotHeight * line / 3f; drawLine(gridColor, androidx.compose.ui.geometry.Offset(0f, y), androidx.compose.ui.geometry.Offset(size.width, y), 1.dp.toPx()) }
-            buckets.forEachIndexed { index, item -> val h = plotHeight * chartBarFraction(item.focusMinutes, maxValue); val left = step * index + (step - barWidth) / 2; drawRoundRect(if (item.focusMinutes == maxValue && maxValue > 0) MaterialTheme.colorScheme.tertiary else barColor, androidx.compose.ui.geometry.Offset(left, plotHeight - h), androidx.compose.ui.geometry.Size(barWidth, h), androidx.compose.ui.geometry.CornerRadius(5.dp.toPx())) }
+            buckets.forEachIndexed { index, item -> val h = plotHeight * chartBarFraction(item.focusMinutes, maxValue); val left = step * index + (step - barWidth) / 2; drawRoundRect(if (item.focusMinutes == maxValue && maxValue > 0) highlightColor else barColor, androidx.compose.ui.geometry.Offset(left, plotHeight - h), androidx.compose.ui.geometry.Size(barWidth, h), androidx.compose.ui.geometry.CornerRadius(5.dp.toPx())) }
         }
         InsightBucketLabels(buckets.map { InsightTaskBucketDto(it.start, it.end, 0, 0) })
     } }
@@ -3462,7 +3463,7 @@ private fun todayClassesLabel(overview: OverviewDto): String {
         Canvas(Modifier.fillMaxWidth().height(110.dp).semantics { contentDescription = "Habit check-ins trend chart" }) {
             val plotHeight = size.height - 8.dp.toPx(); val step = size.width / points.size.coerceAtLeast(1); val barWidth = (step * .55f).coerceAtLeast(2.dp.toPx())
             for (line in 0..2) { val y = plotHeight - plotHeight * line / 2f; drawLine(gridColor, androidx.compose.ui.geometry.Offset(0f, y), androidx.compose.ui.geometry.Offset(size.width, y), 1.dp.toPx()) }
-            points.forEachIndexed { index, item -> val h = plotHeight * chartBarFraction(item.completions, maxValue); val left = step * index + (step - barWidth) / 2; drawRoundRect(if (item.completions == maxValue && maxValue > 0) MaterialTheme.colorScheme.tertiary else barColor, androidx.compose.ui.geometry.Offset(left, plotHeight - h), androidx.compose.ui.geometry.Size(barWidth, h), androidx.compose.ui.geometry.CornerRadius(5.dp.toPx())) }
+            points.forEachIndexed { index, item -> val h = plotHeight * chartBarFraction(item.completions, maxValue); val left = step * index + (step - barWidth) / 2; drawRoundRect(barColor, androidx.compose.ui.geometry.Offset(left, plotHeight - h), androidx.compose.ui.geometry.Size(barWidth, h), androidx.compose.ui.geometry.CornerRadius(5.dp.toPx())) }
         }
         InsightBucketLabels(points.map { InsightTaskBucketDto(it.date, it.date, 0, 0) })
     } }
