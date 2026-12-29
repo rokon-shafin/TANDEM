@@ -45,6 +45,8 @@ class ApiAuthContractTest {
     @MockBean org.springframework.security.crypto.password.PasswordEncoder passwords;
     @MockBean com.tandem.security.LoginRateLimiter loginRateLimiter;
     @MockBean com.tandem.service.AccountService accounts;
+    @MockBean com.tandem.service.RegistrationService registration;
+    @MockBean com.tandem.security.RegistrationRateLimiter registrationRateLimiter;
     @MockBean PersistentTokenRepository persistentTokens;
     @MockBean RememberMeServices rememberMeServices;
     @MockBean JdbcTemplate jdbc;
@@ -159,6 +161,21 @@ class ApiAuthContractTest {
                 .andExpect(jsonPath("$[0].sessionId").value("session-1"));
 
         verify(sessions, never()).findAllByUserIdOrderByCreatedAtDesc(any());
+    }
+
+    @Test
+    void registerWithInvitationCodeCreatesAccount() throws Exception {
+        when(registration.register(anyString(), anyString(), anyString(), anyString()))
+                .thenReturn(null);
+
+        mvc.perform(post("/api/v1/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"displayName\":\"New Member\",\"email\":\"new@example.test\","
+                                + "\"password\":\"correct-password\",\"invitationCode\":\"invite-code\"}"))
+                .andExpect(status().isCreated());
+
+        verify(registration).register("new@example.test", "New Member", "correct-password", "invite-code");
+        verify(registrationRateLimiter).succeeded(anyString(), anyString());
     }
 
     private MobileSession session(UserAccount account) {
