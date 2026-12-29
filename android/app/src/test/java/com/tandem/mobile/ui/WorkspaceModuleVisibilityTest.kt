@@ -17,7 +17,12 @@ class WorkspaceModuleVisibilityTest {
             )
         )
 
-        assertEquals(listOf("Tasks & Projects", "Focus"), visible.map { it.label })
+        // Sharing/account destinations are always reachable (grant + consent
+        // gate the data, not the feature matrix); other modules still need view.
+        assertEquals(
+            listOf("Tasks & Projects", "Focus", "Settings", "Location", "Screen Time", "People"),
+            visible.map { it.label }
+        )
         assertFalse(canOpenWorkspaceModule("Planner", "USER", mapOf("PLANNER" to access("PLANNER", false, true, true, true))))
         assertFalse(canOpenWorkspaceModule("Calendar", "USER", mapOf("CALENDAR" to access("CALENDAR", false, true, true, true))))
     }
@@ -46,8 +51,13 @@ class WorkspaceModuleVisibilityTest {
         assertFalse(availableWorkspaceModules("USER", mapOf("USER_MANAGEMENT" to adminView)).any { it.label == "User Management" })
     }
 
-    @Test fun absentOrEmptyAccessMatrixExposesNoDestinations() {
-        assertTrue(availableWorkspaceModules("USER", emptyMap()).isEmpty())
+    @Test fun absentOrEmptyAccessMatrixStillExposesSharingAndSettings() {
+        // A partial matrix must never hide consent/pause or who-can-see-me.
+        assertEquals(
+            listOf("Settings", "Location", "Screen Time", "People"),
+            availableWorkspaceModules("USER", emptyMap()).map { it.label }
+        )
+        assertFalse(canOpenWorkspaceModule("Tasks & Projects", "USER", emptyMap()))
     }
 
     @Test fun fixedMobileNavigationAndMorePartitionOnlyViewableModules() {
@@ -87,7 +97,10 @@ class WorkspaceModuleVisibilityTest {
         ))
 
         assertEquals(listOf("Today", "Tasks", "Planner", "Calendar"), mobileNavigationModules(visible).map { it.label })
-        assertEquals(listOf("Insights"), moreWorkspaceModules(visible).map { it.label })
+        assertEquals(
+            listOf("Insights", "Settings", "Location", "Screen Time", "People"),
+            moreWorkspaceModules(visible).map { it.label }
+        )
         assertFalse(canOpenWorkspaceModule("Tasks", "USER", emptyMap()))
         assertFalse(canOpenWorkspaceModule("Calendar", "USER", emptyMap()))
         assertFalse(moreWorkspaceModules(visible).any { it.label == "Habits & Routines" })

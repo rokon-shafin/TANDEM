@@ -134,4 +134,81 @@ class SharingSupportTest {
         assertEquals("Live location", sharingTypeLabel("LOCATION"))
         assertEquals("Screen time", sharingTypeLabel("SCREEN_TIME"))
     }
+
+    @Test fun onboardingShowsOncePerAccountUntilDone() {
+        assertTrue(shouldShowSharingOnboarding(true, 7L, 7L, null, false))
+        assertFalse(shouldShowSharingOnboarding(true, 7L, 7L, null, true))
+        assertFalse(shouldShowSharingOnboarding(true, 7L, 7L, true, false))
+        // Another account's sharing/me must never trigger or satisfy it.
+        assertFalse(shouldShowSharingOnboarding(true, 8L, 7L, null, false))
+        assertFalse(shouldShowSharingOnboarding(false, 7L, 7L, null, false))
+        assertFalse(shouldShowSharingOnboarding(true, null, null, null, false))
+        assertEquals(OnboardingStep.AGREEMENT, onboardingSteps.last())
+    }
+
+    @Test fun peopleDirectionIsViewerToSubjectWithLockedAndConsentOff() {
+        val people = buildPeople(
+            selfId = 1L,
+            selfName = "Me",
+            viewerIsMasterAdmin = false,
+            canView = listOf(
+                com.tandem.mobile.data.SharingPersonTypesDto(
+                    userId = 2L, displayName = "Member",
+                    types = listOf("LOCATION", "TASKS"), locationConsent = false
+                )
+            ),
+            liveUserIds = emptyMap(),
+            adminUsers = listOf(
+                com.tandem.mobile.data.SharingUserDto(3L, "Hidden", false)
+            )
+        )
+        // Member viewer: only granted subjects, never the whole user list.
+        assertEquals(listOf(1L, 2L), people.map { it.userId })
+        val member = people.first { it.userId == 2L }
+        assertEquals(CategoryAccess.CONSENT_OFF, member.accessFor("LOCATION"))
+        assertEquals(CategoryAccess.ALLOWED, member.accessFor("TASKS"))
+        assertEquals(CategoryAccess.LOCKED, member.accessFor("PLANNER"))
+        assertFalse(member.canRead("LOCATION"))
+        assertTrue(people.first().canRead("HABITS"))
+    }
+
+    @Test fun adminSeesEveryMemberButConsentOffBlocksLocationAndScreen() {
+        val people = buildPeople(
+            selfId = 1L,
+            selfName = "Admin",
+            viewerIsMasterAdmin = true,
+            canView = emptyList(),
+            liveUserIds = mapOf(2L to "Member"),
+            adminUsers = listOf(
+                com.tandem.mobile.data.SharingUserDto(
+                    2L, "Member", false,
+                    locationConsent = true, screenTimeConsent = false
+                ),
+                com.tandem.mobile.data.SharingUserDto(3L, "Other", false)
+            )
+        )
+        assertEquals(setOf(1L, 2L, 3L), people.map { it.userId }.toSet())
+        val member = people.first { it.userId == 2L }
+        assertEquals(CategoryAccess.ALLOWED, member.accessFor("LOCATION"))
+        assertEquals(CategoryAccess.CONSENT_OFF, member.accessFor("SCREEN_TIME"))
+        assertEquals(CategoryAccess.ALLOWED, member.accessFor("CALENDAR"))
+    }
+
+    @Test fun matrixLookupAndWhoCanSeeMeKeepDirection() {
+        val rows = listOf(
+            com.tandem.mobile.data.SharingPermissionDto(2L, 3L, "LOCATION", true),
+            com.tandem.mobile.data.SharingPermissionDto(3L, 2L, "LOCATION", false)
+        )
+        assertTrue(sharingGrantAllowed(rows, 2L, 3L, "LOCATION"))
+        assertFalse(sharingGrantAllowed(rows, 3L, 2L, "LOCATION"))
+        assertFalse(sharingGrantAllowed(rows, 2L, 3L, "TASKS"))
+        val grouped = whoCanSeeMe(
+            listOf(
+                com.tandem.mobile.data.SharingPersonTypesDto(
+                    2L, "Viewer", listOf("TASKS", "LOCATION")
+                )
+            )
+        )
+        assertEquals(listOf("Viewer" to listOf("LOCATION", "TASKS")), grouped)
+    }
 }

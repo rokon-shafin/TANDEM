@@ -226,3 +226,155 @@ internal fun sharingTypeLabel(type: String): String = when (type) {
     "HABITS" -> "Habits"
     else -> type.lowercase().replace('_', ' ').replaceFirstChar { it.uppercase() }
 }
+
+// ---- onboarding + People visibility (pure, unit-tested) ----------------------
+
+/** Onboarding shows once per account on this phone (or until the server
+ *  records it done), never before sign-in and never for another account. */
+internal fun shouldShowSharingOnboarding(
+    signedIn: Boolean,
+    accountId: Long?,
+    sharingMeAccountId: Long?,
+    serverOnboardingCompleted: Boolean?,
+    deviceOnboardingDone: Boolean
+): Boolean = signedIn && accountId != null && sharingMeAccountId == accountId &&
+    serverOnboardingCompleted != true && !deviceOnboardingDone
+
+internal enum class OnboardingStep {
+    WELCOME, NOTIFICATIONS, PRECISE_LOCATION, BACKGROUND_LOCATION,
+    USAGE_ACCESS, ALARMS_AND_BATTERY, AGREEMENT
+}
+
+internal val onboardingSteps = OnboardingStep.entries.toList()
+
+/** Why a category of a person is or is not readable right now. */
+internal enum class CategoryAccess {
+    /** Your own data. */
+    SELF,
+    /** The admin granted you this category (and consent, where needed, is on or unknown). */
+    ALLOWED,
+    /** No grant: the admin has not shared this category with you. */
+    LOCKED,
+    /** Granted, but the member's own location/screen-time switch is off. */
+    CONSENT_OFF
+}
+
+internal data class PeoplePerson(
+    val userId: Long,
+    val displayName: String,
+    val masterAdmin: Boolean = false,
+    val isSelf: Boolean = false,
+    /** Categories the viewer may read, before consent checks. */
+    val grantedTypes: Set<String> = emptySet(),
+    val locationConsent: Boolean? = null,
+    val screenTimeConsent: Boolean? = null,
+    val onboardingCompleted: Boolean? = null
+) {
+    fun accessFor(type: String): CategoryAccess = when {
+        isSelf -> CategoryAccess.SELF
+        type !in grantedTypes -> CategoryAccess.LOCKED
+        type == "LOCATION" && locationConsent == false -> CategoryAccess.CONSENT_OFF
+        type == "SCREEN_TIME" && screenTimeConsent == false -> CategoryAccess.CONSENT_OFF
+        else -> CategoryAccess.ALLOWED
+    }
+
+    fun canRead(type: String): Boolean =
+        accessFor(type) == CategoryAccess.SELF || accessFor(type) == CategoryAccess.ALLOWED
+}
+
+/**
+ * Builds the People list from what the server already returns.
+ *
+ * Direction is always viewer -> subject: [canView] rows are subjects the
+ * signed-in viewer may read, per category. The Master Admin additionally
+ * sees every member (from the admin user list) in every category, with
+ * location/screen time still blocked when that member's consent is off.
+ * A live point implies a LOCATION grant even if canView lagged behind.
+ * Members the viewer has no grant for are not invented: without a server
+ * people list the app cannot know they exist, and says so in the UI.
+ */
+internal fun buildPeople(
+    selfId: Long?,
+    selfName: String,
+    viewerIsMasterAdmin: Boolean,
+    canView: List<com.tandem.mobile.data.SharingPersonTypesDto>,
+    liveUserIds: Map<Long, String>,
+    adminUsers: List<com.tandem.mobile.data.SharingUserDto>
+): List<PeoplePerson> {
+    val people = linkedMapOf<Long, PeoplePerson>()
+    if (selfId != null) {
+        people[selfId] = PeoplePerson(
+            userId = selfId,
+            displayName = selfName.ifBlank { "You" },
+            masterAdmin = viewerIsMasterAdmin,
+            isSelf = true,
+            grantedTypes = sharingTypeKeys.toSet()
+        )
+    }
+    canView.forEach { row ->
+        if (row.userId <= 0L || row.userId == selfId) return@forEach
+        val existing = people[row.userId]
+        people[row.userId] = PeoplePerson(
+            userId = row.userId,
+            displayName = row.safeName(),
+            masterAdmin = row.masterAdmin || existing?.masterAdmin == true,
+            grantedTypes = (existing?.grantedTypes.orEmpty() +
+                row.safeTypes().map { it.uppercase() }).intersect(sharingTypeKeys.toSet()),
+            locationConsent = row.locationConsent ?: existing?.locationConsent,
+            screenTimeConsent = row.screenTimeConsent ?: existing?.screenTimeConsent,
+            onboardingCompleted = row.onboardingCompleted ?: existing?.onboardingCompleted
+        )
+    }
+    liveUserIds.forEach { (userId, name) ->
+        if (userId <= 0L || userId == selfId) return@forEach
+        val existing = people[userId]
+        people[userId] = (existing ?: PeoplePerson(userId, name)).copy(
+            displayName = existing?.displayName ?: name,
+            grantedTypes = (existing?.grantedTypes.orEmpty() + "LOCATION")
+        )
+    }
+    if (viewerIsMasterAdmin) {
+        adminUsers.forEach { user ->
+            if (user.id <= 0L || user.id == selfId) return@forEach
+            val existing = people[user.id]
+            people[user.id] = PeoplePerson(
+                userId = user.id,
+                displayName = user.safeName(),
+                masterAdmin = user.masterAdmin,
+                grantedTypes = sharingTypeKeys.toSet(),
+                locationConsent = user.locationConsent ?: existing?.locationConsent,
+                screenTimeConsent = user.screenTimeConsent ?: existing?.screenTimeConsent,
+                onboardingCompleted = user.onboardingCompleted ?: existing?.onboardingCompleted
+            )
+        }
+    }
+    // Self first, then alphabetical: stable selector order across refreshes.
+    return people.values.sortedWith(
+        compareByDescending<PeoplePerson> { it.isSelf }
+            .thenBy { it.displayName.lowercase() }
+    )
+}
+
+/** One matrix cell lookup; direction is viewer -> subject, never reversed. */
+internal fun sharingGrantAllowed(
+    permissions: List<com.tandem.mobile.data.SharingPermissionDto>,
+    viewerId: Long,
+    subjectId: Long,
+    type: String
+): Boolean = permissions.any {
+    it.viewerId == viewerId && it.subjectId == subjectId &&
+        it.type.equals(type, ignoreCase = true) && it.allowed
+}
+
+/** "Who can see me", grouped by viewer with every category they may read. */
+internal fun whoCanSeeMe(
+    viewers: List<com.tandem.mobile.data.SharingPersonTypesDto>
+): List<Pair<String, List<String>>> = viewers
+    .filter { it.userId > 0L }
+    .map { viewer ->
+        viewer.safeName() to sharingTypeKeys.filter { type ->
+            viewer.safeTypes().any { it.equals(type, ignoreCase = true) }
+        }
+    }
+    .filter { it.second.isNotEmpty() }
+    .sortedBy { it.first.lowercase() }

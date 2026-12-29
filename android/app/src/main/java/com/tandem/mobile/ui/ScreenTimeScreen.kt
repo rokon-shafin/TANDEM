@@ -166,6 +166,13 @@ internal fun ScreenTimeScreen(state: AppState, vm: AppViewModel) {
             }
         }
 
+        state.sharingError?.let { error ->
+            Text(
+                error,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.error
+            )
+        }
         // Subject chips: you plus members who granted you SCREEN_TIME.
         Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),

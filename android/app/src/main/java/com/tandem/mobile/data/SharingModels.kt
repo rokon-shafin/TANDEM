@@ -17,7 +17,14 @@ data class SharingConsentDto(
 data class SharingPersonTypesDto(
     val userId: Long = 0L,
     val displayName: String? = null,
-    val types: List<String>? = null
+    val types: List<String>? = null,
+    // Optional contract fields (backend may add them): they let the People
+    // view tell "consent off" apart from "no data yet" and show locked
+    // members honestly. Absent = unknown, never assumed on.
+    val masterAdmin: Boolean = false,
+    val locationConsent: Boolean? = null,
+    val screenTimeConsent: Boolean? = null,
+    val onboardingCompleted: Boolean? = null
 ) {
     fun safeTypes(): List<String> = types.orEmpty().filter { it.isNotBlank() }
     fun safeName(): String = displayName?.takeIf { it.isNotBlank() } ?: "Member"
@@ -29,7 +36,11 @@ data class SharingMeDto(
     val masterAdmin: Boolean = false,
     val consent: SharingConsentDto? = null,
     val viewers: List<SharingPersonTypesDto>? = null,
-    val canView: List<SharingPersonTypesDto>? = null
+    val canView: List<SharingPersonTypesDto>? = null,
+    // Optional: server-recorded onboarding completion for this account.
+    // When true the device skips onboarding even on a new phone; when
+    // absent the per-account device record decides.
+    val onboardingCompleted: Boolean? = null
 ) {
     fun safeConsent(): SharingConsentDto = consent ?: SharingConsentDto()
     fun safeViewers(): List<SharingPersonTypesDto> = viewers.orEmpty()
@@ -44,7 +55,10 @@ data class SharingConsentRequest(
 data class SharingUserDto(
     val id: Long = 0L,
     val displayName: String? = null,
-    val masterAdmin: Boolean = false
+    val masterAdmin: Boolean = false,
+    val locationConsent: Boolean? = null,
+    val screenTimeConsent: Boolean? = null,
+    val onboardingCompleted: Boolean? = null
 ) {
     fun safeName(): String = displayName?.takeIf { it.isNotBlank() } ?: "Member"
 }

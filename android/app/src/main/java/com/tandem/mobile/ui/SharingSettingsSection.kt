@@ -94,12 +94,16 @@ internal fun SharingConsentSync(state: AppState) {
     }
 }
 
-/** "Who can see me" rows for one sharing type, from GET sharing/me. */
+/**
+ * "Who can see me" from GET sharing/me. With [type] null every category is
+ * listed per viewer; otherwise only viewers of that category.
+ */
 @Composable
-internal fun WhoCanSeeMe(state: AppState, type: String) {
-    val viewers = state.sharingMe?.safeViewers()
-        ?.filter { type in it.safeTypes() }
-        .orEmpty()
+internal fun WhoCanSeeMe(state: AppState, type: String?) {
+    val allViewers = state.sharingMe?.safeViewers().orEmpty()
+    val grouped = whoCanSeeMe(allViewers)
+        .map { (name, types) -> name to if (type == null) types else types.filter { it == type } }
+        .filter { it.second.isNotEmpty() }
     val spacing = LocalTandemSpacing.current
     TandemPanel(Modifier.fillMaxWidth()) {
         Column(
@@ -113,15 +117,22 @@ internal fun WhoCanSeeMe(state: AppState, type: String) {
                 letterSpacing = 1.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            if (viewers.isEmpty()) {
+            if (state.sharingMe == null) {
                 Text(
-                    "Nobody right now. The admin chooses who may view each member, " +
-                        "and only while your sharing switch is on.",
+                    "Sharing choices could not be loaded yet.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else if (grouped.isEmpty()) {
+                Text(
+                    "Nobody right now. The Master Admin chooses who may view each " +
+                        "member, category by category, and location/screen time " +
+                        "only while your own switches are on.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             } else {
-                viewers.forEach { viewer ->
+                grouped.forEach { (name, types) ->
                     Row(
                         Modifier.heightIn(min = spacing.minTouchTarget),
                         verticalAlignment = Alignment.CenterVertically,
@@ -134,18 +145,24 @@ internal fun WhoCanSeeMe(state: AppState, type: String) {
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                markerInitials(viewer.safeName()),
+                                markerInitials(name),
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.ExtraBold,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer
                             )
                         }
-                        Text(
-                            viewer.safeName(),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.weight(1f)
-                        )
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                name,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                types.joinToString { sharingTypeLabel(it) },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                 }
             }
@@ -207,6 +224,7 @@ internal fun SharingSettingsSection(state: AppState, vm: AppViewModel) {
     val me = state.sharingMe
     val consent = me?.safeConsent()
     var message by remember { mutableStateOf<String?>(null) }
+    var setupOpen by remember { mutableStateOf(false) }
     val locationPermission = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { grants ->
@@ -303,13 +321,47 @@ internal fun SharingSettingsSection(state: AppState, vm: AppViewModel) {
     message?.let {
         Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
     }
-    WhoCanSeeMe(state, "LOCATION")
+    state.sharingError?.let {
+        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedButton(
+            onClick = { setupOpen = true },
+            modifier = Modifier.heightIn(min = LocalTandemSpacing.current.minTouchTarget)
+        ) { Text("Permissions & sharing setup") }
+        if (consent?.locationEnabled == true || consent?.screenTimeEnabled == true) {
+            OutlinedButton(
+                onClick = { vm.setSharingConsent(false, false) },
+                enabled = !state.loading,
+                modifier = Modifier.heightIn(min = LocalTandemSpacing.current.minTouchTarget)
+            ) { Text("Pause all sharing") }
+        }
+    }
+    WhoCanSeeMe(state, null)
+    if (setupOpen) {
+        androidx.compose.ui.window.Dialog(
+            onDismissRequest = { setupOpen = false },
+            properties = androidx.compose.ui.window.DialogProperties(
+                usePlatformDefaultWidth = false
+            )
+        ) {
+            androidx.compose.material3.Surface(
+                Modifier.fillMaxWidth(),
+                color = MaterialTheme.colorScheme.background
+            ) {
+                SharingOnboardingScreen(state, vm) { setupOpen = false }
+            }
+        }
+    }
 }
 
 /**
- * Admin sharing controls for User Management: a quick "Share my data"
- * section (admin as subject, per member and type) plus the full
- * viewer x subject x type matrix editor. Every toggle saves immediately.
+ * Admin sharing controls for User Management.
+ *
+ * Direction is always viewer -> subject: pick who receives access (the
+ * viewer), then each subject row lists the categories that viewer may
+ * read. "Share my data" is the same matrix with the admin as subject.
+ * Every toggle saves immediately and reports the saved direction.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -320,8 +372,9 @@ internal fun AdminSharingSection(state: AppState, vm: AppViewModel) {
     }
     TandemSectionHeader(
         title = "Sharing access",
-        subtitle = "Who may view whose location, screen time and modules. " +
-            "A member's own switch must also be on for location and screen time."
+        subtitle = "Pick a viewer, then choose whose data they may view, category " +
+            "by category. A member's own switch must also be on for location " +
+            "and screen time."
     )
     if (matrix == null) {
         TandemPanel(Modifier.fillMaxWidth()) {
@@ -329,11 +382,14 @@ internal fun AdminSharingSection(state: AppState, vm: AppViewModel) {
                 Modifier.fillMaxWidth().padding(LocalTandemSpacing.current.cardPadding),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text("Sharing permissions are loading…", style = MaterialTheme.typography.bodyMedium)
+                Text(
+                    state.sharingError ?: "Sharing permissions are loading…",
+                    style = MaterialTheme.typography.bodyMedium
+                )
                 OutlinedButton(
-                        onClick = { vm.loadSharingPermissions() },
-                        modifier = Modifier.heightIn(min = LocalTandemSpacing.current.minTouchTarget)
-                    ) { Text("Reload") }
+                    onClick = { vm.loadSharingPermissions() },
+                    modifier = Modifier.heightIn(min = LocalTandemSpacing.current.minTouchTarget)
+                ) { Text("Reload") }
             }
         }
         return
@@ -343,9 +399,16 @@ internal fun AdminSharingSection(state: AppState, vm: AppViewModel) {
     val admin = users.firstOrNull { it.masterAdmin }
     val members = users.filter { !it.masterAdmin }
     fun allowed(viewerId: Long, subjectId: Long, type: String): Boolean =
-        permissions.firstOrNull {
-            it.viewerId == viewerId && it.subjectId == subjectId && it.type == type
-        }?.allowed == true
+        sharingGrantAllowed(permissions, viewerId, subjectId, type)
+
+    state.adminNotice?.let { notice ->
+        Text(
+            notice,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.primary
+        )
+    }
 
     if (admin != null && members.isNotEmpty()) {
         var shareWithId by remember(members.map { it.id }) {
@@ -353,8 +416,9 @@ internal fun AdminSharingSection(state: AppState, vm: AppViewModel) {
         }
         TandemSectionLabel("Share my data")
         Text(
-            "Choose a member, then pick what of yours they may view. " +
-                "Your own location and screen-time switches must be on too.",
+            "You are the subject here. Choose a member (the viewer), then pick " +
+                "what of yours they may view. Your own location and screen-time " +
+                "switches must be on too.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -366,23 +430,20 @@ internal fun AdminSharingSection(state: AppState, vm: AppViewModel) {
                 FilterChip(
                     selected = shareWithId == member.id,
                     onClick = { shareWithId = member.id },
-                     label = { Text(member.safeName()) },
+                    label = { Text(member.safeName()) },
                     modifier = Modifier.heightIn(min = LocalTandemSpacing.current.minTouchTarget)
                 )
             }
         }
         val shareWith = members.firstOrNull { it.id == shareWithId }
         if (shareWith != null) {
-            sharingTypeKeys.forEach { type ->
-                SharingSwitchRow(
-                    icon = if (type == "LOCATION") Icons.Default.LocationOn else Icons.Default.Schedule,
-                    title = sharingTypeLabel(type),
-                    subtitle = "${shareWith.safeName()} can view my ${sharingTypeLabel(type).lowercase()}",
-                    checked = allowed(shareWith.id, admin.id, type),
-                    enabled = !state.loading
-                ) { enabled ->
-                    vm.setSharingPermission(shareWith.id, admin.id, type, enabled)
-                }
+            SubjectCategoryToggles(
+                subjectName = "You (${admin.safeName()})",
+                viewerName = shareWith.safeName(),
+                checked = { type -> allowed(shareWith.id, admin.id, type) },
+                enabled = !state.loading
+            ) { type, enabled ->
+                vm.setSharingPermission(shareWith.id, admin.id, type, enabled)
             }
         }
     }
@@ -399,10 +460,11 @@ internal fun AdminSharingSection(state: AppState, vm: AppViewModel) {
     var viewerId by remember(users.map { it.id }) {
         mutableStateOf(members.firstOrNull()?.id ?: users.firstOrNull()?.id)
     }
-    var subjectId by remember(users.map { it.id }) {
-        mutableStateOf(admin?.id ?: users.firstOrNull { it.id != viewerId }?.id)
-    }
-    Text("Viewer · who receives access", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+    Text(
+        "1 · Viewer — who receives access",
+        style = MaterialTheme.typography.labelLarge,
+        fontWeight = FontWeight.SemiBold
+    )
     Row(
         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -416,60 +478,98 @@ internal fun AdminSharingSection(state: AppState, vm: AppViewModel) {
             )
         }
     }
-    Text("Subject · whose data", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
-    Row(
-        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        users.forEach { user ->
-            FilterChip(
-                selected = subjectId == user.id,
-                onClick = { subjectId = user.id },
-                label = { Text(user.safeName() + if (user.masterAdmin) " (admin)" else "") },
-                modifier = Modifier.heightIn(min = LocalTandemSpacing.current.minTouchTarget)
-            )
-        }
-    }
     val viewer = users.firstOrNull { it.id == viewerId }
-    val subject = users.firstOrNull { it.id == subjectId }
-    when {
-        viewer == null || subject == null -> Text(
-            "Pick a viewer and a subject.",
+    if (viewer == null) {
+        Text(
+            "Pick a viewer.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-        viewer.id == subject.id -> Text(
-            "Everyone always sees their own data; no self grant is needed.",
+        return
+    }
+    Text(
+        "2 · Subjects — whose data ${viewer.safeName()} may view",
+        style = MaterialTheme.typography.labelLarge,
+        fontWeight = FontWeight.SemiBold
+    )
+    if (viewer.masterAdmin) {
+        Text(
+            "As Master Admin you can already view every member who completed " +
+                "sharing setup; location and screen time still need that " +
+                "member's own switch on. These toggles record the stored grant.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-        else -> {
-            if (viewer.masterAdmin) {
-                Text(
-                    "As admin you can already view consenting members; these switches " +
-                        "record the stored grant.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            sharingTypeKeys.forEach { type ->
-                SharingSwitchRow(
-                    icon = if (type == "LOCATION") Icons.Default.LocationOn else Icons.Default.Schedule,
-                    title = sharingTypeLabel(type),
-                    subtitle = "${viewer.safeName()} can view ${subject.safeName()}'s " +
-                        sharingTypeLabel(type).lowercase(),
-                    checked = allowed(viewer.id, subject.id, type),
-                    enabled = !state.loading
-                ) { enabled ->
-                    vm.setSharingPermission(viewer.id, subject.id, type, enabled)
-                }
-            }
+    }
+    users.filter { it.id != viewer.id }.forEach { subject ->
+        SubjectCategoryToggles(
+            subjectName = subject.safeName() + if (subject.masterAdmin) " (admin)" else "",
+            viewerName = viewer.safeName(),
+            checked = { type -> allowed(viewer.id, subject.id, type) },
+            enabled = !state.loading
+        ) { type, enabled ->
+            vm.setSharingPermission(viewer.id, subject.id, type, enabled)
         }
     }
+    Text(
+        "Everyone always sees their own data; no self grant is needed. " +
+            "Changes save immediately and the member sees them under " +
+            "Settings, Who can see me.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+    )
     Button(
         onClick = { vm.loadSharingPermissions() },
         enabled = !state.loading,
         modifier = Modifier.fillMaxWidth()
             .heightIn(min = LocalTandemSpacing.current.minTouchTarget)
     ) { Text("Reload sharing access") }
+}
+
+/** One subject row: name header plus a toggle per sharing category. */
+@Composable
+private fun SubjectCategoryToggles(
+    subjectName: String,
+    viewerName: String,
+    checked: (String) -> Boolean,
+    enabled: Boolean,
+    onToggle: (String, Boolean) -> Unit
+) {
+    val spacing = LocalTandemSpacing.current
+    TandemPanel(Modifier.fillMaxWidth()) {
+        Column(
+            Modifier.fillMaxWidth().padding(spacing.cardPadding),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Text(
+                subjectName,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                "$viewerName can view:",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            sharingTypeKeys.forEach { type ->
+                Row(
+                    Modifier.fillMaxWidth()
+                        .heightIn(min = spacing.minTouchTarget),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text(
+                        sharingTypeLabel(type),
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Switch(
+                        checked = checked(type),
+                        onCheckedChange = { onToggle(type, it) },
+                        enabled = enabled
+                    )
+                }
+            }
+        }
+    }
 }

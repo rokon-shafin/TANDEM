@@ -1,7 +1,10 @@
 package com.tandem.mobile.sharing
 
 import android.Manifest
+import android.app.AlarmManager
 import android.app.AppOpsManager
+import android.app.NotificationManager
+import android.os.PowerManager
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
@@ -19,6 +22,7 @@ import com.tandem.mobile.data.LocationPointRequest
  * sharing can never silently continue for a different person on this phone.
  */
 class SharingStore(context: Context) {
+    private val appContext = context.applicationContext
     private val prefs = context.applicationContext
         .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
@@ -57,8 +61,24 @@ class SharingStore(context: Context) {
     }
 
     fun clear() {
+        // Only the live consent mirror is cleared. The per-account
+        // onboarding record lives in its own preferences file so signing
+        // out and back in on this phone does not re-run onboarding, while
+        // a different account on the same phone still gets its own.
         prefs.edit().clear().apply()
     }
+
+    fun onboardingDone(accountId: Long): Boolean =
+        onboardingPrefs().getBoolean(onboardingKey(accountId), false)
+
+    fun markOnboardingDone(accountId: Long) {
+        onboardingPrefs().edit().putBoolean(onboardingKey(accountId), true).apply()
+    }
+
+    private fun onboardingPrefs() = appContext
+        .getSharedPreferences(ONBOARDING_PREFS_NAME, Context.MODE_PRIVATE)
+
+    private fun onboardingKey(accountId: Long) = "done_v1_account_$accountId"
 
     /** Latest point that could not be uploaded yet (offline queue of one). */
     fun savePendingPoint(point: LocationPointRequest) {
@@ -97,6 +117,7 @@ class SharingStore(context: Context) {
 
     private companion object {
         const val PREFS_NAME = "tandem-sharing"
+        const val ONBOARDING_PREFS_NAME = "tandem-onboarding"
         const val KEY_ACCOUNT_ID = "account_id"
         const val KEY_LOCATION = "location_enabled"
         const val KEY_SCREEN_TIME = "screen_time_enabled"
@@ -139,6 +160,32 @@ object SharingPermissions {
             )
         }
         return mode == AppOpsManager.MODE_ALLOWED
+    }
+
+    fun hasNotifications(context: Context): Boolean =
+        Build.VERSION.SDK_INT < 33 ||
+            granted(context, Manifest.permission.POST_NOTIFICATIONS)
+
+    fun canScheduleExactAlarms(context: Context): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return true
+        val alarms = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager
+            ?: return false
+        return runCatching { alarms.canScheduleExactAlarms() }.getOrDefault(false)
+    }
+
+    fun canUseFullScreenIntent(context: Context): Boolean {
+        if (Build.VERSION.SDK_INT < 34) return true
+        val notifications = context.getSystemService(Context.NOTIFICATION_SERVICE)
+            as? NotificationManager ?: return false
+        return runCatching { notifications.canUseFullScreenIntent() }.getOrDefault(false)
+    }
+
+    fun isBatteryUnrestricted(context: Context): Boolean {
+        val power = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+            ?: return false
+        return runCatching {
+            power.isIgnoringBatteryOptimizations(context.packageName)
+        }.getOrDefault(false)
     }
 
     private fun granted(context: Context, permission: String): Boolean =

@@ -58,7 +58,7 @@ interface TandemApi {
     @POST("api/v1/routines") suspend fun createRoutine(@Header("X-Service-Operation-ID") operationId: String, @Body request: RoutineWrite): RoutineDto
     @PUT("api/v1/routines/{id}") suspend fun updateRoutine(@Header("X-Service-Operation-ID") operationId: String, @Path("id") id: Long, @Body request: RoutineWrite): Response<Unit>
     @DELETE("api/v1/routines/{id}") suspend fun deleteRoutine(@Header("X-Service-Operation-ID") operationId: String, @Path("id") id: Long): Response<Unit>
-    @GET("api/v1/focus") suspend fun focus(): FocusSummary
+    @GET("api/v1/focus") suspend fun focus(@Query("ownerId") ownerId: Long? = null): FocusSummary
     @POST("api/v1/focus/sessions") suspend fun startFocus(@Header("X-Service-Operation-ID") operationId: String, @Body request: FocusStart): Long
     @POST("api/v1/focus/sessions/{id}/finish") suspend fun finishFocus(@Header("X-Service-Operation-ID") operationId: String, @Path("id") id: Long): Response<Unit>
     @POST("api/v1/focus/sessions/{id}/pause") suspend fun pauseFocus(@Header("X-Service-Operation-ID") operationId: String, @Path("id") id: Long): Response<Unit>
@@ -131,7 +131,7 @@ interface TandemApi {
     @DELETE("api/v1/attachments/{id}") suspend fun deleteAttachment(@Header("X-Service-Operation-ID") operationId: String, @Path("id") id: Long): Response<Unit>
 
     // ---- calendar -------------------------------------------------------------
-    @GET("api/v1/calendar") suspend fun calendar(@Query("month") month: String? = null, @Query("view") view: String = "month"): CalendarMonthDto
+    @GET("api/v1/calendar") suspend fun calendar(@Query("month") month: String? = null, @Query("view") view: String = "month", @Query("ownerId") ownerId: Long? = null): CalendarMonthDto
 
     // ---- achievements ---------------------------------------------------------
     @GET("api/v1/achievements") suspend fun achievements(): AchievementSummaryDto
