@@ -153,4 +153,15 @@ interface TandemApi {
     @POST("api/v1/study/pages/{id}/topics") suspend fun addStudyTopic(@Header("X-Service-Operation-ID") operationId: String, @Path("id") id: String, @Body request: StudyTopicDetailsRequest): StudyPageRevisionDto
     @PUT("api/v1/study/pages/{id}/topics/{topicId}") suspend fun editStudyTopic(@Header("X-Service-Operation-ID") operationId: String, @Path("id") id: String, @Path("topicId") topicId: String, @Body request: StudyTopicDetailsRequest): StudyPageRevisionDto
     @PUT("api/v1/study/pages/{id}/topics/{topicId}/transition") suspend fun transitionStudyTopic(@Header("X-Service-Operation-ID") operationId: String, @Path("id") id: String, @Path("topicId") topicId: String, @Body request: StudyTransitionRequest): StudyPageRevisionDto
+
+    // ---- sharing: live location + screen time (opt-in per member) ----------
+    @GET("api/v1/sharing/me") suspend fun sharingMe(): SharingMeDto
+    @PUT("api/v1/sharing/me/consent") suspend fun updateSharingConsent(@Header("X-Service-Operation-ID") operationId: String, @Body request: SharingConsentRequest): SharingConsentDto
+    @GET("api/v1/sharing/permissions") suspend fun sharingPermissions(): SharingPermissionsDto
+    @PUT("api/v1/sharing/permissions") suspend fun updateSharingPermission(@Header("X-Service-Operation-ID") operationId: String, @Body request: SharingPermissionRequest): SharingPermissionDto
+    @POST("api/v1/sharing/location") suspend fun uploadLocation(@Header("X-Service-Operation-ID") operationId: String, @Body request: LocationUploadRequest): LocationAcceptedDto
+    @GET("api/v1/sharing/location/live") suspend fun liveLocations(): List<LiveLocationDto>
+    @GET("api/v1/sharing/location/history") suspend fun locationHistory(@Query("subjectId") subjectId: Long?, @Query("hours") hours: Int): List<LiveLocationDto>
+    @POST("api/v1/sharing/screen-time") suspend fun uploadScreenTime(@Header("X-Service-Operation-ID") operationId: String, @Body request: ScreenTimeUploadRequest): ScreenTimeDayDto
+    @GET("api/v1/sharing/screen-time") suspend fun screenTime(@Query("subjectId") subjectId: Long?, @Query("days") days: Int): List<ScreenTimeDayDto>
 }

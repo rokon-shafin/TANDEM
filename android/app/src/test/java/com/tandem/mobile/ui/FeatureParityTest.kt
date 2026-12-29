@@ -99,7 +99,8 @@ class FeatureParityTest {
             "TASKS", "ATTACHMENTS", "GOALS", "CALENDAR", "PLANNER", "WEEKLY_PLAN",
             "CLASS_ROUTINE", "HABITS", "FOCUS", "TIME_TRACKING", "LEARNING", "KNOWLEDGE",
             "JOURNAL", "DAILY_REVIEW", "CHALLENGES", "NOTIFICATIONS", "ACHIEVEMENTS",
-            "ANALYTICS", "REPORTS", "QUICK_CAPTURE", "SETTINGS", "USER_MANAGEMENT"
+            "ANALYTICS", "REPORTS", "QUICK_CAPTURE", "SETTINGS", "USER_MANAGEMENT",
+            "LOCATION", "SCREEN_TIME"
         )
         workspaceModules.forEach { module ->
             assertTrue(

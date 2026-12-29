@@ -29,7 +29,12 @@ internal val workspaceModules = listOf(
     WorkspaceModule("Learning", "LEARNING", "learning"),
     WorkspaceModule("Achievements", "ACHIEVEMENTS", "achievements"),
     WorkspaceModule("Challenges", "CHALLENGES", "challenges"),
-    WorkspaceModule("Study Notebook", "LEARNING", "study-notebook")
+    WorkspaceModule("Study Notebook", "LEARNING", "study-notebook"),
+    // Opt-in sharing (backend PR #22). Consent itself stays reachable from
+    // Settings even when these modules are not granted, so sharing can
+    // always be paused.
+    WorkspaceModule("Location", "LOCATION", "location"),
+    WorkspaceModule("Screen Time", "SCREEN_TIME", "screen-time")
 )
 
 // GOALS remains a legacy, separately permissioned area; it is not folded into the approved nine-module registry.

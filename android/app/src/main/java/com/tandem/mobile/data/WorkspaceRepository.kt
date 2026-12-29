@@ -247,4 +247,27 @@ class WorkspaceRepository(private val api: TandemApi, private val vault: Session
         api.editStudyTopic(UUID.randomUUID().toString(), pageId, topicId, StudyTopicDetailsRequest(revision, title, notes))
     suspend fun transitionStudyTopic(pageId: String, topicId: String, revision: Long, operationId: String, action: String) =
         api.transitionStudyTopic(UUID.randomUUID().toString(), pageId, topicId, StudyTransitionRequest(revision, operationId, action))
+
+    // ---- sharing: live location + screen time (opt-in per member) ----------
+    suspend fun sharingMe(): SharingMeDto = api.sharingMe()
+    suspend fun updateSharingConsent(locationEnabled: Boolean, screenTimeEnabled: Boolean): SharingConsentDto =
+        api.updateSharingConsent(
+            UUID.randomUUID().toString(),
+            SharingConsentRequest(locationEnabled, screenTimeEnabled)
+        )
+    suspend fun sharingPermissions(): SharingPermissionsDto = api.sharingPermissions()
+    suspend fun updateSharingPermission(viewerId: Long, subjectId: Long, type: String, allowed: Boolean): SharingPermissionDto =
+        api.updateSharingPermission(
+            UUID.randomUUID().toString(),
+            SharingPermissionRequest(viewerId, subjectId, type, allowed)
+        )
+    suspend fun uploadLocation(points: List<LocationPointRequest>): LocationAcceptedDto =
+        api.uploadLocation(UUID.randomUUID().toString(), LocationUploadRequest(points))
+    suspend fun liveLocations(): List<LiveLocationDto> = api.liveLocations()
+    suspend fun locationHistory(subjectId: Long?, hours: Int): List<LiveLocationDto> =
+        api.locationHistory(subjectId, hours)
+    suspend fun uploadScreenTime(value: ScreenTimeUploadRequest): ScreenTimeDayDto =
+        api.uploadScreenTime(UUID.randomUUID().toString(), value)
+    suspend fun screenTime(subjectId: Long?, days: Int): List<ScreenTimeDayDto> =
+        api.screenTime(subjectId, days)
 }
