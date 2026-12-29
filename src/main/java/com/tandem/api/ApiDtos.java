@@ -306,7 +306,7 @@ public final class ApiDtos {
 
     // ---- calendar -------------------------------------------------------------
 
-    public record CalendarEntryDto(String type, Long id, String title, String ownerName,
+    public record CalendarEntryDto(String type, Long id, String title, Long ownerId, String ownerName,
                                     String startTime, String endTime, Integer progress) { }
 
     public record CalendarDaySummary(List<CalendarEntryDto> tasks, List<CalendarEntryDto> goals,
