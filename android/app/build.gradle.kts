@@ -25,6 +25,23 @@ val androidKeyAlias = providers.gradleProperty("TANDEM_ANDROID_KEY_ALIAS")
     .orElse(providers.environmentVariable("TANDEM_ANDROID_KEY_ALIAS")).orElse("")
 val androidKeyPassword = providers.gradleProperty("TANDEM_ANDROID_KEY_PASSWORD")
     .orElse(providers.environmentVariable("TANDEM_ANDROID_KEY_PASSWORD")).orElse("")
+// Staged auto-update needs a version code that only ever climbs: Android
+// only installs an APK over the existing app when its versionCode is
+// higher. CI passes -PTANDEM_VERSION_CODE=<commit count on main> and
+// -PTANDEM_VERSION_NAME=1.0.<count> for every published build; local builds
+// keep the 1 / 1.0.0 defaults and are never published.
+val tandemVersionCode = providers.gradleProperty("TANDEM_VERSION_CODE")
+    .orElse(providers.environmentVariable("TANDEM_VERSION_CODE"))
+    .map { raw ->
+        val parsed = raw.trim().toIntOrNull()
+        require(parsed != null && parsed > 0) { "TANDEM_VERSION_CODE must be a positive integer, was: $raw" }
+        parsed
+    }
+    .orElse(1)
+val tandemVersionName = providers.gradleProperty("TANDEM_VERSION_NAME")
+    .orElse(providers.environmentVariable("TANDEM_VERSION_NAME"))
+    .map { it.trim() }
+    .orElse("1.0.0")
 val productionApiDefault = "https://tandem-35h5.onrender.com/"
 val releaseApiBaseUrl = providers.provider { configuredApiBaseUrl.get().trim().ifBlank { productionApiDefault } }
 // Debug APKs are commonly installed on physical phones, where 10.0.2.2 is not the host laptop.
@@ -40,8 +57,8 @@ android {
         applicationId = "com.tandem.mobile"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = tandemVersionCode.get()
+        versionName = tandemVersionName.get()
         buildConfigField("String", "API_BASE_URL", "\"$escapedReleaseApiBaseUrl\"")
         buildConfigField("String", "FIREBASE_APP_ID", "\"${firebaseAppId.get()}\"")
         buildConfigField("String", "FIREBASE_API_KEY", "\"${firebaseApiKey.get()}\"")

@@ -523,6 +523,18 @@ class WorkspaceRepository(private val api: TandemApi, private val vault: Session
     suspend fun screenTime(subjectId: Long?, days: Int): List<ScreenTimeDayDto> =
         api.screenTime(subjectId, days)
 
+    // ---- staged app updates -------------------------------------------------
+    // Member check returns only the Master-Admin-approved build (or nothing);
+    // admin routes are Master Admin only on the server.
+    suspend fun appUpdateCheck(currentVersionCode: Long): MemberUpdateCheckDto =
+        api.appUpdateCheck(currentVersionCode)
+    suspend fun adminAppUpdateStatus(refresh: Boolean): AdminUpdateStatusDto =
+        api.adminAppUpdate(refresh)
+    suspend fun approveAppUpdate(versionCode: Long): AdminUpdateStatusDto =
+        api.approveAppUpdate(AppUpdateVersionRequest(versionCode))
+    suspend fun holdAppUpdate(versionCode: Long): AdminUpdateStatusDto =
+        api.holdAppUpdate(AppUpdateVersionRequest(versionCode))
+
     // People / member selectors read only through the unified sharing
     // contract above (members + members/{id}/data): the server decides
     // viewable vs denied per category, so no per-module ownerId reads and

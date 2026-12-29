@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Only the staged-update download folder is shareable, only to the
+     Android installer via a granted content URI. -->
+<paths>
+    <cache-path name="updates" path="updates/" />
+</paths>
