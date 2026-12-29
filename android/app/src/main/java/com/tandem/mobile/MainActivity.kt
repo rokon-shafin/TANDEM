@@ -1924,7 +1924,7 @@ private fun todayClassesLabel(overview: OverviewDto): String {
                         )
                         if (isSelected && blocks.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                             blocks.take(3).forEachIndexed { dotIndex, _ ->
-                                Box(Modifier.size(5.dp).clip(CircleShape).background(if (dotIndex == 1) Color(0xFF2EE6A8) else MaterialTheme.colorScheme.onPrimary))
+                                Box(Modifier.size(5.dp).clip(CircleShape).background(if (dotIndex == 1) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onPrimary))
                             }
                         } else Spacer(Modifier.height(5.dp))
                     }
@@ -2099,7 +2099,7 @@ private fun todayClassesLabel(overview: OverviewDto): String {
                     owner.days.forEach { day ->
                         Column(Modifier.weight(1f).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Bottom) {
                             Box(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(5.dp)).background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.BottomCenter) {
-                                Box(Modifier.fillMaxWidth().fillMaxHeight((day.minutes.toFloat() / maxMinutes).coerceIn(0.04f, 1f)).clip(RoundedCornerShape(5.dp)).background(if (day.day == habitToday.dayOfWeek) Brush.verticalGradient(listOf(Color(0xFF2EE6A8), MaterialTheme.colorScheme.tertiary)) else Brush.verticalGradient(listOf(Color(0xFF48CBF9), MaterialTheme.colorScheme.primary))))
+                                Box(Modifier.fillMaxWidth().fillMaxHeight((day.minutes.toFloat() / maxMinutes).coerceIn(0.04f, 1f)).clip(RoundedCornerShape(5.dp)).background(if (day.day == habitToday.dayOfWeek) Brush.verticalGradient(listOf(MaterialTheme.colorScheme.tertiary, MaterialTheme.colorScheme.tertiary)) else Brush.verticalGradient(listOf(MaterialTheme.colorScheme.secondary, MaterialTheme.colorScheme.primary))))
                             }
                             Text(day.day.name.take(1), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
@@ -2163,7 +2163,7 @@ private fun todayClassesLabel(overview: OverviewDto): String {
             modifier = Modifier.fillMaxSize(),
             strokeWidth = 13.dp,
             trackColor = Color.White.copy(alpha = .13f),
-            color = Color(0xFF48CBF9)
+            color = MaterialTheme.colorScheme.secondary
         )
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(
@@ -2176,7 +2176,7 @@ private fun todayClassesLabel(overview: OverviewDto): String {
                 style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.Bold,
                 letterSpacing = 2.sp,
-                color = Color(0xFF7DD8FA)
+                color = MaterialTheme.colorScheme.secondary
             )
             Text(formatFocusClock(shownSeconds), style = MaterialTheme.typography.displayMedium, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 1)
             Text(
@@ -2245,11 +2245,11 @@ private fun todayClassesLabel(overview: OverviewDto): String {
             val placeable = measurable.measure(constraints.copy(minWidth = constraints.maxWidth + extra, maxWidth = constraints.maxWidth + extra))
             layout(constraints.maxWidth, placeable.height) { placeable.place(-extra / 2, 0) }
         }.clip(RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp))
-            .background(Brush.verticalGradient(listOf(Color(0xFF17135F), Color(0xFF1D1780), Color(0xFF100D47))))
+            .background(rememberTandemHeroBrush())
     ) {
         Box(
             Modifier.align(Alignment.TopCenter).padding(top = 64.dp).size(292.dp).clip(CircleShape)
-                .background(Brush.radialGradient(listOf(Color(0xFF3EC5F7).copy(alpha = .30f), Color.Transparent)))
+                .background(Brush.radialGradient(listOf(MaterialTheme.colorScheme.secondary.copy(alpha = .30f), Color.Transparent)))
         )
         Column(
             Modifier.fillMaxWidth().padding(start = 22.dp, end = 22.dp, top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 62.dp, bottom = 22.dp),
@@ -2259,7 +2259,7 @@ private fun todayClassesLabel(overview: OverviewDto): String {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Spacer(Modifier.size(40.dp))
                 Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Text("FOCUS", style = MaterialTheme.typography.labelSmall, color = Color(0xFF9B8CFF), fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
+                    Text("FOCUS", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
                     Text("One thing at a time", style = MaterialTheme.typography.headlineSmall, color = Color.White, fontWeight = FontWeight.Bold)
                     Text(
                         current?.taskTitle?.takeIf(String::isNotBlank)
@@ -2283,15 +2283,15 @@ private fun todayClassesLabel(overview: OverviewDto): String {
                         Surface(
                             onClick = { type = "FOCUS"; customMinutes = minutes.toString() },
                             shape = CircleShape,
-                            color = if (selected) Color(0xFF48CBF9) else Color.White.copy(alpha = .08f),
-                            border = BorderStroke(1.dp, if (selected) Color(0xFF48CBF9) else Color.White.copy(alpha = .24f))
+                            color = if (selected) MaterialTheme.colorScheme.secondary else Color.White.copy(alpha = .08f),
+                            border = BorderStroke(1.dp, if (selected) MaterialTheme.colorScheme.secondary else Color.White.copy(alpha = .24f))
                         ) {
                             Text(
                                 "$minutes min",
                                 Modifier.padding(horizontal = 18.dp, vertical = 9.dp),
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.Bold,
-                                color = if (selected) Color(0xFF17135F) else Color.White.copy(alpha = .80f)
+                                color = if (selected) MaterialTheme.colorScheme.onSecondary else Color.White.copy(alpha = .80f)
                             )
                         }
                     }
@@ -2319,7 +2319,7 @@ private fun todayClassesLabel(overview: OverviewDto): String {
                     ) { Icon(Icons.Default.RestartAlt, null, tint = Color.White) }
                     Box(
                         Modifier.size(76.dp).clip(CircleShape)
-                            .background(Brush.linearGradient(listOf(Color(0xFF48CBF9), Color(0xFF0B9CE8))))
+                            .background(Brush.linearGradient(listOf(MaterialTheme.colorScheme.secondary, MaterialTheme.colorScheme.primary)))
                             .clickable(enabled = canCreate && validFocusDuration(type, startSeconds) && !loading) {
                                 vm.startFocus(type, startSeconds, selectedTask, intention.trim().ifBlank { null })
                             }
@@ -2343,7 +2343,7 @@ private fun todayClassesLabel(overview: OverviewDto): String {
                     ) { Icon(Icons.Default.RestartAlt, null, tint = Color.White) }
                     Box(
                         Modifier.size(76.dp).clip(CircleShape)
-                            .background(Brush.linearGradient(listOf(Color(0xFF48CBF9), Color(0xFF0B9CE8))))
+                            .background(Brush.linearGradient(listOf(MaterialTheme.colorScheme.secondary, MaterialTheme.colorScheme.primary)))
                             .clickable(enabled = !loading) { vm.toggleFocusPause(current.id, current.pausedAt != null) }
                             .semantics { contentDescription = if (current.pausedAt == null) "Pause session" else "Resume session" },
                         contentAlignment = Alignment.Center
@@ -2361,7 +2361,7 @@ private fun todayClassesLabel(overview: OverviewDto): String {
                 repeat(4) { dot ->
                     Box(
                         Modifier.size(9.dp).clip(CircleShape)
-                            .background(if (dot < todaySessions.coerceAtMost(4)) Color(0xFF2EE6A8) else Color.White.copy(alpha = .20f))
+                            .background(if (dot < todaySessions.coerceAtMost(4)) MaterialTheme.colorScheme.tertiary else Color.White.copy(alpha = .20f))
                     )
                 }
                 Text(
@@ -2618,7 +2618,7 @@ private fun todayClassesLabel(overview: OverviewDto): String {
         Canvas(Modifier.fillMaxWidth().height(132.dp).semantics { contentDescription = "Focus minutes trend chart" }) {
             val plotHeight = size.height - 8.dp.toPx(); val step = size.width / buckets.size.coerceAtLeast(1); val barWidth = (step * .55f).coerceAtLeast(3.dp.toPx())
             for (line in 0..3) { val y = plotHeight - plotHeight * line / 3f; drawLine(gridColor, androidx.compose.ui.geometry.Offset(0f, y), androidx.compose.ui.geometry.Offset(size.width, y), 1.dp.toPx()) }
-            buckets.forEachIndexed { index, item -> val h = plotHeight * chartBarFraction(item.focusMinutes, maxValue); val left = step * index + (step - barWidth) / 2; drawRoundRect(if (item.focusMinutes == maxValue && maxValue > 0) Color(0xFF17B97B) else barColor, androidx.compose.ui.geometry.Offset(left, plotHeight - h), androidx.compose.ui.geometry.Size(barWidth, h), androidx.compose.ui.geometry.CornerRadius(5.dp.toPx())) }
+            buckets.forEachIndexed { index, item -> val h = plotHeight * chartBarFraction(item.focusMinutes, maxValue); val left = step * index + (step - barWidth) / 2; drawRoundRect(if (item.focusMinutes == maxValue && maxValue > 0) MaterialTheme.colorScheme.tertiary else barColor, androidx.compose.ui.geometry.Offset(left, plotHeight - h), androidx.compose.ui.geometry.Size(barWidth, h), androidx.compose.ui.geometry.CornerRadius(5.dp.toPx())) }
         }
         InsightBucketLabels(buckets.map { InsightTaskBucketDto(it.start, it.end, 0, 0) })
     } }
@@ -2634,7 +2634,7 @@ private fun todayClassesLabel(overview: OverviewDto): String {
         Canvas(Modifier.fillMaxWidth().height(110.dp).semantics { contentDescription = "Habit check-ins trend chart" }) {
             val plotHeight = size.height - 8.dp.toPx(); val step = size.width / points.size.coerceAtLeast(1); val barWidth = (step * .55f).coerceAtLeast(2.dp.toPx())
             for (line in 0..2) { val y = plotHeight - plotHeight * line / 2f; drawLine(gridColor, androidx.compose.ui.geometry.Offset(0f, y), androidx.compose.ui.geometry.Offset(size.width, y), 1.dp.toPx()) }
-            points.forEachIndexed { index, item -> val h = plotHeight * chartBarFraction(item.completions, maxValue); val left = step * index + (step - barWidth) / 2; drawRoundRect(if (item.completions == maxValue && maxValue > 0) Color(0xFF17B97B) else barColor, androidx.compose.ui.geometry.Offset(left, plotHeight - h), androidx.compose.ui.geometry.Size(barWidth, h), androidx.compose.ui.geometry.CornerRadius(5.dp.toPx())) }
+            points.forEachIndexed { index, item -> val h = plotHeight * chartBarFraction(item.completions, maxValue); val left = step * index + (step - barWidth) / 2; drawRoundRect(if (item.completions == maxValue && maxValue > 0) MaterialTheme.colorScheme.tertiary else barColor, androidx.compose.ui.geometry.Offset(left, plotHeight - h), androidx.compose.ui.geometry.Size(barWidth, h), androidx.compose.ui.geometry.CornerRadius(5.dp.toPx())) }
         }
         InsightBucketLabels(points.map { InsightTaskBucketDto(it.date, it.date, 0, 0) })
     } }
@@ -2811,7 +2811,7 @@ visibleUsers.forEach { user ->
                     }
                     PreviewChipLabel(
                         if (isAdmin) "Admin" else user.role.replace('_', ' ').lowercase().replaceFirstChar { it.uppercase() },
-                        if (isAdmin) Color(0xFFC97A06) else MaterialTheme.colorScheme.primary
+                        if (isAdmin) rememberTandemSurfaceTokens().amberText else MaterialTheme.colorScheme.primary
                     )
                 }
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -3575,7 +3575,7 @@ private fun appearanceOptionLabel(value: String?): String = value.orEmpty().lowe
 @Composable private fun MetricCard(title: String, value: String, modifier: Modifier = Modifier) {
     TandemCard(modifier) {
         Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).padding(horizontal = 14.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(11.dp)) {
-            Box(Modifier.width(4.dp).fillMaxHeight().clip(CircleShape).background(Brush.verticalGradient(listOf(Color(0xFF48CBF9), MaterialTheme.colorScheme.primary))))
+            Box(Modifier.width(4.dp).fillMaxHeight().clip(CircleShape).background(Brush.verticalGradient(listOf(MaterialTheme.colorScheme.secondary, MaterialTheme.colorScheme.primary))))
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(title.uppercase(), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, letterSpacing = .7.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                 Text(value, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface, maxLines = 1)

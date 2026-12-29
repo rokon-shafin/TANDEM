@@ -9,7 +9,7 @@ import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,16 +17,21 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.Navigation
+import androidx.compose.material.icons.filled.NotificationsNone
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -54,6 +59,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -64,9 +71,10 @@ import com.tandem.mobile.sharing.SharingPermissions
 import kotlinx.coroutines.delay
 
 /**
- * Google-Maps-like live location screen: slim status hero, member chips, a
- * full-bleed OpenStreetMap, floating recenter/follow controls and a bottom
- * member card. Polls every 10 seconds while resumed (single-flight, silent)
+ * Preview-redesigned live location screen: appbar composition on the theme
+ * hero band, 320dp live map with live pill and follow/recenter controls,
+ * 58dp member chips, one sharing card with the quiet-notification note,
+ * then the selected member's details, trail and directions. Polls every 10 seconds while resumed (single-flight, silent)
  * and animates markers between fixes. Sharing is opt-in, visible and
  * pausable from here, the notification and Settings.
  */
@@ -203,76 +211,78 @@ internal fun LocationMapScreen(state: AppState, vm: AppViewModel) {
     }
     val viewers = me?.safeViewers()?.filter { "LOCATION" in it.safeTypes() }.orEmpty()
 
+    val spacing = LocalTandemSpacing.current
+    val tokens = rememberTandemSurfaceTokens()
+    val freshestMillis = state.liveLocations
+        .mapNotNull { parseRecordedAtMillis(it.recordedAt) }
+        .maxOrNull()
     Column(
-        Modifier.fillMaxSize().statusBarsPadding().padding(horizontal = 16.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        Modifier.fillMaxSize().statusBarsPadding()
+            .verticalScroll(rememberScrollState())
+            .padding(
+                start = spacing.pagePadding,
+                end = spacing.pagePadding,
+                top = 10.dp,
+                bottom = spacing.pagePadding
+            ),
+        verticalArrangement = Arrangement.spacedBy(spacing.pageGap)
     ) {
-        // Slim status hero; right side stays clear of the floating app actions.
+        // Preview appbar composition (kicker, 24dp title, live badge, status
+        // line) on the theme hero band, so the floating frosted actions the
+        // workspace draws top-right stay visible; the end reserve keeps the
+        // title clear of them.
         Box(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp))
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(TandemRadii.hero))
                 .background(rememberTandemHeroBrush())
-                .padding(start = 18.dp, end = 150.dp, top = 14.dp, bottom = 14.dp)
+                .padding(start = spacing.cardPadding, end = 150.dp, top = 14.dp, bottom = 14.dp)
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    "LOCATION",
-                    style = MaterialTheme.typography.labelSmall,
+                    "LIVE SHARING",
+                    style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.Bold,
-                    color = Color.White.copy(alpha = 0.82f)
+                    letterSpacing = 1.sp,
+                    color = tokens.heroKicker
                 )
                 Text(
-                    "Live location",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
+                    "Location",
+                    style = MaterialTheme.typography.displayMedium,
+                    fontWeight = FontWeight.ExtraBold,
                     color = Color.White
                 )
-                Text(
-                    when {
-                        sharingOn && hasForeground ->
-                            "Sharing on · $liveCount live now"
-                        sharingOn -> "Sharing on · permission needed"
-                        else -> "Sharing off · $liveCount live now"
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Color.White.copy(alpha = 0.88f)
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        "$liveCount live",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = tokens.softText ?: MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.clip(RoundedCornerShape(TandemRadii.pill))
+                            .background(tokens.primarySoft)
+                            .padding(horizontal = 9.dp, vertical = 3.dp)
+                    )
+                    Text(
+                        when {
+                            sharingOn && hasForeground -> "Sharing on"
+                            sharingOn -> "Sharing on · permission needed"
+                            else -> "Sharing off"
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = tokens.heroSub
+                    )
+                }
             }
         }
 
-        Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        // Live map first, as in the preview: 320dp, 20dp corners, hairline,
+        // live pill top-left, follow/recenter controls top-right.
+        Box(
+            Modifier.fillMaxWidth().height(320.dp)
+                .clip(RoundedCornerShape(TandemRadii.hero))
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(TandemRadii.hero))
         ) {
-            FilterChip(
-                selected = selectedUserId == null,
-                onClick = { selectedUserId = null; follow = false },
-                label = { Text("All") }
-            )
-            chipPeople.forEach { (userId, name) ->
-                val point = liveById[userId]
-                val stale = point == null ||
-                    isLocationStale(parseRecordedAtMillis(point.recordedAt), nowMillis)
-                FilterChip(
-                    selected = selectedUserId == userId,
-                    onClick = {
-                        selectedUserId = userId
-                        follow = true
-                        recenterSignal++
-                    },
-                    leadingIcon = {
-                        Box(
-                            Modifier.size(9.dp).clip(CircleShape).background(
-                                if (stale) MaterialTheme.colorScheme.outline
-                                else MaterialTheme.colorScheme.tertiary
-                            )
-                        )
-                    },
-                    label = { Text(name + if (userId == state.accountId) " (you)" else "") }
-                )
-            }
-        }
-
-        Box(Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(24.dp))) {
             val members = state.liveLocations.map { dto ->
                 MapMember(
                     userId = dto.userId,
@@ -306,48 +316,94 @@ internal fun LocationMapScreen(state: AppState, vm: AppViewModel) {
                 onUserDrag = { if (follow) follow = false },
                 modifier = Modifier.fillMaxSize()
             )
+            Surface(
+                shape = RoundedCornerShape(TandemRadii.pill),
+                color = MaterialTheme.colorScheme.surface,
+                shadowElevation = 4.dp,
+                modifier = Modifier.align(Alignment.TopStart).padding(12.dp)
+            ) {
+                Row(
+                    Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                ) {
+                    Box(
+                        Modifier.size(9.dp).clip(CircleShape).background(
+                            if (liveCount > 0) MaterialTheme.colorScheme.tertiary
+                            else MaterialTheme.colorScheme.outline
+                        )
+                    )
+                    Text(
+                        if (freshestMillis == null) {
+                            "No live points yet"
+                        } else {
+                            "Live · updated ${lastSeenLabel(freshestMillis, nowMillis).lowercase()}"
+                        },
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                }
+            }
             Column(
                 Modifier.align(Alignment.TopEnd).padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.surface,
-                    shadowElevation = 4.dp
-                ) {
-                    IconButton(onClick = {
-                        if (selectedUserId == null) {
-                            state.accountId?.let { selectedUserId = it }
-                        }
-                        follow = true
-                        recenterSignal++
-                    }) {
-                        Icon(Icons.Default.MyLocation, contentDescription = "Recenter")
-                    }
-                }
-                Surface(
-                    shape = CircleShape,
+                    shape = RoundedCornerShape(TandemRadii.iconButton),
                     color = if (follow && selectedUserId != null) {
                         MaterialTheme.colorScheme.primaryContainer
                     } else {
                         MaterialTheme.colorScheme.surface
                     },
+                    border = androidx.compose.foundation.BorderStroke(
+                        1.dp,
+                        if (follow && selectedUserId != null) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.outlineVariant
+                        }
+                    ),
                     shadowElevation = 4.dp
                 ) {
-                    IconButton(onClick = {
-                        follow = !follow
-                        if (follow) recenterSignal++
-                    }) {
+                    IconButton(
+                        onClick = {
+                            follow = !follow
+                            if (follow) recenterSignal++
+                        },
+                        modifier = Modifier.size(spacing.minTouchTarget)
+                    ) {
                         Icon(
                             Icons.Default.Navigation,
-                            contentDescription = if (follow) "Stop following" else "Follow"
+                            contentDescription = if (follow) "Stop following" else "Follow selected member"
                         )
+                    }
+                }
+                Surface(
+                    shape = RoundedCornerShape(TandemRadii.iconButton),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = androidx.compose.foundation.BorderStroke(
+                        1.dp,
+                        MaterialTheme.colorScheme.outlineVariant
+                    ),
+                    shadowElevation = 4.dp
+                ) {
+                    IconButton(
+                        onClick = {
+                            if (selectedUserId == null) {
+                                state.accountId?.let { selectedUserId = it }
+                            }
+                            follow = true
+                            recenterSignal++
+                        },
+                        modifier = Modifier.size(spacing.minTouchTarget)
+                    ) {
+                        Icon(Icons.Default.MyLocation, contentDescription = "Recenter map")
                     }
                 }
             }
             if (state.liveLocations.isEmpty()) {
                 Surface(
-                    shape = RoundedCornerShape(16.dp),
+                    shape = RoundedCornerShape(TandemRadii.card),
                     color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
                     modifier = Modifier.align(Alignment.Center).padding(24.dp)
                 ) {
@@ -355,134 +411,83 @@ internal fun LocationMapScreen(state: AppState, vm: AppViewModel) {
                         "No live locations yet. Members appear here while their " +
                             "sharing switch is on and they have shared a point.",
                         style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier.padding(16.dp)
+                        modifier = Modifier.padding(spacing.cardPadding)
                     )
                 }
             }
         }
 
-        // Bottom member card.
-        TandemPanel(Modifier.fillMaxWidth()) {
-            Column(
-                Modifier.fillMaxWidth().padding(LocalTandemSpacing.current.cardPadding),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+        // Member chips: 58dp cards, name over freshness, selected ringed.
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            MemberChipCard(
+                name = "Everyone",
+                detail = "${state.liveLocations.size} on the map",
+                selected = selectedUserId == null
             ) {
-                if (selected == null) {
-                    Text(
-                        if (selectedUserId == null) "Everyone you can see"
-                        else "No point shared yet",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        "${state.liveLocations.size} member(s) on the map · " +
-                            "tap a name or marker for details, trail and directions.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                } else {
-                    val recordedAt = parseRecordedAtMillis(selected.recordedAt)
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        TandemHeroAvatar(markerInitials(selected.safeName()))
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                            Text(
-                                selected.safeName() +
-                                    if (selected.userId == state.accountId) " (you)" else "",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                buildString {
-                                    append(lastSeenLabel(recordedAt, nowMillis))
-                                    selected.accuracyMeters?.let {
-                                        append(" · ±${it.toInt()} m")
-                                    }
-                                    selected.batteryPercent?.let { append(" · battery $it%") }
-                                    append(
-                                        if (isLocationStale(recordedAt, nowMillis)) {
-                                            " · not live"
-                                        } else {
-                                            " · live"
-                                        }
-                                    )
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Button(onClick = {
-                            openDirections(
-                                context,
-                                selected.latitude,
-                                selected.longitude,
-                                selected.safeName()
-                            )
-                        }) { Text("Directions") }
-                    }
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Text(
-                            "Trail",
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        listOf(1, 6, 24).forEach { hours ->
-                            FilterChip(
-                                selected = trailHours == hours,
-                                onClick = { trailHours = hours },
-                                label = { Text("${hours}h") }
-                            )
-                        }
-                        if (state.locationHistorySubjectId == selectedUserId &&
-                            state.locationHistory.isEmpty()
-                        ) {
-                            Text(
-                                "No trail in this window",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
+                selectedUserId = null
+                follow = false
+            }
+            chipPeople.forEach { (userId, name) ->
+                val point = liveById[userId]
+                val recordedAt = point?.let { parseRecordedAtMillis(it.recordedAt) }
+                val stale = point == null || isLocationStale(recordedAt, nowMillis)
+                MemberChipCard(
+                    name = if (userId == state.accountId) "You" else name,
+                    detail = when {
+                        point == null -> "Paused"
+                        stale -> "Not live · ${lastSeenLabel(recordedAt, nowMillis).lowercase()}"
+                        userId == state.accountId && point.batteryPercent != null ->
+                            "Live · ${point.batteryPercent}% battery"
+                        else -> "Live · ${lastSeenLabel(recordedAt, nowMillis).lowercase()}"
+                    },
+                    selected = selectedUserId == userId
+                ) {
+                    selectedUserId = userId
+                    follow = true
+                    recenterSignal++
                 }
             }
         }
 
-        // Consent row: visible switch, who can see me, pause.
+        // Sharing card: one switch, who can see me, the quiet-notification
+        // note, and pause/permissions kept visible.
         TandemPanel(Modifier.fillMaxWidth()) {
             Column(
-                Modifier.fillMaxWidth().padding(LocalTandemSpacing.current.cardPadding),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                Modifier.fillMaxWidth().padding(spacing.cardPadding),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Icon(
+                    TandemIconTile(
                         Icons.Default.LocationOn,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary
+                        tint = tokens.amberText,
+                        containerColor = tokens.amberSoft,
+                        size = spacing.iconTile
                     )
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                         Text(
-                            "Share my live location",
-                            style = MaterialTheme.typography.titleSmall,
+                            when {
+                                sharingOn && hasForeground -> "You're sharing live"
+                                sharingOn -> "Sharing on · permission needed"
+                                else -> "Sharing is paused"
+                            },
+                            style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
                             when {
-                                sharingOn && hasForeground && hasBackground ->
-                                    "On, including in the background. Notification stays visible."
-                                sharingOn && hasForeground ->
-                                    "On while the app can run. Allow all the time for background updates."
-                                sharingOn -> "On, but Android permission is missing."
-                                else -> "Off. Your location is not collected."
+                                !sharingOn -> "Off. Your location is not collected."
+                                viewers.isEmpty() -> "Visible to nobody right now"
+                                else -> "Visible to " +
+                                    viewers.joinToString { it.safeName() } +
+                                    " · updates while you move"
                             },
-                            style = MaterialTheme.typography.bodySmall,
+                            style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
@@ -504,26 +509,53 @@ internal fun LocationMapScreen(state: AppState, vm: AppViewModel) {
                     )
                 }
                 Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.Top
                 ) {
+                    Icon(
+                        Icons.Default.NotificationsNone,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp).padding(top = 1.dp)
+                    )
                     Text(
-                        if (viewers.isEmpty()) {
-                            "Visible to: nobody right now"
-                        } else {
-                            "Visible to: " + viewers.joinToString { it.safeName() }
-                        },
-                        style = MaterialTheme.typography.bodySmall,
+                        "Quiet by design. The sharing notification stays one silent " +
+                            "line at the bottom of your shade — important alerts always " +
+                            "sit above it. Stop is inside it.",
+                        style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.weight(1f)
                     )
+                }
+                if (sharingOn && hasForeground && !hasBackground) {
+                    Text(
+                        "On while the app can run. Allow all the time for background updates.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     if (sharingOn) {
-                        TextButton(onClick = { pauseSharing() }, enabled = !state.loading) {
-                            Text("Pause sharing")
+                        TextButton(
+                            onClick = { pauseSharing() },
+                            enabled = !state.loading,
+                            modifier = Modifier.heightIn(min = spacing.minTouchTarget)
+                        ) {
+                            Text(
+                                "Pause sharing",
+                                color = MaterialTheme.colorScheme.error,
+                                fontWeight = FontWeight.Bold
+                            )
                         }
                     }
-                    TextButton(onClick = { onboardingOpen = true }) {
-                        Text("Permissions")
+                    TextButton(
+                        onClick = { onboardingOpen = true },
+                        modifier = Modifier.heightIn(min = spacing.minTouchTarget)
+                    ) {
+                        Text("Permissions", fontWeight = FontWeight.Bold)
                     }
                 }
                 message?.let {
@@ -532,6 +564,116 @@ internal fun LocationMapScreen(state: AppState, vm: AppViewModel) {
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error
                     )
+                }
+            }
+        }
+
+        // Selected member detail: freshness, accuracy, battery, directions
+        // and the trail window — kept below the sharing card.
+        TandemPanel(Modifier.fillMaxWidth()) {
+            Column(
+                Modifier.fillMaxWidth().padding(spacing.cardPadding),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                if (selected == null) {
+                    Text(
+                        if (selectedUserId == null) "Everyone you can see"
+                        else "No point shared yet",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        "${state.liveLocations.size} member(s) on the map · " +
+                            "tap a name or marker for details, trail and directions.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                } else {
+                    val recordedAt = parseRecordedAtMillis(selected.recordedAt)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Box(
+                            Modifier.size(spacing.iconTile)
+                                .clip(RoundedCornerShape(TandemRadii.iconTile))
+                                .background(MaterialTheme.colorScheme.primaryContainer),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                markerInitials(selected.safeName()),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                        }
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                            Text(
+                                selected.safeName() +
+                                    if (selected.userId == state.accountId) " (you)" else "",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                            )
+                            Text(
+                                buildString {
+                                    append(lastSeenLabel(recordedAt, nowMillis))
+                                    selected.accuracyMeters?.let {
+                                        append(" · ±${it.toInt()} m")
+                                    }
+                                    selected.batteryPercent?.let { append(" · battery $it%") }
+                                    append(
+                                        if (isLocationStale(recordedAt, nowMillis)) {
+                                            " · not live"
+                                        } else {
+                                            " · live"
+                                        }
+                                    )
+                                },
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Button(
+                            onClick = {
+                                openDirections(
+                                    context,
+                                    selected.latitude,
+                                    selected.longitude,
+                                    selected.safeName()
+                                )
+                            },
+                            modifier = Modifier.heightIn(min = spacing.minTouchTarget)
+                        ) { Text("Directions") }
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            "Trail",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        listOf(1, 6, 24).forEach { hours ->
+                            FilterChip(
+                                selected = trailHours == hours,
+                                onClick = { trailHours = hours },
+                                label = { Text("${hours}h") },
+                                modifier = Modifier.heightIn(min = spacing.minTouchTarget)
+                            )
+                        }
+                    }
+                    if (state.locationHistorySubjectId == selectedUserId &&
+                        state.locationHistory.isEmpty()
+                    ) {
+                        Text(
+                            "No trail in this window",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
             }
         }
@@ -632,6 +774,48 @@ internal fun LocationMapScreen(state: AppState, vm: AppViewModel) {
                 TextButton(onClick = { onboardingOpen = false }) { Text("Close") }
             }
         )
+    }
+}
+
+/** Preview member chip: name over freshness in a 58dp card, ringed when selected. */
+@Composable
+private fun MemberChipCard(
+    name: String,
+    detail: String,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(TandemRadii.iconButton),
+        color = MaterialTheme.colorScheme.surface,
+        border = androidx.compose.foundation.BorderStroke(
+            if (selected) 1.5.dp else 1.dp,
+            if (selected) MaterialTheme.colorScheme.primary
+            else MaterialTheme.colorScheme.outlineVariant
+        ),
+        modifier = Modifier.widthIn(min = 112.dp).heightIn(min = 58.dp)
+    ) {
+        Column(
+            Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                name,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                detail,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
     }
 }
 

@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
@@ -21,6 +23,7 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -40,6 +43,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -54,9 +59,9 @@ import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 
 /**
- * Screen-time sharing screen: subject chips (you plus members who granted
- * you SCREEN_TIME), 1/7/30-day ranges, today's total, per-day bars and top
- * apps. Your own section carries the consent switch, the Usage Access grant
+ * Preview-redesigned screen-time screen: subject chips (you plus members
+ * who granted you SCREEN_TIME), 1/7/30-day ranges, today's total as the
+ * headline with the week as bars, and per-app meters with right-aligned times. Your own section carries the consent switch, the Usage Access grant
  * flow and Upload now. Nothing is read from anyone else's phone.
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -107,41 +112,62 @@ internal fun ScreenTimeScreen(state: AppState, vm: AppViewModel) {
         totals.values.sortedByDescending { it.second }.take(10)
     }
     val maxAppMinutes = topApps.maxOfOrNull { it.second }?.coerceAtLeast(1) ?: 1
-    val dateFormatter = remember { DateTimeFormatter.ofPattern("EEE d MMM") }
+    val dayFormatter = remember { DateTimeFormatter.ofPattern("EEE") }
 
+    val spacing = LocalTandemSpacing.current
+    val tokens = rememberTandemSurfaceTokens()
+    val rangeTotalMinutes = days.sumOf { it.totalMinutes }.coerceAtLeast(1)
+    val yesterdayRow = days.lastOrNull {
+        it.date == LocalDate.now().minusDays(1).toString()
+    }
+    val weekDays = days.takeLast(7)
+    val weekMaxMinutes = weekDays.maxOfOrNull { it.totalMinutes }?.coerceAtLeast(1) ?: 1
     Column(
         Modifier.fillMaxSize().statusBarsPadding()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+            .padding(
+                start = spacing.pagePadding,
+                end = spacing.pagePadding,
+                top = 10.dp,
+                bottom = spacing.pagePadding
+            ),
+        verticalArrangement = Arrangement.spacedBy(spacing.pageGap)
     ) {
+        // Preview appbar composition on the theme hero band (floating
+        // workspace actions stay visible top-right; end reserve as Location).
         Box(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp))
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(TandemRadii.hero))
                 .background(rememberTandemHeroBrush())
-                .padding(start = 18.dp, end = 150.dp, top = 14.dp, bottom = 14.dp)
+                .padding(start = spacing.cardPadding, end = 150.dp, top = 14.dp, bottom = 14.dp)
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    "SCREEN TIME",
-                    style = MaterialTheme.typography.labelSmall,
+                    when {
+                        sharingOn && hasUsageAccess -> "SYNCED AUTOMATICALLY"
+                        sharingOn -> "SHARING ON · ACCESS NEEDED"
+                        else -> "SHARING OFF"
+                    },
+                    style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.Bold,
-                    color = Color.White.copy(alpha = 0.82f)
+                    letterSpacing = 1.sp,
+                    color = tokens.heroKicker
                 )
                 Text(
-                    "Screen time",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
+                    "Screen Time",
+                    style = MaterialTheme.typography.displayMedium,
+                    fontWeight = FontWeight.ExtraBold,
                     color = Color.White
                 )
                 Text(
                     if (sharingOn) "Sharing on · pause any time"
-                    else "Sharing off · your usage stays on this phone",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Color.White.copy(alpha = 0.88f)
+                    else "Your usage stays on this phone",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = tokens.heroSub
                 )
             }
         }
 
+        // Subject chips: you plus members who granted you SCREEN_TIME.
         Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -150,139 +176,273 @@ internal fun ScreenTimeScreen(state: AppState, vm: AppViewModel) {
                 FilterChip(
                     selected = subjectId == userId,
                     onClick = { vm.loadScreenTime(userId, state.screenTimeRangeDays) },
-                    label = { Text(name + if (userId == selfId) " (you)" else "") }
+                    label = { Text(name + if (userId == selfId) " (you)" else "") },
+                    modifier = Modifier.heightIn(min = spacing.minTouchTarget)
                 )
             }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
             listOf(1, 7, 30).forEach { range ->
                 FilterChip(
                     selected = state.screenTimeRangeDays == range,
                     onClick = {
                         subjectId?.let { vm.loadScreenTime(it, range) }
                     },
-                    label = { Text(if (range == 1) "Today" else "$range days") }
+                    label = { Text(if (range == 1) "Today" else "$range days") },
+                    modifier = Modifier.heightIn(min = spacing.minTouchTarget)
                 )
             }
-            OutlinedButton(onClick = {
-                subjectId?.let { vm.loadScreenTime(it, state.screenTimeRangeDays) }
-            }) {
+            OutlinedButton(
+                onClick = {
+                    subjectId?.let { vm.loadScreenTime(it, state.screenTimeRangeDays) }
+                },
+                modifier = Modifier.heightIn(min = spacing.minTouchTarget)
+            ) {
                 Icon(Icons.Default.Refresh, contentDescription = null)
                 Text(" Refresh")
             }
         }
 
-        TandemStatCard(
-            label = if (subjectId == selfId) "Your screen time today" else "Screen time today",
-            value = screenTimeLabel(todayRow?.totalMinutes ?: 0),
-            sublabel = todayRow?.let {
-                "${it.unlocks} unlocks · ${it.safeApps().size} apps"
-            } ?: "No data shared for today yet"
-        )
-
-        TandemSectionHeader(
-            title = "Per day",
-            subtitle = "Total foreground time each day"
-        )
-        if (days.isEmpty()) {
-            TandemPanel(Modifier.fillMaxWidth()) {
+        // Today total as the headline, week as bars inside the same card.
+        TandemPanel(Modifier.fillMaxWidth()) {
+            Column(
+                Modifier.fillMaxWidth().padding(spacing.cardPadding),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
                 Text(
-                    "No screen time in this range. It appears after the member " +
-                        "turns sharing on, grants Usage Access and the phone uploads.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.padding(LocalTandemSpacing.current.cardPadding)
+                    if (subjectId == selfId) "TODAY SO FAR" else "TODAY · SHARED WITH YOU",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-            }
-        } else {
-            TandemPanel(Modifier.fillMaxWidth()) {
-                Column(
-                    Modifier.fillMaxWidth().padding(LocalTandemSpacing.current.cardPadding),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    days.forEach { day ->
-                        val label = day.date?.let { raw ->
-                            runCatching { LocalDate.parse(raw).format(dateFormatter) }
-                                .getOrDefault(raw)
-                        } ?: "Day"
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Row(
-                                Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text(label, style = MaterialTheme.typography.bodyMedium)
-                                Text(
-                                    screenTimeLabel(day.totalMinutes) +
-                                        " · ${day.unlocks} unlocks",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                Text(
+                    screenTimeLabel(todayRow?.totalMinutes ?: 0),
+                    style = MaterialTheme.typography.displayLarge.copy(
+                        fontSize = 46.sp,
+                        lineHeight = 50.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = (-0.92).sp
+                    )
+                )
+                Text(
+                    buildString {
+                        val todayMinutes = todayRow?.totalMinutes
+                        val yesterdayMinutes = yesterdayRow?.totalMinutes
+                        if (todayMinutes != null && yesterdayMinutes != null &&
+                            todayRow?.date == today
+                        ) {
+                            val delta = todayMinutes - yesterdayMinutes
+                            append(
+                                when {
+                                    delta < 0 -> "${screenTimeLabel(-delta)} less than yesterday"
+                                    delta > 0 -> "${screenTimeLabel(delta)} more than yesterday"
+                                    else -> "Same as yesterday"
+                                }
+                            )
+                            append(" · ")
+                        }
+                        append(
+                            todayRow?.let {
+                                "${it.unlocks} unlocks · ${it.safeApps().size} apps"
+                            } ?: "No data shared for today yet"
+                        )
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                if (weekDays.isEmpty()) {
+                    Text(
+                        "No screen time in this range. It appears after the member " +
+                            "turns sharing on, grants Usage Access and the phone uploads.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.padding(top = 8.dp)
+                    )
+                } else {
+                    Row(
+                        Modifier.fillMaxWidth().height(118.dp).padding(top = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.Bottom
+                    ) {
+                        weekDays.forEach { day ->
+                            val isToday = day.date == today
+                            val parsed = day.date?.let { raw ->
+                                runCatching { LocalDate.parse(raw) }.getOrNull()
                             }
-                            Box(
-                                Modifier.fillMaxWidth().height(10.dp)
-                                    .clip(RoundedCornerShape(5.dp))
-                                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                            Column(
+                                Modifier.weight(1f),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(7.dp)
                             ) {
+                                Text(
+                                    screenTimeLabel(day.totalMinutes),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1
+                                )
                                 Box(
-                                    Modifier
-                                        .fillMaxWidth(
-                                            (day.totalMinutes.toFloat() / maxDayMinutes)
-                                                .coerceIn(0f, 1f)
+                                    Modifier.widthIn(max = 30.dp).fillMaxWidth()
+                                        .height(
+                                            (72f * day.totalMinutes / weekMaxMinutes)
+                                                .coerceAtLeast(8f).dp
                                         )
-                                        .height(10.dp)
-                                        .clip(RoundedCornerShape(5.dp))
-                                        .background(MaterialTheme.colorScheme.primary)
+                                        .clip(
+                                            RoundedCornerShape(
+                                                topStart = 8.dp,
+                                                topEnd = 8.dp,
+                                                bottomStart = 4.dp,
+                                                bottomEnd = 4.dp
+                                            )
+                                        )
+                                        .background(
+                                            if (isToday) MaterialTheme.colorScheme.primary
+                                            else tokens.primarySoft
+                                        )
+                                )
+                                Text(
+                                    parsed?.format(dayFormatter)
+                                        ?: day.date?.takeLast(2) ?: "Day",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (isToday) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    }
                                 )
                             }
                         }
+                    }
+                    if (days.size > weekDays.size) {
+                        Text(
+                            "Bars show the last ${weekDays.size} days of the " +
+                                "${state.screenTimeRangeDays}-day range · " +
+                                "${screenTimeLabel(rangeTotalMinutes)} in total",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
             }
         }
 
-        TandemSectionHeader(
-            title = "Top apps",
-            subtitle = "Across the selected range"
-        )
+        // Most used: tile, name, meter, right-aligned time and share.
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text(
+                "MOST USED",
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.ExtraBold,
+                letterSpacing = 1.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f)
+            )
+            Text(
+                if (sharingOn && hasUsageAccess) "Auto-sync on" else "Auto-sync off",
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.ExtraBold,
+                color = if (sharingOn && hasUsageAccess) {
+                    tokens.infoText
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                modifier = Modifier.clip(RoundedCornerShape(TandemRadii.pill))
+                    .background(
+                        if (sharingOn && hasUsageAccess) tokens.infoSoft else tokens.chip
+                    )
+                    .padding(horizontal = 9.dp, vertical = 3.dp)
+            )
+        }
         if (topApps.isEmpty()) {
             TandemPanel(Modifier.fillMaxWidth()) {
                 Text(
                     "No app usage recorded in this range.",
                     style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.padding(LocalTandemSpacing.current.cardPadding)
+                    modifier = Modifier.padding(spacing.cardPadding)
                 )
             }
         } else {
             TandemPanel(Modifier.fillMaxWidth()) {
                 Column(
-                    Modifier.fillMaxWidth().padding(LocalTandemSpacing.current.cardPadding),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    Modifier.fillMaxWidth().padding(
+                        horizontal = spacing.cardPadding,
+                        vertical = 6.dp
+                    )
                 ) {
-                    topApps.forEach { (name, minutes) ->
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Row(
-                                Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text(name, style = MaterialTheme.typography.bodyMedium)
-                                Text(
-                                    screenTimeLabel(minutes),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                    topApps.forEachIndexed { index, (name, minutes) ->
+                        if (index > 0) {
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        }
+                        Row(
+                            Modifier.fillMaxWidth().padding(vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            val tileColors = when (index.mod(4)) {
+                                0 -> tokens.primarySoft to
+                                    (tokens.softText ?: MaterialTheme.colorScheme.primary)
+                                1 -> tokens.amberSoft to tokens.amberText
+                                2 -> tokens.chip to MaterialTheme.colorScheme.onSurfaceVariant
+                                else -> tokens.infoSoft to tokens.infoText
                             }
                             Box(
-                                Modifier.fillMaxWidth().height(8.dp)
-                                    .clip(RoundedCornerShape(4.dp))
-                                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                                Modifier.size(spacing.iconTile)
+                                    .clip(RoundedCornerShape(TandemRadii.iconTile))
+                                    .background(tileColors.first),
+                                contentAlignment = Alignment.Center
                             ) {
+                                Text(
+                                    name.trim().firstOrNull()?.uppercase() ?: "?",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = tileColors.second
+                                )
+                            }
+                            Column(
+                                Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    name,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                                 Box(
-                                    Modifier
-                                        .fillMaxWidth(
-                                            (minutes.toFloat() / maxAppMinutes).coerceIn(0f, 1f)
-                                        )
-                                        .height(8.dp)
-                                        .clip(RoundedCornerShape(4.dp))
-                                        .background(MaterialTheme.colorScheme.tertiary)
+                                    Modifier.fillMaxWidth().height(6.dp)
+                                        .clip(RoundedCornerShape(TandemRadii.pill))
+                                        .background(tokens.chip)
+                                ) {
+                                    Box(
+                                        Modifier
+                                            .fillMaxWidth(
+                                                (minutes.toFloat() / maxAppMinutes)
+                                                    .coerceIn(0f, 1f)
+                                            )
+                                            .height(6.dp)
+                                            .clip(RoundedCornerShape(TandemRadii.pill))
+                                            .background(MaterialTheme.colorScheme.primary)
+                                    )
+                                }
+                            }
+                            Column(horizontalAlignment = Alignment.End) {
+                                Text(
+                                    screenTimeLabel(minutes),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.ExtraBold
+                                )
+                                Text(
+                                    "${(minutes * 100f / rangeTotalMinutes).toInt()}%",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                         }
@@ -305,7 +465,9 @@ internal fun ScreenTimeScreen(state: AppState, vm: AppViewModel) {
                 else -> "Off — nothing is read or uploaded."
             },
             checked = sharingOn,
-            enabled = !state.loading && me != null
+            enabled = !state.loading && me != null,
+            iconTint = tokens.amberText,
+            iconContainer = tokens.amberSoft
         ) { enabled ->
             vm.setSharingConsent(consent?.locationEnabled == true, enabled)
             if (enabled) {
@@ -318,7 +480,7 @@ internal fun ScreenTimeScreen(state: AppState, vm: AppViewModel) {
         if (!hasUsageAccess) {
             TandemPanel(Modifier.fillMaxWidth()) {
                 Column(
-                    Modifier.fillMaxWidth().padding(LocalTandemSpacing.current.cardPadding),
+                    Modifier.fillMaxWidth().padding(spacing.cardPadding),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
@@ -337,6 +499,7 @@ internal fun ScreenTimeScreen(state: AppState, vm: AppViewModel) {
                             }
                         },
                         modifier = Modifier.fillMaxWidth()
+                            .heightIn(min = spacing.minTouchTarget)
                     ) { Text("Grant Usage Access") }
                 }
             }
@@ -352,14 +515,18 @@ internal fun ScreenTimeScreen(state: AppState, vm: AppViewModel) {
                 },
                 enabled = sharingOn && !state.loading,
                 modifier = Modifier.fillMaxWidth()
+                    .heightIn(min = spacing.minTouchTarget)
             ) { Text("Upload now") }
-            if (!sharingOn) {
-                Text(
-                    "Turn sharing on to upload. Collecting only happens with your switch on.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
+            Text(
+                if (sharingOn) {
+                    "Uploads happen automatically a few times a day while sharing " +
+                        "is on — Upload now is only for an immediate refresh."
+                } else {
+                    "Turn sharing on to upload. Collecting only happens with your switch on."
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
         WhoCanSeeMe(state, "SCREEN_TIME")
     }
