@@ -76,7 +76,7 @@ import kotlinx.coroutines.delay
  * 58dp member chips, one sharing card with the quiet-notification note,
  * then the selected member's details, trail and directions. Polls every 10 seconds while resumed (single-flight, silent)
  * and animates markers between fixes. Sharing is opt-in, visible and
- * pausable from here, the notification and Settings.
+ * pausable from here and Settings (the notification only opens this screen).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -559,7 +559,7 @@ internal fun LocationMapScreen(state: AppState, vm: AppViewModel) {
                     Text(
                         "Quiet by design. The sharing notification stays one silent " +
                             "line at the bottom of your shade — important alerts always " +
-                            "sit above it. Stop is inside it.",
+                            "sit above it. Tap it to open this screen and pause.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.weight(1f)
@@ -731,7 +731,7 @@ internal fun LocationMapScreen(state: AppState, vm: AppViewModel) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
                         "Sharing is opt-in and visible: while it is on, a notification " +
-                            "shows with Stop sharing, and you can pause here or in Settings " +
+                            "shows; tap it to open sharing controls, and pause here or in Settings " +
                             "at any time. Revoking Android permission also stops it.",
                         style = MaterialTheme.typography.bodyMedium
                     )

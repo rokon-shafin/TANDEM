@@ -41,9 +41,11 @@ import java.time.Instant
  * <p>Runs only while every condition holds: the signed-in account matches the
  * account that opted in, server consent is on (mirrored in [SharingStore]),
  * and Android location permission is granted. Revoking the permission,
- * pausing from the notification or the app, signing out, or a 401/403 from
- * the server all stop it. The ongoing notification is always visible while
- * sharing, with a Stop sharing action — there is no hidden mode.
+ * pausing in the app, signing out, or a 401/403 from the server all stop
+ * it. The ongoing notification is always visible while sharing — there is
+ * no hidden mode — but it deliberately carries no stop control of its own,
+ * so an accidental tap or swipe in the notification shade cannot end
+ * sharing. Tapping it opens the Location screen, where pause/stop lives.
  */
 class LocationSharingService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -82,10 +84,6 @@ class LocationSharingService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         store = SharingStore(this)
-        if (intent?.action == ACTION_STOP) {
-            pauseSharing()
-            return START_NOT_STICKY
-        }
         val app = application as? TandemApplication
         val sessionAccount = app?.tokens?.read()?.accountId
         val snapshot = store.snapshot()
@@ -306,33 +304,6 @@ class LocationSharingService : Service() {
         }
     }
 
-    /** Notification Stop action: pause consent on the server, then stop. */
-    private fun pauseSharing() {
-        stopLocationUpdates()
-        val app = application as? TandemApplication
-        val screenTimeEnabled = store.snapshot().screenTimeEnabled
-        store.setLocationEnabled(false)
-        scope.launch {
-            try {
-                app?.repository?.updateSharingConsent(
-                    locationEnabled = false,
-                    screenTimeEnabled = screenTimeEnabled
-                )
-            } catch (failure: Exception) {
-                // Local sharing is already off; the server copy is reconciled
-                // the next time the app loads sharing state. Uploads would be
-                // rejected with 403 once the server consent is off, and this
-                // service no longer sends anything either way.
-                android.util.Log.w(
-                    LOG_TAG,
-                    "location_pause_sync_failed type=${failure.javaClass.simpleName}"
-                )
-            } finally {
-                stopSelf()
-            }
-        }
-    }
-
     private fun batteryPercent(): Int? {
         val status = runCatching {
             registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
@@ -353,18 +324,14 @@ class LocationSharingService : Service() {
             },
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        val stop = PendingIntent.getService(
-            this,
-            1,
-            Intent(this, LocationSharingService::class.java).setAction(ACTION_STOP),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
+        // No action buttons and no swipe-to-stop handler on purpose: the
+        // only tap target opens the Location screen (EXTRA_OPEN_LOCATION),
+        // where the member pauses sharing deliberately in the app.
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle("Sharing location")
             .setContentText("Tap to pause or manage.")
             .setContentIntent(open)
-            .addAction(0, "Stop", stop)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setSilent(true)
@@ -386,7 +353,6 @@ class LocationSharingService : Service() {
         private const val CHANNEL_ID = "tandem-location-sharing-quiet"
         private const val LEGACY_CHANNEL_ID = "tandem-location-sharing"
         private const val NOTIFICATION_ID = 4711
-        private const val ACTION_STOP = "com.tandem.mobile.sharing.STOP_LOCATION"
         private const val EXTRA_ACCOUNT_ID = "account_id"
         private const val INTERVAL_MILLIS = 15_000L
         private const val LAST_KNOWN_MAX_AGE_MILLIS = 120_000L

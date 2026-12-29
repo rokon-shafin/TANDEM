@@ -67,6 +67,12 @@ class FocusAlarmBootReceiver : BroadcastReceiver() {
         }
     }
 
+    /**
+     * Boot-resume reminder: like the sharing notification it has no action
+     * buttons and no swipe-to-stop handler, so nothing in the shade can
+     * change sharing state by accident. Tapping it opens the Location
+     * screen, where the member resumes or leaves sharing paused.
+     */
     private fun postResumeReminder(context: Context) {
         val channelId = "tandem-location-sharing-quiet"
         LocationSharingService.ensureQuietChannel(context)
