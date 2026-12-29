@@ -340,9 +340,9 @@ internal class AppViewModel(private val repository: WorkspaceRepository, private
         mutable.value = mutable.value.copy(plannerOwners = options, plannerOwnersLoaded = true)
     }
     fun createTask(title: String, category: String, priority: String, deadline: String?, refreshModule: String = "Tasks & Projects") = work { repository.createTask(TaskCreate(title, null, category, priority, deadline, null)); mutable.value = mutable.value.copy(taskPage = 0); load(refreshModule); notify("Task added", ToastTone.Success) }
-    fun updateTask(id: Long, value: TaskUpdate) = work { repository.updateTask(id, value); load("Tasks & Projects"); notify("Task updated", ToastTone.Success) }
-    fun updateTaskStatus(id: Long, status: String) = work { repository.setTaskStatus(id, status); load("Tasks & Projects"); notify(if (status == "COMPLETED") "Task completed" else "Task reopened", ToastTone.Success) }
-    fun deleteTask(id: Long) = work { repository.removeTask(id); load("Tasks & Projects"); notify("Task deleted", ToastTone.Info) }
+    fun updateTask(id: Long, value: TaskUpdate) = work { repository.updateTask(id, value); load(if (mutable.value.navigationModule == "Today") "Today" else "Tasks & Projects"); notify("Task updated", ToastTone.Success) }
+    fun updateTaskStatus(id: Long, status: String) = work { repository.setTaskStatus(id, status); load(if (mutable.value.navigationModule == "Today") "Today" else "Tasks & Projects"); notify(if (status == "COMPLETED") "Task completed" else "Task reopened", ToastTone.Success) }
+    fun deleteTask(id: Long) = work { repository.removeTask(id); load(if (mutable.value.navigationModule == "Today") "Today" else "Tasks & Projects"); notify("Task deleted", ToastTone.Info) }
     fun createGoal(value: GoalCreate) = work { repository.createGoal(value); load("Goals"); notify("Goal created", ToastTone.Success) }
     fun updateGoalProgress(id: Long, value: Int) = work { repository.updateGoalProgress(id, value); load("Goals") }
     fun deleteGoal(id: Long) = work { repository.deleteGoal(id); load("Goals") }
@@ -360,8 +360,8 @@ internal class AppViewModel(private val repository: WorkspaceRepository, private
         if (refreshModule == "Today") load("Today")
         refreshPlannerViews(if (refreshModule == "Planner") request.date else null)
     }
-    fun updatePlannerStatus(id: Long, date: String, status: String) = work { repository.setPlannerStatus(id, date, status); refreshPlannerViews() }
-    fun deletePlanner(id: Long) = work { repository.deletePlanner(id); refreshPlannerViews() }
+    fun updatePlannerStatus(id: Long, date: String, status: String) = work { repository.setPlannerStatus(id, date, status); refreshPlannerViews(); if (mutable.value.navigationModule == "Today") load("Today") }
+    fun deletePlanner(id: Long) = work { repository.deletePlanner(id); refreshPlannerViews(); if (mutable.value.navigationModule == "Today") load("Today") }
     fun updateRoutineFromPlanner(id: Long, value: RoutineWrite) = work { repository.updateRoutine(id, value); mutable.value = mutable.value.copy(routinesLoaded = false); refreshPlannerViews() }
     fun deleteRoutineFromPlanner(id: Long) = work { repository.deleteRoutine(id); mutable.value = mutable.value.copy(routinesLoaded = false); refreshPlannerViews() }
     fun duplicatePlanner(item: PlannerDto, date: String) = work {
@@ -395,7 +395,7 @@ internal class AppViewModel(private val repository: WorkspaceRepository, private
     fun updateRoutine(id: Long, value: RoutineWrite) = work { repository.updateRoutine(id, value); load("Habits & Routines"); refreshPlannerViews() }
     fun deleteRoutine(id: Long) = work { repository.deleteRoutine(id); load("Habits & Routines"); refreshPlannerViews() }
     fun completeHabit(id: Long) = work { repository.toggleHabit(id, accountToday(state.value.timezone).toString()); load("Today") }
-    fun startFocus(type: String, seconds: Int, taskId: Long? = null, notes: String? = null) = work { repository.startFocus(FocusStart(type, seconds, taskId, notes)); load("Focus") }
+    fun startFocus(type: String, seconds: Int, taskId: Long? = null, notes: String? = null) = work { repository.startFocus(FocusStart(type, seconds, taskId, notes)); load(if (mutable.value.navigationModule == "Today") "Today" else "Focus") }
     fun finishFocus(id: Long) = work { repository.finishFocus(id); load("Focus") }
     fun toggleFocusPause(id: Long, paused: Boolean) = work { if (paused) repository.resumeFocus(id) else repository.pauseFocus(id); load("Focus") }
     fun resetFocus(id: Long) = work { repository.resetFocus(id); load("Focus") }

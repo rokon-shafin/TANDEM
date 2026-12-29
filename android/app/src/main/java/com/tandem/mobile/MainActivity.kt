@@ -30,6 +30,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
@@ -448,12 +449,21 @@ class MainActivity : ComponentActivity() {
         // Planned preview design: no app bar. Theme / notifications / account sit
         // inside each screen's gradient hero, top-right, as frosted 42dp tiles
         // aligned to the hero's 20dp padding; heroes reserve the top space.
+        // Today (preview v2) opens on the plain page ground instead of a hero,
+        // so there the tiles take surface colours — white frosted icons would
+        // vanish on the light ground. Gradient mode keeps the frosted tiles,
+        // because its ground is deep.
+        val plainTodayTop = selectedRoute == "today" && !moreOpen &&
+            appearance.mode != TandemColorMode.GRADIENT
+        val overlayTileColor = if (plainTodayTop) MaterialTheme.colorScheme.surface else Color.White.copy(alpha = .18f)
+        val overlayTileBorder = if (plainTodayTop) MaterialTheme.colorScheme.outlineVariant else Color.White.copy(alpha = .30f)
+        val overlayIconTint = if (plainTodayTop) MaterialTheme.colorScheme.onSurface else Color.White
         Row(
             Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = 10.dp, end = 20.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Surface(shape = RoundedCornerShape(14.dp), color = Color.White.copy(alpha = .18f), border = BorderStroke(1.dp, Color.White.copy(alpha = .30f))) {
+            Surface(shape = RoundedCornerShape(14.dp), color = overlayTileColor, border = BorderStroke(1.dp, overlayTileBorder)) {
                 IconButton(onClick = { vm.updateAppearance(theme = nextTheme(state.deviceAppearance.theme)) }, modifier = Modifier.size(42.dp)) {
                     val theme = state.deviceAppearance.theme.uppercase()
                     val themeIcon = when (theme) {
@@ -462,15 +472,15 @@ class MainActivity : ComponentActivity() {
                         "GRADIENT" -> Icons.Default.Palette
                         else -> Icons.Default.SettingsBrightness
                     }
-                    Icon(themeIcon, contentDescription = "Change appearance · ${theme.lowercase()}", tint = Color.White, modifier = Modifier.size(21.dp))
+                    Icon(themeIcon, contentDescription = "Change appearance · ${theme.lowercase()}", tint = overlayIconTint, modifier = Modifier.size(21.dp))
                 }
             }
-            if (visibleModules.any { it.label == "Notifications" }) Surface(shape = RoundedCornerShape(14.dp), color = Color.White.copy(alpha = .18f), border = BorderStroke(1.dp, Color.White.copy(alpha = .30f))) {
-                IconButton(onClick = { visibleModules.firstOrNull { it.label == "Notifications" }?.let { moreOpen = false; vm.select(it.label); navController.navigate(it.route) { launchSingleTop = true } } }, modifier = Modifier.size(42.dp)) { BadgedBox(badge = { if (state.notificationUnread > 0) Badge { Text(if (state.notificationUnread > 9) "9+" else state.notificationUnread.toString()) } }) { Icon(Icons.Default.NotificationsNone, "Notifications", tint = Color.White, modifier = Modifier.size(21.dp)) } }
+            if (visibleModules.any { it.label == "Notifications" }) Surface(shape = RoundedCornerShape(14.dp), color = overlayTileColor, border = BorderStroke(1.dp, overlayTileBorder)) {
+                IconButton(onClick = { visibleModules.firstOrNull { it.label == "Notifications" }?.let { moreOpen = false; vm.select(it.label); navController.navigate(it.route) { launchSingleTop = true } } }, modifier = Modifier.size(42.dp)) { BadgedBox(badge = { if (state.notificationUnread > 0) Badge { Text(if (state.notificationUnread > 9) "9+" else state.notificationUnread.toString()) } }) { Icon(Icons.Default.NotificationsNone, "Notifications", tint = overlayIconTint, modifier = Modifier.size(21.dp)) } }
             }
             Box {
-                Surface(shape = RoundedCornerShape(14.dp), color = Color.White.copy(alpha = .18f), border = BorderStroke(1.dp, Color.White.copy(alpha = .30f))) {
-                    IconButton(onClick = { accountMenu = true }, modifier = Modifier.size(42.dp)) { Icon(Icons.Default.AccountCircle, "Account options", tint = Color.White, modifier = Modifier.size(21.dp)) }
+                Surface(shape = RoundedCornerShape(14.dp), color = overlayTileColor, border = BorderStroke(1.dp, overlayTileBorder)) {
+                    IconButton(onClick = { accountMenu = true }, modifier = Modifier.size(42.dp)) { Icon(Icons.Default.AccountCircle, "Account options", tint = overlayIconTint, modifier = Modifier.size(21.dp)) }
                 }
                 DropdownMenu(expanded = accountMenu, onDismissRequest = { accountMenu = false }) {
                     Text(state.displayName, Modifier.padding(horizontal = 16.dp, vertical = 12.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -943,13 +953,15 @@ private fun todayPriorityRank(task: TaskDto, today: LocalDate): Triple<Int, Int,
     val data = state.overview
     when (dashboardLoadState(state.loading, state.error, data)) {
         DashboardLoadState.LOADING -> { ModuleHeading("Today", "Loading your day…"); LinearProgressIndicator(Modifier.fillMaxWidth()); EmptyCard("Loading your day…") }
-        DashboardLoadState.ERROR -> { ModuleHeading("Today", "Your dashboard could not be loaded."); EmptyCard(state.error ?: "Your dashboard could not be loaded."); OutlinedButton(onClick = { vm.refresh("Today") }, Modifier.fillMaxWidth()) { Icon(Icons.Default.Refresh, null); Text("Try again") } }
-        DashboardLoadState.EMPTY -> { ModuleHeading("Today", "Your daily overview will appear here."); EmptyCard("Your daily overview will appear here."); OutlinedButton(onClick = { vm.refresh("Today") }, Modifier.fillMaxWidth()) { Icon(Icons.Default.Refresh, null); Text("Refresh") } }
+        DashboardLoadState.ERROR -> { ModuleHeading("Today", "Your dashboard could not be loaded."); EmptyCard(state.error ?: "Your dashboard could not be loaded."); OutlinedButton(onClick = { vm.refresh("Today") }, Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Icon(Icons.Default.Refresh, null); Text("Try again") } }
+        DashboardLoadState.EMPTY -> { ModuleHeading("Today", "Your daily overview will appear here."); EmptyCard("Your daily overview will appear here."); OutlinedButton(onClick = { vm.refresh("Today") }, Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Icon(Icons.Default.Refresh, null); Text("Refresh") } }
         DashboardLoadState.CONTENT -> data?.let { overview ->
-            // B (Day timeline) + C (Command centre) mix, chosen by Rokon from the
-            // tandem-today-redesign preview: hero stats + progress ring, countdowns,
-            // top-3 priority queue, day timeline with now-line and free-gap offer,
-            // inline habits, goal mini-bars, quick-actions grid. Real data only.
+            // Today command centre (everyday-theme preview v2): greeting top,
+            // Now card, Next line, command stats, ranked top-3 priority queue,
+            // rest-of-day rail timeline with dashed free gaps, then habits and
+            // countdowns side by side. Goals, quick actions and the weekly
+            // trend stay below, as before. Every number is real overview data;
+            // amber means now / due soon on all six themes.
             val sections = dashboardSections(state.moduleAccess)
             val quickActions = dashboardQuickActions(state.moduleAccess)
             val taskView = sections.tasks
@@ -965,74 +977,94 @@ private fun todayPriorityRank(task: TaskDto, today: LocalDate): Triple<Int, Int,
             val plannerItems = if (plannerView) overview.schedule else emptyList()
             val deadlineTasks = if (taskView) taskSummary.todayDeadlines.orEmpty().distinctBy { it.id } else emptyList()
             val today = runCatching { LocalDate.parse(overview.date) }.getOrDefault(accountToday(state.timezone))
-            val nowMinutes = LocalTime.now().toSecondOfDay() / 60
+            // Tick twice a minute so the Now progress bar, ends-in pill and
+            // countdowns stay honest while Today sits open.
+            var nowMinutes by remember { mutableStateOf(LocalTime.now().toSecondOfDay() / 60) }
+            LaunchedEffect(Unit) {
+                while (true) {
+                    delay(30_000)
+                    nowMinutes = LocalTime.now().toSecondOfDay() / 60
+                }
+            }
             // Plain local counter, NOT snapshot state: incrementing state during
             // composition re-invalidates this scope and recomposes the whole
             // Today screen again (and again), which reads as constant lag.
             var panelIndex = 0
 
-            DashboardGreeting(state.displayName, overview.date, overview)
-
-            if (focusView && overview.currentFocus != null) {
-                StaggeredReveal(panelIndex++) { DashboardFocusSummary(overview, focusCreate, onStartFocus) }
+            // Now / next / gaps, derived once per overview payload.
+            val timedBlocks = remember(overview, plannerView, habitsView) {
+                todayTimedBlocks(plannerItems, todayClasses)
             }
-
-            // --- Countdown cards (C): next class + next deadline, when upcoming ---
-            val nextClass = remember(overview, habitsView, nowMinutes) {
-                todayClasses
-                    .filter { minutesOfDay(it.end) > nowMinutes }
-                    .minByOrNull { minutesOfDay(it.start) }
-            }
+            val currentBlock = currentTodayBlock(timedBlocks, nowMinutes)
+            val nextBlock = nextTodayBlock(timedBlocks, nowMinutes)
+            val freeGaps = remember(timedBlocks, nowMinutes) { todayFreeGaps(timedBlocks, nowMinutes) }
             val nextDeadline = remember(overview, taskView) {
                 (deadlineTasks + taskSummary.upcomingDeadlines.orEmpty())
                     .distinctBy { it.id }
                     .filter { it.status != "COMPLETED" && it.deadline != null }
                     .minByOrNull { it.deadline ?: "9999" }
             }
-            if (nextClass != null || nextDeadline != null) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                    nextClass?.let { routine ->
-                        val startsIn = (minutesOfDay(routine.start) - nowMinutes).toLong()
-                        TandemCard(Modifier.weight(1f)) {
-                            Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                PreviewChipLabel(if (startsIn <= 0) "Class now" else "Next class", MaterialTheme.colorScheme.secondary)
-                                Text(if (startsIn <= 0) "In session" else countdownLabel(startsIn), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                                Text(routine.subject, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                                Text(
-                                    listOfNotNull(displayTime(routine.start), routine.room?.takeIf(String::isNotBlank)?.let { "Room $it" }).joinToString(" · "),
-                                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
+
+            TodayTopBar(state.displayName, overview, taskSummary)
+
+            // --- Now card: current planner/class block, or honest free time ---
+            StaggeredReveal(panelIndex++) {
+                TodayNowCard(
+                    block = currentBlock,
+                    nextBlock = nextBlock,
+                    allDayTitle = plannerItems.firstOrNull { it.allDay && it.status != "COMPLETED" }?.title,
+                    nowMinutes = nowMinutes,
+                    canStartFocus = focusCreate && overview.currentFocus == null,
+                    onStartFocus = onStartFocus,
+                    canPlan = plannerCreate,
+                    onPlanAt = onAddPlannerAt,
+                    onExtend = { item, request -> vm.savePlanner(item.id, request, null, "Today") },
+                    onDone = { item ->
+                        tandemHaptic()
+                        com.tandem.mobile.notifications.WorkReminderScheduler.cancelItem(reminderContext, "planner:${item.id}")
+                        vm.updatePlannerStatus(item.id, item.date, "COMPLETED")
                     }
-                    nextDeadline?.let { task ->
-                        val deadlineDate = task.deadline?.take(10)?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
-                        val deadlineTime = task.deadline?.takeIf { it.length > 15 }?.substring(11, 16)
-                        val minutesLeft = if (deadlineDate != null) {
-                            (deadlineDate.toEpochDay() - today.toEpochDay()) * 24L * 60L +
-                                (minutesOfDay(deadlineTime).takeIf { it != Int.MAX_VALUE } ?: (24 * 60 - 1)) - nowMinutes
-                        } else Long.MAX_VALUE
-                        val overdue = deadlineDate != null && deadlineDate.isBefore(today)
-                        TandemCard(Modifier.weight(1f)) {
-                            Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                PreviewChipLabel(if (overdue) "Overdue" else "Deadline", MaterialTheme.colorScheme.error)
-                                Text(if (overdue) "Past due" else countdownLabel(minutesLeft), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = if (overdue) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
-                                Text(task.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                                Text(
-                                    listOfNotNull(
-                                        deadlineDate?.let { if (it == today) "Due today" else "Due $it" },
-                                        deadlineTime?.let { displayTime(it) }
-                                    ).joinToString(" · "),
-                                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                    }
-                    if (nextClass == null || nextDeadline == null) Spacer(Modifier.weight(1f))
+                )
+            }
+
+            // --- Next line, with the free gap before it when there is one ---
+            TodayNextLine(
+                currentBlock = currentBlock,
+                nextBlock = nextBlock,
+                nextDeadline = if (nextBlock == null) nextDeadline else null,
+                today = today,
+                nowMinutes = nowMinutes,
+                showSchedule = plannerView || habitsView
+            )
+
+            if (focusView && overview.currentFocus != null) {
+                StaggeredReveal(panelIndex++) { DashboardFocusSummary(overview, focusCreate, onStartFocus) }
+            }
+
+            // --- Command stats: three real totals, permission-aware ---
+            val commandStats = buildList {
+                if (taskView) {
+                    if (taskSummary.dueToday > 0) add("${taskSummary.completedDueToday}/${taskSummary.dueToday}" to "Tasks done")
+                    else add("${taskSummary.pending + taskSummary.inProgress}" to "Tasks open")
+                }
+                if (focusView || overview.focusMinutes > 0) {
+                    add(todayDurationLabel(overview.focusMinutes).let { if (it == "now") "0m" else it } to "Focus today")
+                }
+                if (plannerView) add("${todayPlansLeft(plannerItems, nowMinutes)}" to "Plans left")
+                if (taskView && taskSummary.overdue > 0) add("${taskSummary.overdue}" to "Overdue")
+                if (habitsView && overview.habits.isNotEmpty()) {
+                    add("${overview.habits.count { it.todayDate in it.completedDays }}/${overview.habits.size}" to "Habits done")
+                }
+                if (overview.unreadNotifications > 0) add("${overview.unreadNotifications}" to "Unread")
+            }.take(3)
+            if (commandStats.isNotEmpty()) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    commandStats.forEach { (value, label) -> TodayStatTile(value, label, Modifier.weight(1f)) }
+                    repeat(3 - commandStats.size) { Spacer(Modifier.weight(1f)) }
                 }
             }
 
-            // --- Priority queue (C): top 3, ranked on-device from real fields ---
+            // --- Priority queue: ranked top 3, due badges, tick completes ---
             // Rank each task once: the old comparator re-parsed every deadline
             // three times per comparison, on every recomposition of Today.
             val queue = remember(overview, taskView, today) {
@@ -1047,62 +1079,35 @@ private fun todayPriorityRank(task: TaskDto, today: LocalDate): Triple<Int, Int,
                 } else emptyList()
             }
             if (taskView) {
-                PreviewSectionHead(
-                    "Priority queue",
-                    count = "top ${queue.size}",
+                TodaySectionHead(
+                    "Priority queue · top ${queue.size}",
                     actionLabel = if (taskCreate) "New task" else null,
                     onAction = if (taskCreate) onAddTask else null
                 )
                 if (queue.isEmpty()) EmptyCard("Queue clear — nothing needs attention today.")
                 else TandemCard(Modifier.fillMaxWidth()) {
-                    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
                         queue.forEachIndexed { index, task ->
-                            val deadlineDate = task.deadline?.take(10)?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
-                            val meta = when {
-                                deadlineDate != null && deadlineDate.isBefore(today) -> "Overdue since $deadlineDate"
-                                deadlineDate == today -> "Due today" + (task.deadline?.takeIf { it.length > 15 }?.substring(11, 16)?.let { " · ${displayTime(it)}" } ?: "")
-                                deadlineDate != null -> "Due $deadlineDate"
-                                else -> task.category.ifBlank { "No deadline" }
+                            TodayPriorityRow(
+                                rank = index + 1,
+                                task = task,
+                                today = today,
+                                onEdit = { onEditTask(task) },
+                                onComplete = {
+                                    tandemHaptic()
+                                    com.tandem.mobile.notifications.WorkReminderScheduler.cancelItem(reminderContext, "task:${task.id}")
+                                    vm.updateTaskStatus(task.id, "COMPLETED")
+                                }
+                            )
+                            if (index < queue.lastIndex) {
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                             }
-                            Row(
-                                Modifier.fillMaxWidth().clickable { onEditTask(task) }.padding(horizontal = 14.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(11.dp)
-                            ) {
-                                Box(
-                                    Modifier.size(26.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text("${index + 1}", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimary)
-                                }
-                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                                    Text(task.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                                    Text(
-                                        meta,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = if (deadlineDate != null && deadlineDate.isBefore(today)) FontWeight.Bold else FontWeight.Normal,
-                                        color = if (deadlineDate != null && deadlineDate.isBefore(today)) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                                PreviewChipLabel(task.priority.lowercase().replaceFirstChar { it.uppercase() }, MaterialTheme.colorScheme.primary)
-                                IconButton(
-                                    onClick = {
-                                        tandemHaptic()
-                                        com.tandem.mobile.notifications.WorkReminderScheduler.cancelItem(reminderContext, "task:${task.id}")
-                                        vm.updateTaskStatus(task.id, "COMPLETED")
-                                    },
-                                    enabled = task.canEdit
-                                ) {
-                                    Icon(Icons.Default.RadioButtonUnchecked, contentDescription = "Mark done: ${task.title}", tint = MaterialTheme.colorScheme.tertiary)
-                                }
-                            }
-                            if (index < queue.lastIndex) HorizontalDivider(Modifier.padding(horizontal = 14.dp), color = MaterialTheme.colorScheme.outlineVariant)
                         }
                     }
                 }
             }
 
-            // --- Day timeline (B): merged time order, red now-line, free-gap offer ---
+            // --- Rest of today: rail timeline, dashed free gaps, Plan it + ---
             if (plannerView || habitsView || taskView) {
                 var timelineFilter by rememberSaveable { mutableStateOf("All") }
                 val filters = buildList {
@@ -1114,21 +1119,39 @@ private fun todayPriorityRank(task: TaskDto, today: LocalDate): Triple<Int, Int,
                 val showSchedule = timelineFilter == "All" || timelineFilter == "Schedule"
                 val showClasses = timelineFilter == "All" || timelineFilter == "Classes"
                 val showDeadlines = timelineFilter == "All" || timelineFilter == "Deadlines"
-                val visibleCount = (if (showSchedule) plannerItems.size else 0) +
-                    (if (showClasses) todayClasses.size else 0) +
-                    (if (showDeadlines) deadlineTasks.size else 0)
-                PreviewSectionHead(
-                    "Day timeline",
-                    count = "$visibleCount block${if (visibleCount == 1) "" else "s"}",
+                // "All" is the rest of the day: finished blocks drop off, but
+                // anything still actionable (overdue, all-day, deadlines)
+                // stays. The single-kind filters keep the full day, so
+                // reopen/delete of a finished block is still reachable.
+                val visiblePlanner = if (!showSchedule) emptyList() else plannerItems.filter { item ->
+                    timelineFilter != "All" || item.allDay || item.status != "COMPLETED" ||
+                        (todayMinutesOfDay(item.end) ?: Int.MAX_VALUE) > nowMinutes
+                }
+                val visibleClasses = if (!showClasses) emptyList() else todayClasses.filter { routine ->
+                    timelineFilter != "All" || (todayMinutesOfDay(routine.end) ?: 0) > nowMinutes
+                }
+                val visibleDeadlines = if (showDeadlines) deadlineTasks else emptyList()
+                val visibleGaps = if (timelineFilter == "All" || timelineFilter == "Schedule") freeGaps else emptyList()
+                val visibleCount = visiblePlanner.size + visibleClasses.size + visibleDeadlines.size
+                TodaySectionHead(
+                    if (timelineFilter == "All") "Rest of today" else "Day timeline",
                     actionLabel = if (plannerCreate) "Add block" else null,
                     onAction = if (plannerCreate) onAddPlanner else null
                 )
-                if (filters.size > 2) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                if (filters.size > 2) Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                ) {
                     filters.forEach { filter ->
-                        FilterChip(selected = timelineFilter == filter, onClick = { timelineFilter = filter }, label = { Text(filter) })
+                        FilterChip(
+                            selected = timelineFilter == filter,
+                            onClick = { timelineFilter = filter },
+                            label = { Text(filter) },
+                            modifier = Modifier.heightIn(min = 48.dp)
+                        )
                     }
                 }
-                if (visibleCount == 0) {
+                if (visibleCount == 0 && visibleGaps.isEmpty()) {
                     EmptyCard(
                         when (timelineFilter) {
                             "Schedule" -> "Nothing scheduled today."
@@ -1137,154 +1160,397 @@ private fun todayPriorityRank(task: TaskDto, today: LocalDate): Triple<Int, Int,
                             else -> "An empty timeline — the whole day is one free gap. Plan a block or start a focus session."
                         }
                     )
-                } else {
-                    // First free gap of 45+ minutes after now, between timed
-                    // classes/planner blocks (computed on-device, B preview).
-                    val timedSpans = buildList {
-                        plannerItems.filter { !it.allDay }.forEach {
-                            val start = minutesOfDay(it.start); val end = minutesOfDay(it.end)
-                            if (start != Int.MAX_VALUE && end != Int.MAX_VALUE && end > start) add(start to end)
-                        }
-                        todayClasses.forEach {
-                            val start = minutesOfDay(it.start); val end = minutesOfDay(it.end)
-                            if (start != Int.MAX_VALUE && end != Int.MAX_VALUE && end > start) add(start to end)
-                        }
-                    }.sortedBy { it.first }
-                    var freeGap: Pair<Int, Int>? = null
                     if (timelineFilter == "All" && plannerCreate) {
-                        var cursor = nowMinutes
-                        for ((start, end) in timedSpans) {
-                            if (end <= cursor) continue
-                            if (start - cursor >= 45) { freeGap = cursor to start; break }
-                            cursor = maxOf(cursor, end)
-                        }
+                        FilledTonalButton(
+                            onClick = {
+                                val start = nowMinutes.coerceAtMost(23 * 60)
+                                onAddPlannerAt(todayClockLabel(start), todayClockLabel(minOf(start + 60, 23 * 60 + 59)))
+                            },
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                        ) { Text("Plan it +") }
                     }
+                } else {
                     val rowOrder = mutableListOf<Triple<Int, String, Int>>()
-                    if (showSchedule) plannerItems.forEachIndexed { index, item ->
-                        rowOrder += Triple(if (item.allDay) -1 else minutesOfDay(item.start), "planner", index)
+                    visiblePlanner.forEachIndexed { index, item ->
+                        rowOrder += Triple(if (item.allDay) -1 else (todayMinutesOfDay(item.start) ?: Int.MAX_VALUE), "planner", index)
                     }
-                    if (showClasses) todayClasses.forEachIndexed { index, routine ->
-                        rowOrder += Triple(minutesOfDay(routine.start), "class", index)
+                    visibleClasses.forEachIndexed { index, routine ->
+                        rowOrder += Triple(todayMinutesOfDay(routine.start) ?: Int.MAX_VALUE, "class", index)
                     }
-                    if (showDeadlines) deadlineTasks.forEachIndexed { index, task ->
+                    visibleDeadlines.forEachIndexed { index, task ->
                         val deadlineTime = task.deadline?.takeIf { it.length > 15 }?.substring(11, 16)
-                        rowOrder += Triple(minutesOfDay(deadlineTime), "deadline", index)
+                        rowOrder += Triple(todayMinutesOfDay(deadlineTime) ?: Int.MAX_VALUE, "deadline", index)
                     }
-                    rowOrder += Triple(nowMinutes, "now", -1)
-                    freeGap?.let { rowOrder += Triple(it.first, "gap", -1) }
-                    for ((_, kind, index) in rowOrder.sortedBy { it.first }) {
-                        when (kind) {
-                            "now" -> Row(
-                                Modifier.fillMaxWidth().padding(vertical = 2.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                PreviewChipLabel("NOW ${displayTime(LocalTime.now().toString().take(5))}", MaterialTheme.colorScheme.error)
-                                Box(Modifier.weight(1f).height(2.dp).clip(CircleShape).background(MaterialTheme.colorScheme.error))
-                            }
-                            "gap" -> freeGap?.let { (gapStart, gapEnd) ->
-                                val focusMinutes = minOf(45, gapEnd - gapStart)
-                                val gapStartLabel = "%02d:%02d".format(gapStart / 60, gapStart % 60)
-                                val focusEnd = gapStart + focusMinutes
-                                val focusEndLabel = "%02d:%02d".format(focusEnd / 60, focusEnd % 60)
-                                TandemCard(Modifier.fillMaxWidth(), containerColor = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = .45f)) {
-                                    Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                        Text("Free ${countdownLabel((gapEnd - gapStart).toLong())} — fit a focus session?", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                                        Text("${displayTime(gapStartLabel)}–${displayTime("%02d:%02d".format(gapEnd / 60, gapEnd % 60))} with nothing scheduled.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                        FilledTonalButton(onClick = { onAddPlannerAt(gapStartLabel, focusEndLabel) }) {
-                                            Icon(Icons.Default.CenterFocusStrong, null, Modifier.size(16.dp))
-                                            Spacer(Modifier.width(6.dp))
-                                            Text("Add $focusMinutes min focus block")
-                                        }
-                                    }
-                                }
-                            }
-                            "planner" -> StaggeredReveal(panelIndex++) {
-                                val item = plannerItems[index]
-                                PlannerCard(item, onStatus = if (item.canEdit) ({ vm.updatePlannerStatus(item.id, item.date, if (item.status == "COMPLETED") "PENDING" else "COMPLETED") }) else null, onDelete = if (item.canDelete) ({ vm.deletePlanner(item.id) }) else null, use12HourTime = true)
-                            }
-                            "class" -> StaggeredReveal(panelIndex++) { DashboardClassCard(todayClasses[index]) }
-                            else -> StaggeredReveal(panelIndex++) {
-                                val task = deadlineTasks[index]
-                                val deadlineTime = task.deadline?.takeIf { it.length > 15 }?.substring(11, 16)
-                                PreviewBlockRow(
-                                    time = deadlineTime?.let { displayTime(it) } ?: "Due today",
-                                    timeMeta = task.category,
-                                    accent = if (task.priority.uppercase() in listOf("HIGH", "CRITICAL")) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.tertiary,
-                                    title = task.title,
-                                    subtitle = "${task.ownerName} · ${task.status.replace('_', ' ').lowercase().replaceFirstChar { it.uppercase() }}",
-                                    chip = task.priority.lowercase().replaceFirstChar { it.uppercase() },
-                                    titleDecoration = if (task.status == "COMPLETED") androidx.compose.ui.text.style.TextDecoration.LineThrough else null
-                                ) {
-                                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                                        if (task.canEdit) TextButton(onClick = { if (task.status != "COMPLETED") { tandemHaptic(); com.tandem.mobile.notifications.WorkReminderScheduler.cancelItem(reminderContext, "task:${task.id}") }; vm.updateTaskStatus(task.id, if (task.status == "COMPLETED") "PENDING" else "COMPLETED") }, contentPadding = PaddingValues(horizontal = 8.dp)) {
-                                            Icon(Icons.Default.CheckCircle, null, Modifier.size(16.dp)); Text(if (task.status == "COMPLETED") "Reopen" else "Complete")
-                                        }
-                                        if (task.canDelete) TextButton(onClick = { com.tandem.mobile.notifications.WorkReminderScheduler.cancelItem(reminderContext, "task:${task.id}"); vm.deleteTask(task.id) }, contentPadding = PaddingValues(horizontal = 8.dp)) {
-                                            Icon(Icons.Default.DeleteOutline, null, Modifier.size(16.dp)); Text("Delete", color = MaterialTheme.colorScheme.error)
-                                        }
-                                    }
-                                }
-                            }
-                        }
+                    visibleGaps.forEachIndexed { index, gap ->
+                        rowOrder += Triple(gap.startMinutes, "gap", index)
                     }
-                    Text("Activities and recurring classes in ${overview.timezone}.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-
-            // --- Habits (B strip + C rows): inline check-off tiles ---
-            if (habitsView) {
-                val habitsDone = overview.habits.count { it.todayDate in it.completedDays }
-                PreviewSectionHead("Habits", count = "$habitsDone of ${overview.habits.size} done")
-                if (overview.habits.isEmpty()) EmptyCard("No active habits to track yet.")
-                overview.habits.chunked(3).forEach { habitRow ->
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                        habitRow.forEach { habit ->
-                            val habitToday = runCatching { LocalDate.parse(habit.todayDate) }.getOrDefault(today)
-                            val actions = habitActions(habit, habitToday)
-                            val doneToday = habit.todayDate in habit.completedDays
-                            val canToggle = (actions.canComplete || actions.canUndo)
-                            TandemCard(
-                                Modifier.weight(1f).then(if (canToggle) Modifier.clickable { vm.toggleHabit(habit.id, habitToday.toString(), "Today") } else Modifier),
-                                containerColor = if (doneToday) MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = .55f) else MaterialTheme.colorScheme.surface
-                            ) {
-                                Column(
-                                    Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 14.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(5.dp)
-                                ) {
-                                    Box(
-                                        Modifier.size(38.dp).clip(CircleShape)
-                                            .background(if (doneToday) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.surfaceVariant),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(
-                                            if (doneToday) Icons.Default.Check else Icons.Default.Repeat,
-                                            contentDescription = if (doneToday) "${habit.name} logged today" else "Log ${habit.name} today",
-                                            tint = if (doneToday) MaterialTheme.colorScheme.onTertiary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.size(18.dp)
+                    TandemCard(Modifier.fillMaxWidth()) {
+                        Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
+                            val ordered = rowOrder.sortedBy { it.first }
+                            ordered.forEachIndexed { position, (_, kind, index) ->
+                                val isFirst = position == 0
+                                val isLast = position == ordered.lastIndex
+                                when (kind) {
+                                    "gap" -> {
+                                        val gap = visibleGaps[index]
+                                        TodayTimelineRow(
+                                            timeLabel = displayTime(gap.startLabel),
+                                            title = "Free · ${todayDurationLabel(gap.minutes.toLong())}",
+                                            subtitle = "until ${displayTime(gap.endLabel)}",
+                                            isFree = true,
+                                            isFirst = isFirst,
+                                            isLast = isLast,
+                                            trailing = if (plannerCreate) {
+                                                {
+                                                    TodayPlanItButton {
+                                                        // Prefill the gap, capped at an hour
+                                                        // so a long afternoon does not become
+                                                        // one giant block by default.
+                                                        onAddPlannerAt(
+                                                            gap.startLabel,
+                                                            todayClockLabel(minOf(gap.endMinutes, gap.startMinutes + 60))
+                                                        )
+                                                    }
+                                                }
+                                            } else null
                                         )
                                     }
-                                    Text(habit.name, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                                    Text("${habit.weekCount}/${habit.weeklyTarget} this week", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                                    "planner" -> {
+                                        val item = visiblePlanner[index]
+                                        val start = todayMinutesOfDay(item.start)
+                                        val end = todayMinutesOfDay(item.end)
+                                        val isNow = !item.allDay && item.status != "COMPLETED" &&
+                                            start != null && end != null && nowMinutes >= start && nowMinutes < end
+                                        TodayTimelineRow(
+                                            timeLabel = if (item.allDay) "All day" else displayTime(item.start),
+                                            title = item.title,
+                                            subtitle = listOfNotNull(
+                                                if (item.allDay) null else "${displayTime(item.start)} – ${displayTime(item.end)}",
+                                                item.category.takeIf { it.isNotBlank() },
+                                                if (item.conflict) "Schedule conflict" else null,
+                                                if (item.status == "COMPLETED") "Completed" else null
+                                            ).joinToString(" · "),
+                                            tag = when {
+                                                isNow -> "NOW"
+                                                item.allDay -> "All day"
+                                                else -> durationLabel(item.start, item.end).ifBlank { item.category }
+                                            },
+                                            isNow = isNow,
+                                            isFirst = isFirst,
+                                            isLast = isLast,
+                                            titleDecoration = if (item.status == "COMPLETED") {
+                                                androidx.compose.ui.text.style.TextDecoration.LineThrough
+                                            } else null,
+                                            actions = {
+                                                if (item.canEdit || item.canDelete) {
+                                                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                        if (item.canEdit) TextButton(
+                                                            onClick = {
+                                                                if (item.status != "COMPLETED") {
+                                                                    tandemHaptic()
+                                                                    com.tandem.mobile.notifications.WorkReminderScheduler.cancelItem(reminderContext, "planner:${item.id}")
+                                                                }
+                                                                vm.updatePlannerStatus(item.id, item.date, if (item.status == "COMPLETED") "PENDING" else "COMPLETED")
+                                                            },
+                                                            modifier = Modifier.heightIn(min = 48.dp),
+                                                            contentPadding = PaddingValues(horizontal = 8.dp)
+                                                        ) {
+                                                            Icon(Icons.Default.CheckCircle, null, Modifier.size(16.dp))
+                                                            Spacer(Modifier.width(4.dp))
+                                                            Text(if (item.status == "COMPLETED") "Reopen" else "Complete")
+                                                        }
+                                                        if (item.canDelete) TextButton(
+                                                            onClick = {
+                                                                com.tandem.mobile.notifications.WorkReminderScheduler.cancelItem(reminderContext, "planner:${item.id}")
+                                                                vm.deletePlanner(item.id)
+                                                            },
+                                                            modifier = Modifier.heightIn(min = 48.dp),
+                                                            contentPadding = PaddingValues(horizontal = 8.dp)
+                                                        ) {
+                                                            Icon(Icons.Default.DeleteOutline, null, Modifier.size(16.dp))
+                                                            Spacer(Modifier.width(4.dp))
+                                                            Text("Delete", color = MaterialTheme.colorScheme.error)
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        )
+                                    }
+                                    "class" -> {
+                                        val routine = visibleClasses[index]
+                                        val start = todayMinutesOfDay(routine.start)
+                                        val end = todayMinutesOfDay(routine.end)
+                                        val isNow = start != null && end != null && nowMinutes >= start && nowMinutes < end
+                                        TodayTimelineRow(
+                                            timeLabel = displayTime(routine.start),
+                                            title = routine.subject,
+                                            subtitle = listOfNotNull(
+                                                "${displayTime(routine.start)} – ${displayTime(routine.end)}",
+                                                routine.room?.takeIf { it.isNotBlank() }?.let { "Room $it" },
+                                                routine.instructor?.takeIf { it.isNotBlank() }
+                                            ).joinToString(" · "),
+                                            tag = if (isNow) "NOW" else durationLabel(routine.start, routine.end).ifBlank { "Class" },
+                                            isNow = isNow,
+                                            isFirst = isFirst,
+                                            isLast = isLast
+                                        )
+                                    }
+                                    else -> {
+                                        val task = visibleDeadlines[index]
+                                        val deadlineTime = task.deadline?.takeIf { it.length > 15 }?.substring(11, 16)
+                                        TodayTimelineRow(
+                                            timeLabel = deadlineTime?.let { displayTime(it) } ?: "Due today",
+                                            title = task.title,
+                                            subtitle = listOfNotNull(
+                                                task.category.takeIf { it.isNotBlank() },
+                                                task.ownerName.takeIf { it.isNotBlank() },
+                                                if (task.status == "COMPLETED") "Completed" else null
+                                            ).joinToString(" · "),
+                                            tag = task.priority.lowercase().replaceFirstChar { it.uppercase() },
+                                            isFirst = isFirst,
+                                            isLast = isLast,
+                                            titleDecoration = if (task.status == "COMPLETED") {
+                                                androidx.compose.ui.text.style.TextDecoration.LineThrough
+                                            } else null,
+                                            actions = {
+                                                if (task.canEdit || task.canDelete) {
+                                                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                        if (task.canEdit) TextButton(
+                                                            onClick = {
+                                                                if (task.status != "COMPLETED") {
+                                                                    tandemHaptic()
+                                                                    com.tandem.mobile.notifications.WorkReminderScheduler.cancelItem(reminderContext, "task:${task.id}")
+                                                                }
+                                                                vm.updateTaskStatus(task.id, if (task.status == "COMPLETED") "PENDING" else "COMPLETED")
+                                                            },
+                                                            modifier = Modifier.heightIn(min = 48.dp),
+                                                            contentPadding = PaddingValues(horizontal = 8.dp)
+                                                        ) {
+                                                            Icon(Icons.Default.CheckCircle, null, Modifier.size(16.dp))
+                                                            Spacer(Modifier.width(4.dp))
+                                                            Text(if (task.status == "COMPLETED") "Reopen" else "Complete")
+                                                        }
+                                                        if (task.canDelete) TextButton(
+                                                            onClick = {
+                                                                com.tandem.mobile.notifications.WorkReminderScheduler.cancelItem(reminderContext, "task:${task.id}")
+                                                                vm.deleteTask(task.id)
+                                                            },
+                                                            modifier = Modifier.heightIn(min = 48.dp),
+                                                            contentPadding = PaddingValues(horizontal = 8.dp)
+                                                        ) {
+                                                            Icon(Icons.Default.DeleteOutline, null, Modifier.size(16.dp))
+                                                            Spacer(Modifier.width(4.dp))
+                                                            Text("Delete", color = MaterialTheme.colorScheme.error)
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        )
+                                    }
                                 }
                             }
                         }
-                        repeat(3 - habitRow.size) { Spacer(Modifier.weight(1f)) }
+                    }
+                    Text(
+                        "Activities and recurring classes in ${overview.timezone}.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            // --- Habits + countdowns, side by side (preview duo) ---
+            val nextClass = remember(overview, habitsView, nowMinutes) {
+                todayClasses
+                    .filter { (todayMinutesOfDay(it.end) ?: 0) > nowMinutes }
+                    .minByOrNull { todayMinutesOfDay(it.start) ?: Int.MAX_VALUE }
+            }
+            val nearestGoal = remember(overview, today) {
+                overview.goals.orEmpty()
+                    .mapNotNull { goal ->
+                        goal.targetDate?.let { runCatching { LocalDate.parse(it.take(10)) }.getOrNull() }
+                            ?.takeIf { !it.isBefore(today) }
+                            ?.let { goal to it }
+                    }
+                    .minByOrNull { it.second }
+            }
+            val countdownRows = buildList {
+                nextClass?.let { routine ->
+                    val startsIn = ((todayMinutesOfDay(routine.start) ?: nowMinutes) - nowMinutes).toLong()
+                    add(Triple("Next class", if (startsIn <= 0) "In session" else todayDurationLabel(startsIn), startsIn in 1..59))
+                }
+                nextDeadline?.let { task ->
+                    val deadlineDate = task.deadline?.take(10)?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+                    val deadlineTime = task.deadline?.takeIf { it.length > 15 }?.substring(11, 16)
+                    val minutesLeft = if (deadlineDate != null) {
+                        (deadlineDate.toEpochDay() - today.toEpochDay()) * 24L * 60L +
+                            (todayMinutesOfDay(deadlineTime) ?: (24 * 60 - 1)) - nowMinutes
+                    } else Long.MAX_VALUE
+                    val overdue = deadlineDate != null && deadlineDate.isBefore(today)
+                    add(
+                        Triple(
+                            "Deadline",
+                            when {
+                                overdue -> "Past due"
+                                deadlineDate == today.plusDays(1) && minutesLeft >= 24L * 60L -> "Tomorrow"
+                                else -> todayDurationLabel(minutesLeft)
+                            },
+                            overdue || minutesLeft in 0..59
+                        )
+                    )
+                }
+                nearestGoal?.let { (goal, target) ->
+                    val days = target.toEpochDay() - today.toEpochDay()
+                    add(
+                        Triple(
+                            goal.title,
+                            when (days) {
+                                0L -> "Today"
+                                1L -> "Tomorrow"
+                                else -> "$days days"
+                            },
+                            days == 0L
+                        )
+                    )
+                }
+            }.take(3)
+            if (habitsView || countdownRows.isNotEmpty()) {
+                Row(
+                    Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (habitsView) {
+                        val habitsDone = overview.habits.count { it.todayDate in it.completedDays }
+                        val bestStreak = overview.habits.maxOfOrNull { it.currentStreak } ?: 0
+                        TandemCard(Modifier.weight(1.25f).fillMaxHeight()) {
+                            Column(
+                                Modifier.fillMaxWidth().padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    buildString {
+                                        append("HABITS · $habitsDone/${overview.habits.size} DONE")
+                                        if (bestStreak > 0) append(" · ▲$bestStreak STREAK")
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = .7.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                if (overview.habits.isEmpty()) {
+                                    Text(
+                                        "No active habits to track yet.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                overview.habits.chunked(2).forEach { habitRow ->
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        habitRow.forEach { habit ->
+                                            val habitToday = runCatching { LocalDate.parse(habit.todayDate) }.getOrDefault(today)
+                                            val actions = habitActions(habit, habitToday)
+                                            val doneToday = habit.todayDate in habit.completedDays
+                                            val canToggle = actions.canComplete || actions.canUndo
+                                            val chipShape = RoundedCornerShape(TandemRadii.pill)
+                                            Box(
+                                                Modifier.weight(1f).heightIn(min = 48.dp).clip(chipShape)
+                                                    .background(
+                                                        if (doneToday) MaterialTheme.colorScheme.primary
+                                                        else MaterialTheme.colorScheme.surface
+                                                    )
+                                                    .border(
+                                                        1.dp,
+                                                        if (doneToday) MaterialTheme.colorScheme.primary
+                                                        else MaterialTheme.colorScheme.outlineVariant,
+                                                        chipShape
+                                                    )
+                                                    .then(
+                                                        if (canToggle) Modifier.clickable {
+                                                            tandemHaptic()
+                                                            vm.toggleHabit(habit.id, habitToday.toString(), "Today")
+                                                        } else Modifier
+                                                    )
+                                                    .padding(horizontal = 10.dp, vertical = 8.dp)
+                                                    .semantics {
+                                                        contentDescription = if (doneToday) {
+                                                            "${habit.name} logged today, ${habit.weekCount} of ${habit.weeklyTarget} this week"
+                                                        } else {
+                                                            "Log ${habit.name} today, ${habit.weekCount} of ${habit.weeklyTarget} this week"
+                                                        }
+                                                    },
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Text(
+                                                    if (doneToday) "✓ ${habit.name}" else habit.name,
+                                                    style = MaterialTheme.typography.labelLarge,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = if (doneToday) MaterialTheme.colorScheme.onPrimary
+                                                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    maxLines = 1,
+                                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                                                )
+                                            }
+                                        }
+                                        repeat(2 - habitRow.size) { Spacer(Modifier.weight(1f)) }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if (countdownRows.isNotEmpty()) {
+                        val tokens = rememberTandemSurfaceTokens()
+                        TandemCard(Modifier.weight(1f).fillMaxHeight()) {
+                            Column(
+                                Modifier.fillMaxWidth().padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text(
+                                    "COUNTDOWNS",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = .7.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                countdownRows.forEach { (label, value, hot) ->
+                                    Row(
+                                        Modifier.fillMaxWidth().heightIn(min = 32.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Text(
+                                            label,
+                                            Modifier.weight(1f),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            value,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            color = if (hot) tokens.danger else MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
 
-            // --- Goals (C): mini progress bars ---
+            // --- Goals: mini progress bars (kept from the B+C Today) ---
             val goals = overview.goals.orEmpty()
             if (goals.isNotEmpty()) {
-                PreviewSectionHead("Goals", count = "${goals.size} active")
+                TodaySectionHead("Goals · ${goals.size} active")
                 goals.take(3).forEach { goal -> StaggeredReveal(panelIndex++) { DashboardGoalCard(goal) } }
             }
 
-            // --- Quick actions (C): wired to existing dialogs / focus ---
+            // --- Quick actions: wired to existing dialogs / focus ---
             if (taskCreate || plannerCreate || focusCreate) {
-                PreviewSectionHead("Quick actions")
+                TodaySectionHead("Quick actions")
                 val actions = buildList {
                     if (taskCreate) add(Triple(Icons.Default.AddTask, "Add task", onAddTask))
                     if (focusCreate) add(Triple(Icons.Default.PlayArrow, "Focus 25", onStartFocus))
@@ -1296,12 +1562,14 @@ private fun todayPriorityRank(task: TaskDto, today: LocalDate): Triple<Int, Int,
                         actionRow.forEach { (icon, label, action) ->
                             TandemCard(Modifier.weight(1f).clickable { action() }) {
                                 Row(
-                                    Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 13.dp),
+                                    Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                                        .padding(horizontal = 14.dp, vertical = 13.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
                                     Box(
-                                        Modifier.size(34.dp).clip(RoundedCornerShape(11.dp)).background(MaterialTheme.colorScheme.primaryContainer),
+                                        Modifier.size(34.dp).clip(RoundedCornerShape(11.dp))
+                                            .background(MaterialTheme.colorScheme.primaryContainer),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(18.dp))
@@ -1328,6 +1596,662 @@ private fun todayPriorityRank(task: TaskDto, today: LocalDate): Triple<Int, Int,
     }
 }
 
+/**
+ * Preview v2 top: date kicker, greeting, avatar on the plain page ground.
+ * The frosted theme/notification/account tiles overlay the top of every
+ * screen, so the greeting reserves the same status-bar space the hero bands
+ * do and starts below them. In gradient mode the ground is deep, so the type
+ * flips to white.
+ */
+@Composable private fun TodayTopBar(displayName: String, overview: OverviewDto, summary: DashboardTaskSummary) {
+    val greeting = when (LocalTime.now().hour) {
+        in 5..11 -> "Good morning"
+        in 12..16 -> "Good afternoon"
+        else -> "Good evening"
+    }
+    val firstName = displayName.trim().substringBefore(' ').ifBlank { "there" }
+    val dateLabel = runCatching {
+        LocalDate.parse(overview.date).format(cachedMainFormatter("EEEE d MMM"))
+    }.getOrDefault(overview.date)
+    val headline = when {
+        summary.overdue > 0 -> "A few things need attention."
+        summary.dueToday > 0 && summary.completedDueToday >= summary.dueToday -> "Everything due today is done."
+        summary.pending + summary.inProgress == 0L -> "A clear day ahead."
+        else -> "A steady day ahead."
+    }
+    val gradientMode = LocalTandemAppearance.current.mode == TandemColorMode.GRADIENT
+    val titleColor = if (gradientMode) Color.White else MaterialTheme.colorScheme.onSurface
+    val mutedColor = if (gradientMode) Color.White.copy(alpha = .78f) else MaterialTheme.colorScheme.onSurfaceVariant
+    val tokens = rememberTandemSurfaceTokens()
+    Spacer(Modifier.height(WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 54.dp))
+    Row(
+        Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            Text(
+                "$dateLabel · ${todayClassesLabel(overview)}".uppercase(),
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = .8.sp,
+                color = mutedColor,
+                maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+            )
+            Text(
+                "$greeting, $firstName",
+                style = MaterialTheme.typography.displayMedium,
+                fontWeight = FontWeight.ExtraBold,
+                color = titleColor,
+                maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+            )
+            Text(
+                headline + if (overview.unreadNotifications > 0) " · ${overview.unreadNotifications} unread" else "",
+                style = MaterialTheme.typography.bodySmall,
+                fontWeight = FontWeight.SemiBold,
+                color = mutedColor
+            )
+        }
+        Box(contentAlignment = Alignment.TopEnd) {
+            Box(
+                Modifier.size(44.dp).clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primary),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    firstName.take(1).uppercase(),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = MaterialTheme.colorScheme.onPrimary
+                )
+            }
+            if (overview.unreadNotifications > 0) {
+                Box(
+                    Modifier.size(11.dp).clip(CircleShape)
+                        .background(tokens.amberFill)
+                        .border(2.dp, tokens.ground, CircleShape)
+                )
+            }
+        }
+    }
+}
+
+/**
+ * The Now card: deep hero block, amber dot and ends-in pill, elapsed progress,
+ * and only the actions the real item supports — Start focus, +15 min (planner
+ * blocks the update API can honestly extend), Done (planner blocks the user
+ * can edit). A class gets no Done/+15: routines have no completion or
+ * one-off extension. With nothing current it says so and offers Plan it.
+ */
+@Composable private fun TodayNowCard(
+    block: TodayBlock?,
+    nextBlock: TodayBlock?,
+    allDayTitle: String?,
+    nowMinutes: Int,
+    canStartFocus: Boolean,
+    onStartFocus: () -> Unit,
+    canPlan: Boolean,
+    onPlanAt: (String, String) -> Unit,
+    onExtend: (PlannerDto, PlannerCreate) -> Unit,
+    onDone: (PlannerDto) -> Unit
+) {
+    val tokens = rememberTandemSurfaceTokens()
+    val plannerItem = block?.planner
+    val extended = plannerItem?.takeIf { it.canEdit }?.let { extendedPlannerRequest(it) }
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(TandemRadii.hero))
+            .background(tokens.navy)
+            .padding(horizontal = 16.dp, vertical = 15.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Box(Modifier.size(9.dp).clip(CircleShape).background(tokens.amberFill))
+            Text(
+                when (block?.kind) {
+                    TodayBlockKind.PLANNER -> "NOW · PLANNER"
+                    TodayBlockKind.CLASS -> "NOW · CLASS"
+                    null -> "NOW"
+                },
+                Modifier.weight(1f),
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = .8.sp,
+                color = tokens.heroKicker
+            )
+            val pill = when {
+                block != null -> "Ends ${displayTime(block.endLabel)} · ${todayDurationLabel((block.endMinutes - nowMinutes).toLong())} left"
+                nextBlock != null -> "Free until ${displayTime(nextBlock.startLabel)}"
+                else -> "Rest of day free"
+            }
+            Surface(shape = RoundedCornerShape(TandemRadii.pill), color = tokens.amberFill) {
+                Text(
+                    pill,
+                    Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = Color(0xFF3A2703),
+                    maxLines = 1
+                )
+            }
+        }
+        Text(
+            block?.title ?: "Free now",
+            style = MaterialTheme.typography.headlineMedium,
+            fontWeight = FontWeight.ExtraBold,
+            color = Color.White,
+            maxLines = 2,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+        )
+        Text(
+            when {
+                block != null -> listOfNotNull(
+                    "${displayTime(block.startLabel)} – ${displayTime(block.endLabel)}",
+                    block.detail.takeIf { it.isNotBlank() }
+                ).joinToString(" · ")
+                nextBlock != null -> "${todayDurationLabel((nextBlock.startMinutes - nowMinutes).toLong())} free before ${nextBlock.title}" +
+                    (allDayTitle?.let { " · All day: $it" } ?: "")
+                allDayTitle != null -> "Nothing timed left today · All day: $allDayTitle"
+                else -> "Nothing scheduled for the rest of today."
+            },
+            style = MaterialTheme.typography.bodyMedium,
+            color = tokens.heroSub
+        )
+        if (block != null) {
+            val progress = todayBlockProgress(block, nowMinutes)
+            Box(
+                Modifier.fillMaxWidth().padding(top = 7.dp).height(8.dp).clip(CircleShape)
+                    .background(Color.White.copy(alpha = .24f))
+                    .semantics {
+                        contentDescription = "${(progress * 100).toInt()} percent of this block elapsed"
+                    }
+            ) {
+                Box(
+                    Modifier.fillMaxWidth(progress).fillMaxHeight().clip(CircleShape)
+                        .background(tokens.amberFill)
+                )
+            }
+            Row(Modifier.fillMaxWidth()) {
+                Text(
+                    "${todayDurationLabel((nowMinutes - block.startMinutes).toLong()).let { if (it == "now") "0m" else it }} in",
+                    Modifier.weight(1f),
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = tokens.heroSub
+                )
+                Text(
+                    "${(progress * 100).toInt()}% of block",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = tokens.heroSub
+                )
+            }
+        }
+        val showPlan = block == null && canPlan
+        if (canStartFocus || extended != null || (plannerItem != null && plannerItem.canEdit) || showPlan) {
+            Row(
+                Modifier.fillMaxWidth().padding(top = 7.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                if (canStartFocus) {
+                    Button(
+                        onClick = onStartFocus,
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                        shape = RoundedCornerShape(TandemRadii.pill),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Color.White,
+                            contentColor = tokens.navy
+                        )
+                    ) { Text("Start focus", fontWeight = FontWeight.ExtraBold, maxLines = 1) }
+                }
+                if (extended != null && plannerItem != null) {
+                    Button(
+                        onClick = { onExtend(plannerItem, extended) },
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                        shape = RoundedCornerShape(TandemRadii.pill),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Color.White.copy(alpha = .14f),
+                            contentColor = Color.White
+                        )
+                    ) { Text("+15 min", fontWeight = FontWeight.ExtraBold, maxLines = 1) }
+                }
+                if (plannerItem != null && plannerItem.canEdit) {
+                    Button(
+                        onClick = { onDone(plannerItem) },
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                        shape = RoundedCornerShape(TandemRadii.pill),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Color.White.copy(alpha = .14f),
+                            contentColor = Color.White
+                        )
+                    ) { Text("Done ✓", fontWeight = FontWeight.ExtraBold, maxLines = 1) }
+                }
+                if (showPlan) {
+                    Button(
+                        onClick = {
+                            val start = nowMinutes.coerceAtMost(23 * 60)
+                            val end = minOf(nextBlock?.startMinutes ?: (start + 60), start + 60)
+                            onPlanAt(todayClockLabel(start), todayClockLabel(maxOf(end, minOf(start + 15, 23 * 60 + 59))))
+                        },
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                        shape = RoundedCornerShape(TandemRadii.pill),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Color.White.copy(alpha = .14f),
+                            contentColor = Color.White
+                        )
+                    ) { Text("Plan it +", fontWeight = FontWeight.ExtraBold, maxLines = 1) }
+                }
+            }
+        }
+    }
+}
+
+/** Soft Next line: what follows, the free gap before it, right-aligned time. */
+@Composable private fun TodayNextLine(
+    currentBlock: TodayBlock?,
+    nextBlock: TodayBlock?,
+    nextDeadline: TaskDto?,
+    today: LocalDate,
+    nowMinutes: Int,
+    showSchedule: Boolean
+) {
+    val tokens = rememberTandemSurfaceTokens()
+    val softText = tokens.softText ?: MaterialTheme.colorScheme.primary
+    val title: String
+    val subtitle: String
+    val whenLabel: String
+    val inLabel: String
+    when {
+        nextBlock != null -> {
+            title = "Next: ${nextBlock.title}"
+            val gapBefore = if (currentBlock != null) nextBlock.startMinutes - currentBlock.endMinutes else 0
+            subtitle = listOfNotNull(
+                nextBlock.detail.takeIf { it.isNotBlank() },
+                when {
+                    currentBlock != null && gapBefore >= 5 -> "${todayDurationLabel(gapBefore.toLong())} free before it"
+                    currentBlock != null -> "Starts right after"
+                    else -> null
+                }
+            ).joinToString(" · ").ifBlank {
+                if (nextBlock.kind == TodayBlockKind.CLASS) "Class" else "Planner block"
+            }
+            whenLabel = displayTime(nextBlock.startLabel)
+            inLabel = "in ${todayDurationLabel((nextBlock.startMinutes - nowMinutes).toLong())}"
+        }
+        nextDeadline != null -> {
+            val deadlineDate = nextDeadline.deadline?.take(10)
+                ?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+            val deadlineTime = nextDeadline.deadline?.takeIf { it.length > 15 }?.substring(11, 16)
+            title = "Next deadline: ${nextDeadline.title}"
+            subtitle = listOfNotNull(
+                nextDeadline.category.takeIf { it.isNotBlank() },
+                when (deadlineDate) {
+                    today -> "Due today"
+                    today.plusDays(1) -> "Due tomorrow"
+                    null -> null
+                    else -> "Due $deadlineDate"
+                }
+            ).joinToString(" · ")
+            whenLabel = deadlineTime?.let { displayTime(it) } ?: (deadlineDate?.toString() ?: "")
+            inLabel = if (deadlineDate != null && deadlineDate.isBefore(today)) "overdue" else "deadline"
+        }
+        currentBlock != null && showSchedule -> {
+            title = "Nothing scheduled after this"
+            subtitle = "The rest of the day is free once this ends"
+            whenLabel = displayTime(currentBlock.endLabel)
+            inLabel = "then free"
+        }
+        else -> return
+    }
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(13.dp))
+            .background(tokens.primarySoft)
+            .padding(horizontal = 12.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(9.dp)
+    ) {
+        Text("→", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold, color = softText)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            Text(
+                title,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.ExtraBold,
+                color = softText,
+                maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+            )
+            Text(
+                subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = softText.copy(alpha = .85f),
+                maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+            )
+        }
+        Column(horizontalAlignment = Alignment.End) {
+            Text(
+                whenLabel,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.ExtraBold,
+                color = softText,
+                maxLines = 1
+            )
+            Text(
+                inLabel,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+                color = softText.copy(alpha = .8f),
+                maxLines = 1
+            )
+        }
+    }
+}
+
+/** Preview section head: uppercase muted label, optional right action. */
+@Composable private fun TodaySectionHead(
+    title: String,
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null
+) {
+    Row(
+        Modifier.fillMaxWidth().padding(top = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Text(
+            title.uppercase(),
+            Modifier.weight(1f),
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.ExtraBold,
+            letterSpacing = .7.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+        )
+        if (actionLabel != null && onAction != null) {
+            TextButton(
+                onClick = onAction,
+                modifier = Modifier.heightIn(min = 48.dp),
+                contentPadding = PaddingValues(horizontal = 6.dp)
+            ) { Text(actionLabel, fontWeight = FontWeight.ExtraBold) }
+        }
+    }
+}
+
+/** Compact command stat: big tabular value over a muted label. */
+@Composable private fun TodayStatTile(value: String, label: String, modifier: Modifier = Modifier) {
+    TandemCard(modifier) {
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = 11.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                value,
+                style = MaterialTheme.typography.displaySmall,
+                fontWeight = FontWeight.ExtraBold,
+                maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+            )
+            Text(
+                label,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+/** Small status pill in the preview badge tones. */
+@Composable private fun TodayBadge(label: String, background: Color, foreground: Color) {
+    Surface(shape = RoundedCornerShape(TandemRadii.pill), color = background) {
+        Text(
+            label,
+            Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.ExtraBold,
+            color = foreground,
+            maxLines = 1
+        )
+    }
+}
+
+/** Ranked priority row: rank tile, tick-to-complete, due badge on the right. */
+@Composable private fun TodayPriorityRow(
+    rank: Int,
+    task: TaskDto,
+    today: LocalDate,
+    onEdit: () -> Unit,
+    onComplete: () -> Unit
+) {
+    val tokens = rememberTandemSurfaceTokens()
+    val tone = todayDueTone(task, today)
+    val deadlineDate = task.deadline?.take(10)?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+    val deadlineTime = task.deadline?.takeIf { it.length > 15 }?.substring(11, 16)
+    val meta = when (tone) {
+        TodayDueTone.OVERDUE -> "Overdue since $deadlineDate"
+        TodayDueTone.TODAY -> "Due today" + (deadlineTime?.let { " · ${displayTime(it)}" } ?: "")
+        TodayDueTone.SOON -> "Due tomorrow" + (deadlineTime?.let { " · ${displayTime(it)}" } ?: "")
+        TodayDueTone.LATER -> "Due $deadlineDate"
+        TodayDueTone.NONE -> task.category.ifBlank { "No deadline" }
+    }
+    val badge = when (tone) {
+        TodayDueTone.OVERDUE -> Triple("Overdue", tokens.dangerSoft, tokens.danger)
+        TodayDueTone.TODAY -> Triple(deadlineTime?.let { displayTime(it) } ?: "Today", tokens.amberSoft, tokens.amberText)
+        TodayDueTone.SOON -> Triple("Tomorrow", tokens.infoSoft, tokens.infoText)
+        TodayDueTone.LATER -> Triple(
+            deadlineDate?.format(cachedMainFormatter("MMM d")) ?: "Later",
+            tokens.chip,
+            tokens.muted
+        )
+        TodayDueTone.NONE -> Triple(
+            task.priority.lowercase().replaceFirstChar { it.uppercase() },
+            tokens.chip,
+            tokens.muted
+        )
+    }
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable { onEdit() }
+            .padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Box(
+            Modifier.size(24.dp).clip(RoundedCornerShape(8.dp))
+                .background(if (rank == 1) tokens.amberFill else tokens.chip),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                "$rank",
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.ExtraBold,
+                color = if (rank == 1) Color(0xFF3A2703) else tokens.muted
+            )
+        }
+        IconButton(onClick = onComplete, enabled = task.canEdit, modifier = Modifier.size(48.dp)) {
+            Box(
+                Modifier.size(28.dp).clip(CircleShape)
+                    .border(
+                        2.dp,
+                        if (task.canEdit) MaterialTheme.colorScheme.outlineVariant
+                        else MaterialTheme.colorScheme.outlineVariant.copy(alpha = .4f),
+                        CircleShape
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    Icons.Default.Check,
+                    contentDescription = "Mark done: ${task.title}",
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            Text(
+                task.title,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+            )
+            Text(
+                meta,
+                style = MaterialTheme.typography.bodySmall,
+                fontWeight = if (tone == TodayDueTone.OVERDUE) FontWeight.Bold else FontWeight.Normal,
+                color = if (tone == TodayDueTone.OVERDUE) tokens.danger
+                else MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+            )
+        }
+        TodayBadge(badge.first, badge.second, badge.third)
+    }
+}
+
+/**
+ * Rest-of-day rail row: right-aligned time, rail with a dot (amber for now,
+ * hollow dashed for a free gap), title/subtitle, and a tag or Plan it button
+ * on the right. [actions] keeps the existing complete/delete controls.
+ */
+@Composable private fun TodayTimelineRow(
+    timeLabel: String,
+    title: String,
+    subtitle: String,
+    tag: String? = null,
+    isNow: Boolean = false,
+    isFree: Boolean = false,
+    isFirst: Boolean = false,
+    isLast: Boolean = false,
+    titleDecoration: androidx.compose.ui.text.style.TextDecoration? = null,
+    trailing: (@Composable () -> Unit)? = null,
+    actions: @Composable () -> Unit = {}
+) {
+    val tokens = rememberTandemSurfaceTokens()
+    Row(
+        Modifier.fillMaxWidth().height(IntrinsicSize.Min).heightIn(min = 52.dp),
+        horizontalArrangement = Arrangement.spacedBy(9.dp)
+    ) {
+        Text(
+            timeLabel,
+            Modifier.width(56.dp).padding(top = 8.dp),
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.ExtraBold,
+            color = tokens.muted,
+            textAlign = androidx.compose.ui.text.style.TextAlign.End,
+            maxLines = 2
+        )
+        Box(Modifier.width(16.dp).fillMaxHeight(), contentAlignment = Alignment.TopCenter) {
+            Box(
+                Modifier.width(2.dp).fillMaxHeight()
+                    .padding(top = if (isFirst) 14.dp else 0.dp, bottom = if (isLast) 14.dp else 0.dp)
+                    .background(tokens.hair)
+            )
+            // Amber dot with a soft halo for now; hollow ring otherwise
+            // (muted for a free gap, primary for a real block).
+            Box(
+                Modifier.padding(top = 4.dp).size(19.dp).clip(CircleShape)
+                    .background(if (isNow) tokens.amberSoft else Color.Transparent),
+                contentAlignment = Alignment.Center
+            ) {
+                Box(
+                    Modifier.size(11.dp).clip(CircleShape)
+                        .background(
+                            when {
+                                isNow -> tokens.amberFill
+                                isFree -> Color.Transparent
+                                else -> tokens.card
+                            }
+                        )
+                        .border(
+                            if (isNow) 0.dp else 3.dp,
+                            when {
+                                isNow -> tokens.amberFill
+                                isFree -> tokens.muted
+                                else -> MaterialTheme.colorScheme.primary
+                            },
+                            CircleShape
+                        )
+                )
+            }
+        }
+        Column(
+            Modifier.weight(1f).padding(vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(1.dp)
+        ) {
+            Text(
+                title,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                color = if (isFree) (tokens.softText ?: MaterialTheme.colorScheme.primary)
+                else MaterialTheme.colorScheme.onSurface,
+                textDecoration = titleDecoration,
+                maxLines = 2,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+            )
+            if (subtitle.isNotBlank()) {
+                Text(
+                    subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                )
+            }
+            actions()
+        }
+        Box(Modifier.padding(top = 6.dp)) {
+            when {
+                trailing != null -> trailing()
+                tag != null -> TodayBadge(
+                    tag,
+                    if (isNow) tokens.amberSoft else tokens.chip,
+                    if (isNow) tokens.amberText else tokens.muted
+                )
+            }
+        }
+    }
+}
+
+/** Dashed "Plan it +" pill for a free gap, with a full 48dp touch target. */
+@Composable private fun TodayPlanItButton(onClick: () -> Unit) {
+    val primary = MaterialTheme.colorScheme.primary
+    Box(
+        Modifier.heightIn(min = 48.dp)
+            .drawBehind {
+                drawRoundRect(
+                    color = primary,
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(
+                        width = 1.5.dp.toPx(),
+                        pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(
+                            floatArrayOf(6.dp.toPx(), 4.dp.toPx())
+                        )
+                    ),
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(size.height / 2, size.height / 2)
+                )
+            }
+            .clip(RoundedCornerShape(TandemRadii.pill))
+            .clickable { onClick() }
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            "Plan it +",
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.ExtraBold,
+            color = primary,
+            maxLines = 1
+        )
+    }
+}
+
 
 /** "3 classes · 1 deadline" hero sub-label from real overview counts. */
 private fun todayClassesLabel(overview: OverviewDto): String {
@@ -1338,91 +2262,6 @@ private fun todayClassesLabel(overview: OverviewDto): String {
         if (deadlines > 0) "$deadlines deadline${if (deadlines == 1) "" else "s"}" else null
     ).joinToString(" · ").ifBlank { "No classes or deadlines today" }
 }
-
-@Composable private fun DashboardGreeting(displayName: String, date: String, overview: OverviewDto) {
-    val greeting = when (LocalTime.now().hour) { in 5..11 -> "Good morning"; in 12..16 -> "Good afternoon"; else -> "Good evening" }
-    val firstName = displayName.trim().substringBefore(' ').ifBlank { "there" }
-    val dateLabel = runCatching { LocalDate.parse(date).format(cachedMainFormatter("EEEE · MMM d")) }.getOrDefault(date)
-    val summary = overview.taskSummary ?: DashboardTaskSummary()
-    val headline = when {
-        summary.overdue > 0 -> "A few things need attention."
-        summary.dueToday > 0 && summary.completedDueToday >= summary.dueToday -> "Everything due today is done."
-        summary.pending + summary.inProgress == 0L -> "A clear day ahead."
-        else -> "A steady day ahead."
-    }
-    val pagePadding = LocalTandemSpacing.current.pagePadding
-    TandemHero(
-        Modifier.fillMaxWidth().layout { measurable, constraints ->
-            val extra = pagePadding.roundToPx() * 2
-            val placeable = measurable.measure(constraints.copy(minWidth = constraints.maxWidth + extra, maxWidth = constraints.maxWidth + extra))
-            layout(constraints.maxWidth, placeable.height) { placeable.place(-extra / 2, 0) }
-        }
-    ) {
-        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Box(
-                    Modifier.size(44.dp).clip(RoundedCornerShape(15.dp)).background(Color.White.copy(alpha = .20f))
-                        .border(1.dp, Color.White.copy(alpha = .45f), RoundedCornerShape(15.dp)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(firstName.take(1).uppercase(), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Color.White)
-                }
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                    Text(dateLabel.uppercase(), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp, color = Color.White.copy(alpha = .82f))
-                    Text("$greeting, $firstName", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Color.White)
-                }
-                Box(
-                    Modifier.size(44.dp).clip(RoundedCornerShape(15.dp)).background(Color.White.copy(alpha = .18f)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Image(
-                        painterResource(R.drawable.tandem_launcher_foreground),
-                        contentDescription = "TANDEM collaboration",
-                        modifier = Modifier.size(40.dp)
-                    )
-                    if (overview.unreadNotifications > 0) Box(
-                        Modifier.align(Alignment.TopEnd).padding(6.dp).size(8.dp).clip(CircleShape).background(Color(0xFF2EE6A8))
-                    )
-                }
-            }
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(headline, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = Color.White)
-                Text(
-                    "${todayClassesLabel(overview)} · ${summary.pending + summary.inProgress} tasks left · ${overview.unreadNotifications} unread",
-                    style = MaterialTheme.typography.bodySmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = Color.White.copy(alpha = .88f)
-                )
-            }
-            // B progress ring + C real-stats row inside the hero.
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                Box(Modifier.size(58.dp), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(
-                        progress = { summary.dueTodayCompletionPercent.coerceIn(0, 100) / 100f },
-                        modifier = Modifier.size(58.dp),
-                        color = Color.White,
-                        trackColor = Color.White.copy(alpha = .30f),
-                        strokeWidth = 6.dp
-                    )
-                    Text("${summary.dueTodayCompletionPercent.coerceIn(0, 100)}%", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = Color.White)
-                }
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        if (summary.dueToday == 0L) "No tasks due today" else "${summary.completedDueToday} of ${summary.dueToday} done today",
-                        style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = Color.White
-                    )
-                    Text(
-                        "${overview.focusMinutes} min focused" + if (summary.overdue > 0) " · ${summary.overdue} overdue" else "",
-                        style = MaterialTheme.typography.bodySmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = if (summary.overdue > 0) Color(0xFFFFD9DA) else Color.White.copy(alpha = .88f)
-                    )
-                }
-            }
-        }
-    }
-}
-
 
 @Composable private fun DashboardPanel(title: String, subtitle: String, content: @Composable ColumnScope.() -> Unit) {
     Card(shape = RoundedCornerShape(19.dp),
@@ -1605,21 +2444,6 @@ private fun todayClassesLabel(overview: OverviewDto): String {
     }
 }
 
-
-@Composable private fun DashboardClassCard(routine: RoutineDto) {
-    PreviewBlockRow(
-        time = displayTime(routine.start),
-        timeMeta = displayTime(routine.end),
-        accent = MaterialTheme.colorScheme.secondary,
-        title = routine.subject,
-        subtitle = listOfNotNull(
-            routine.room?.takeIf(String::isNotBlank)?.let { "Room $it" },
-            routine.instructor?.takeIf(String::isNotBlank),
-            routine.ownerName
-        ).joinToString(" · "),
-        chip = durationLabel(routine.start, routine.end).ifBlank { "Class" }
-    )
-}
 
 @Composable private fun DashboardDeadlineCard(task: TaskDto) {
     val deadlineTime = task.deadline?.takeIf { it.length > 15 }?.substring(11, 16)
