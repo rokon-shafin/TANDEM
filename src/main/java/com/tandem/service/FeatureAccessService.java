@@ -82,6 +82,10 @@ public class FeatureAccessService {
             case "insights" -> Optional.of(Feature.ANALYTICS);
             case "capture" -> Optional.of(Feature.QUICK_CAPTURE);
             case "admin" -> Optional.of(Feature.USER_MANAGEMENT);
+            // Sharing (live location / screen time) is governed by subject consent
+            // plus admin grants in SharingService, not by module access, so a
+            // restricted member can still control their own consent and uploads.
+            case "sharing", "auth", "settings", "dashboard" -> Optional.empty();
             default -> Optional.empty();
         };
     }
