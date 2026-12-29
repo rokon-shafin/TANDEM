@@ -12,6 +12,14 @@
 #                 artifact on every run. On pushes to main (and manual runs
 #                 from main) it also publishes/updates the "latest-debug"
 #                 prerelease so the APK can be downloaded on a phone.
+# - Staged auto-update: every main build gets a monotonic versionCode
+#   (commit count on main) / versionName 1.0.<count>, is published as
+#   TANDEM-<versionCode>.apk (versioned assets are kept, so the approved
+#   build stays downloadable after a newer pending build appears), and an
+#   update.json metadata file (version, APK URL, SHA-256, size, notes) is
+#   published beside it. Publishing alone offers the build to nobody: the
+#   backend gate shows it to the Master Admin first and to members only
+#   after the Master Admin approves it in the app.
 # - The existing business-verification.yml workflow is left untouched and
 #   keeps running its selected tests and database probes alongside this.
 name: CI
@@ -38,10 +46,10 @@ jobs:
     timeout-minutes: 30
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Set up Java 25
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "25"
@@ -53,7 +61,7 @@ jobs:
 
       - name: Upload backend test reports
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: backend-test-reports
           path: target/surefire-reports/
@@ -68,10 +76,13 @@ jobs:
       contents: write
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
+        with:
+          # Full history: versionCode is the commit count, so it only climbs.
+          fetch-depth: 0
 
       - name: Set up Java 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "17"
@@ -81,44 +92,99 @@ jobs:
             android/app/*.gradle.kts
             android/gradle/wrapper/gradle-wrapper.properties
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
+      # Use the Android SDK preinstalled on ubuntu-latest instead of
+      # android-actions/setup-android: run #1 failed in that action
+      # (sdkmanager path missing / invalid license input), while the runner
+      # image already ships the SDK at /usr/local/lib/android/sdk with
+      # cmdline-tools/latest/bin/sdkmanager. Resolve the path explicitly so
+      # nothing depends on PATH setup by a third-party action.
       - name: Install Android SDK packages (compileSdk/targetSdk 35)
         run: |
-          yes | sdkmanager --licenses >/dev/null || true
-          sdkmanager "platforms;android-35" "build-tools;35.0.0" "platform-tools"
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDKMANAGER" ]; then
+            SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -maxdepth 3 -path '*/bin/sdkmanager' -type f 2>/dev/null | sort | tail -n 1)"
+          fi
+          if [ -z "${SDKMANAGER:-}" ] || [ ! -x "$SDKMANAGER" ]; then
+            echo "sdkmanager not found under $SDK_ROOT" >&2
+            ls -la "$SDK_ROOT" >&2 || true
+            exit 1
+          fi
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "$SDK_ROOT/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+          echo "$SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
+          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses >/dev/null || true
+          "$SDKMANAGER" --sdk_root="$SDK_ROOT" "platforms;android-35" "build-tools;35.0.0" "platform-tools"
 
       # Keep one stable debug signing key across CI runs so each new APK
       # installs over the previous CI-built APK without uninstalling.
       # If this cache is ever evicted, a new key is generated and the old
       # CI-built app must be uninstalled once before installing again.
       - name: Restore debug signing key
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: ~/.android/debug.keystore
           key: tandem-debug-keystore-v1
+
+      # Monotonic version: commit count on this ref. Every merge to main
+      # raises it, so each published APK installs over the previous one.
+      - name: Compute monotonic version
+        run: |
+          set -euo pipefail
+          CODE="$(git rev-list --count HEAD)"
+          echo "TANDEM_VERSION_CODE=$CODE" >> "$GITHUB_ENV"
+          echo "TANDEM_VERSION_NAME=1.0.$CODE" >> "$GITHUB_ENV"
+          echo "Version: 1.0.$CODE (code $CODE)"
 
       - name: Run Android unit tests and build debug APK
         working-directory: android
         run: |
           chmod +x gradlew
-          ./gradlew --no-daemon testDebugUnitTest assembleDebug
+          ./gradlew --no-daemon testDebugUnitTest assembleDebug \
+            -PTANDEM_VERSION_CODE="$TANDEM_VERSION_CODE" \
+            -PTANDEM_VERSION_NAME="$TANDEM_VERSION_NAME"
 
       - name: Upload Android test reports
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: android-test-reports
           path: android/app/build/reports/tests/
           if-no-files-found: ignore
           retention-days: 14
 
-      - name: Prepare APK asset
-        run: cp android/app/build/outputs/apk/debug/app-debug.apk TANDEM-debug.apk
+      - name: Prepare APK assets and update metadata
+        run: |
+          set -euo pipefail
+          cp android/app/build/outputs/apk/debug/app-debug.apk TANDEM-debug.apk
+          cp android/app/build/outputs/apk/debug/app-debug.apk "TANDEM-${TANDEM_VERSION_CODE}.apk"
+          python3 - <<'PYEOF'
+          import hashlib, json, os, subprocess, datetime
+          code = int(os.environ["TANDEM_VERSION_CODE"])
+          name = os.environ["TANDEM_VERSION_NAME"]
+          apk = f"TANDEM-{code}.apk"
+          data = open(apk, "rb").read()
+          subject = subprocess.check_output(
+              ["git", "log", "-1", "--pretty=%s"], text=True).strip()
+          metadata = {
+              "versionCode": code,
+              "versionName": name,
+              "apkUrl": "https://github.com/rokon-shafin/TANDEM/releases/download/latest-debug/" + apk,
+              "sha256": hashlib.sha256(data).hexdigest(),
+              "sizeBytes": len(data),
+              "notes": "- " + subject,
+              "commit": os.environ.get("GITHUB_SHA", ""),
+              "publishedAt": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+          }
+          with open("update.json", "w") as fh:
+              json.dump(metadata, fh, indent=2)
+          print(json.dumps(metadata, indent=2))
+          PYEOF
 
       - name: Upload APK as Actions artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: TANDEM-debug
           path: TANDEM-debug.apk
@@ -138,7 +204,10 @@ jobs:
 
           - Commit: ${GITHUB_SHA}
           - Built: ${BUILD_DATE}
-          - Version: 1.0.0 (debug)
+          - Version: ${TANDEM_VERSION_NAME} (code ${TANDEM_VERSION_CODE}, debug)
+
+          Staged update: this build is shown to the Master Admin first and
+          reaches members only after approval in the app.
           - Backend: https://tandem-35h5.onrender.com/
 
           Download TANDEM-debug.apk on your phone and tap it to install.
@@ -149,5 +218,8 @@ jobs:
           else
             gh release create latest-debug --title "TANDEM debug APK (latest)" --notes "$NOTES" --prerelease --target "$GITHUB_SHA"
           fi
-          gh release upload latest-debug TANDEM-debug.apk --clobber
+          # Versioned asset + metadata are what the in-app updater uses;
+          # old TANDEM-<code>.apk assets stay so an approved build remains
+          # downloadable after a newer pending build is published.
+          gh release upload latest-debug "TANDEM-${TANDEM_VERSION_CODE}.apk" TANDEM-debug.apk update.json --clobber
           echo "APK published: https://github.com/${GITHUB_REPOSITORY}/releases/tag/latest-debug" >> "$GITHUB_STEP_SUMMARY"
