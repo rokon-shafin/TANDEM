@@ -14,19 +14,19 @@ import java.io.IOException
 import java.util.concurrent.TimeUnit
 import java.util.UUID
 
-/**
- * Local cache buckets for the offline store.
- *
- * <p>These are deliberately prefixed so they can never be mistaken for the server's access-matrix
- * feature ids (TASKS, PLANNER, HABITS), which use a different vocabulary entirely.
- */
-private const val CACHE_TASKS = "cache:tasks"
-private const val CACHE_PLANNER = "cache:planner"
-private const val CACHE_HABITS = "cache:habits"
-
 class WorkspaceRepository(private val api: TandemApi, private val vault: SessionTokenStore, private val cache: AccountCache, private val onSessionEnded: () -> Unit = {}) {
     private val gson = Gson()
     private val pendingOperations = PendingOperations()
+
+    /**
+     * True only while the account captured at request start is still the
+     * signed-in account. Every cache merge/purge below is gated on this so
+     * an account switch (or logout) mid-request discards the write instead
+     * of merging the previous account's shared data under the new account
+     * or resurrecting rows a logout purge removed.
+     */
+    private fun cacheWriteAllowed(capturedAccountId: Long?): Boolean =
+        sameAccount(capturedAccountId, vault.read()?.accountId)
 
     /**
      * Runs one user action under a stable operation id: retries of the same
@@ -118,27 +118,47 @@ class WorkspaceRepository(private val api: TandemApi, private val vault: Session
         vault.clear()
     }
     suspend fun me(): ApiUser = api.me()
-    suspend fun dashboard(): OverviewDto = api.dashboard().also { result ->
-        val account = vault.read()?.accountId ?: return@also
-        cache.merge(account, CACHE_TASKS, result.priorities, { it.ownerId }, { it.id })
-        cache.merge(account, CACHE_PLANNER, result.schedule, { it.ownerId }, { "${it.date}:${it.id}" })
-        cache.merge(account, CACHE_HABITS, result.habits, { it.ownerId }, { it.id })
+    suspend fun dashboard(): OverviewDto {
+        // Capture the account before the network call, never after it:
+        // reading it afterwards merged the previous account's shared rows
+        // under whichever account signed in while the request ran.
+        val account = vault.read()?.accountId
+        return api.dashboard().also { result ->
+            if (account != null && cacheWriteAllowed(account)) {
+                // Dashboard lists are partial, so own rows are retained, but
+                // other members' rows are replaced exactly: a member whose
+                // sharing was revoked or who paused consent is absent here
+                // and their cached rows are purged, not merged over.
+                cache.refreshModule(account, CACHE_TASKS, result.priorities, { it.ownerId }, { it.id })
+                cache.refreshModule(account, CACHE_PLANNER, result.schedule, { it.ownerId }, { "${it.date}:${it.id}" })
+                cache.refreshModule(account, CACHE_HABITS, result.habits, { it.ownerId }, { it.id })
+            }
+        }
     }
     suspend fun tasks(query: String = "", status: String? = null, page: Int = 0): PageDto<TaskDto> = withContext(Dispatchers.IO) {
         val account = vault.read()?.accountId ?: throw IllegalStateException("Sign in again to continue.")
         offlineFallback(
             remote = {
                 api.tasks(query, status, page.coerceAtLeast(0)).also { result ->
-                    if (page <= 0 && result.items.size.toLong() == result.totalElements) {
-                        cache.replaceModule(account, CACHE_TASKS, result.items, { it.ownerId }, { it.id }) { record ->
-                            taskMatches(gson.fromJson(record.payload, TaskDto::class.java), query, status)
+                    if (cacheWriteAllowed(account)) {
+                        if (page <= 0 && result.items.size.toLong() == result.totalElements) {
+                            // Complete result: own rows outside the query
+                            // scope are retained, own rows in scope and all
+                            // other members' rows are replaced exactly.
+                            cache.refreshModule(account, CACHE_TASKS, result.items, { it.ownerId }, { it.id }) { record ->
+                                !taskMatches(gson.fromJson(record.payload, TaskDto::class.java), query, status)
+                            }
+                        } else {
+                            // Partial page: own rows merge, other members'
+                            // rows are replaced exactly so a revoked or
+                            // deleted shared task cannot survive in cache.
+                            cache.refreshModule(account, CACHE_TASKS, result.items, { it.ownerId }, { it.id })
                         }
-                    } else {
-                        cache.merge(account, CACHE_TASKS, result.items, { it.ownerId }, { it.id })
                     }
                 }
             },
             cached = {
+                if (!cacheWriteAllowed(account)) throw IllegalStateException("Sign in again to continue.")
                 val rows = cache.read(account, CACHE_TASKS).map { gson.fromJson(it.payload, TaskDto::class.java) }
                 offlineTaskPage(rows, query, status, page)
             },
@@ -149,15 +169,19 @@ class WorkspaceRepository(private val api: TandemApi, private val vault: Session
         return offlineFallback(
             remote = {
                 api.planner(date).also { rows ->
-                    account?.let { accountId ->
-                        cache.replaceModule(accountId, CACHE_PLANNER, rows, { it.ownerId }, { "${it.date}:${it.id}" }) {
-                            gson.fromJson(it.payload, PlannerDto::class.java).date == date
+                    if (account != null && cacheWriteAllowed(account)) {
+                        // Own rows on other dates are retained; other
+                        // members' rows on every date are replaced exactly,
+                        // so a scoped refresh cannot leave a revoked
+                        // member's other-date blocks in cache.
+                        cache.refreshModule(account, CACHE_PLANNER, rows, { it.ownerId }, { "${it.date}:${it.id}" }) {
+                            gson.fromJson(it.payload, PlannerDto::class.java).date != date
                         }
                     }
                 }
             },
             cached = {
-                if (account == null) throw IllegalStateException("Sign in again to continue.")
+                if (account == null || !cacheWriteAllowed(account)) throw IllegalStateException("Sign in again to continue.")
                 plannerForDate(cache.read(account, CACHE_PLANNER).map { gson.fromJson(it.payload, PlannerDto::class.java) }, date)
             },
         )
@@ -167,15 +191,15 @@ class WorkspaceRepository(private val api: TandemApi, private val vault: Session
         return offlineFallback(
             remote = {
                 api.plannerRange(from, to).also { rows ->
-                    account?.let { accountId ->
-                        cache.replaceModule(accountId, CACHE_PLANNER, rows, { it.ownerId }, { "${it.date}:${it.id}" }) {
-                            gson.fromJson(it.payload, PlannerDto::class.java).date in from..to
+                    if (account != null && cacheWriteAllowed(account)) {
+                        cache.refreshModule(account, CACHE_PLANNER, rows, { it.ownerId }, { "${it.date}:${it.id}" }) {
+                            gson.fromJson(it.payload, PlannerDto::class.java).date !in from..to
                         }
                     }
                 }
             },
             cached = {
-                if (account == null) throw IllegalStateException("Sign in again to continue.")
+                if (account == null || !cacheWriteAllowed(account)) throw IllegalStateException("Sign in again to continue.")
                 plannerForRange(cache.read(account, CACHE_PLANNER).map { gson.fromJson(it.payload, PlannerDto::class.java) }, from, to)
             },
         )
@@ -191,9 +215,17 @@ class WorkspaceRepository(private val api: TandemApi, private val vault: Session
     suspend fun habits(): List<HabitDto> {
         val account = vault.read()?.accountId
         return offlineFallback(
-            remote = { api.habits().also { rows -> account?.let { cache.replaceModule(it, CACHE_HABITS, rows, { r -> r.ownerId }, { r -> r.id }) } } },
+            remote = {
+                api.habits().also { rows ->
+                    if (account != null && cacheWriteAllowed(account)) {
+                        // Habits is an unscoped authoritative list: replace
+                        // own and other members' rows exactly.
+                        cache.refreshModule(account, CACHE_HABITS, rows, { r -> r.ownerId }, { r -> r.id }) { false }
+                    }
+                }
+            },
             cached = {
-                if (account == null) throw IllegalStateException("Sign in again to continue.")
+                if (account == null || !cacheWriteAllowed(account)) throw IllegalStateException("Sign in again to continue.")
                 cache.read(account, CACHE_HABITS).map { gson.fromJson(it.payload, HabitDto::class.java) }.distinctBy { it.id }
             },
         )
@@ -264,13 +296,37 @@ class WorkspaceRepository(private val api: TandemApi, private val vault: Session
     suspend fun revokeSession(id: String) = api.revokeSession(id)
     suspend fun users() = api.adminUsers()
     suspend fun permissions(ownerId: Long, viewerId: Long) = api.permissions(ownerId, viewerId)
-    suspend fun updatePermissions(value: PermissionUpdate) = idempotent("updatePermissions:$value") { op -> requireSuccess(api.updatePermissions(op, value), "Access rules could not be saved.") }
-    suspend fun updateActive(id: Long, active: Boolean) = idempotent("updateActive:$id:$active") { op -> requireSuccess(api.setUserActive(op, id, active), "Account status could not be changed.") }
+    suspend fun updatePermissions(value: PermissionUpdate) {
+        val account = vault.read()?.accountId
+        idempotent("updatePermissions:$value") { op -> requireSuccess(api.updatePermissions(op, value), "Access rules could not be saved.") }
+        // Observable revocation: when this account is the viewer, modules no
+        // longer viewable for that owner are purged from cache at once.
+        if (account != null && value.viewerId == account && cacheWriteAllowed(account)) {
+            val viewable = value.view.mapNotNull { sharedCacheModuleForType(it) }.toSet()
+            cache.purgeOwner(account, value.ownerId, SHARED_CACHE_MODULES.filter { it !in viewable })
+        }
+    }
+    suspend fun updateActive(id: Long, active: Boolean) {
+        val account = vault.read()?.accountId
+        idempotent("updateActive:$id:$active") { op -> requireSuccess(api.setUserActive(op, id, active), "Account status could not be changed.") }
+        if (!active && account != null && cacheWriteAllowed(account)) {
+            cache.purgeOwner(account, id, SHARED_CACHE_MODULES)
+        }
+    }
     suspend fun invitations() = api.invitations()
     suspend fun createInvitation(value: InvitationCreate) = api.createInvitation(UUID.randomUUID().toString(), value)
     suspend fun revokeInvitation(id: Long) = idempotent("revokeInvitation:$id") { op -> requireSuccess(api.revokeInvitation(op, id), "Invitation could not be revoked.") }
     suspend fun userFeatures(id: Long) = api.userFeatures(id)
-    suspend fun updateUserFeatures(id: Long, features: List<String>) = idempotent("updateUserFeatures:$id:$features") { op -> requireSuccess(api.updateUserFeatures(op, id, FeatureAccessUpdate(features)), "Module access could not be saved.") }
+    suspend fun updateUserFeatures(id: Long, features: List<String>) {
+        val account = vault.read()?.accountId
+        idempotent("updateUserFeatures:$id:$features") { op -> requireSuccess(api.updateUserFeatures(op, id, FeatureAccessUpdate(features)), "Module access could not be saved.") }
+        // Losing module access on this account purges other members' cached
+        // rows for that module; own rows are preserved.
+        if (account != null && id == account && cacheWriteAllowed(account)) {
+            val enabled = features.mapNotNull { sharedCacheModuleForType(it) }.toSet()
+            cache.purgeCrossUser(account, SHARED_CACHE_MODULES.filter { it !in enabled })
+        }
+    }
     suspend fun resetUserPassword(id: Long, temporaryPassword: String?) = api.resetUserPassword(UUID.randomUUID().toString(), id, AdminPasswordReset(temporaryPassword))
 
     private fun requireSuccess(response: retrofit2.Response<Unit>, fallback: String) {
@@ -363,27 +419,100 @@ class WorkspaceRepository(private val api: TandemApi, private val vault: Session
         }
 
     // ---- sharing: live location + screen time (opt-in per member) ----------
-    suspend fun sharingMe(): SharingMeDto = api.sharingMe()
+    suspend fun sharingMe(): SharingMeDto {
+        val account = vault.read()?.accountId
+        return api.sharingMe().also { me ->
+            // canView is the authoritative effectively-viewable list: a
+            // member absent from it, or missing a type, has had visibility
+            // revoked or consent paused/withdrawn, so their cached rows for
+            // the missing modules are purged now instead of at TTL expiry.
+            if (account != null && cacheWriteAllowed(account)) {
+                val viewable = me.safeCanView()
+                    .filter { it.userId != account }
+                    .associate { person ->
+                        person.userId to person.safeTypes()
+                            .mapNotNull { sharedCacheModuleForType(it) }.toSet()
+                    }
+                cache.retainCrossOwners(account, SHARED_CACHE_MODULES, viewable)
+            }
+        }
+    }
     suspend fun updateSharingConsent(locationEnabled: Boolean, screenTimeEnabled: Boolean): SharingConsentDto =
         idempotent("updateSharingConsent:$locationEnabled:$screenTimeEnabled") { op ->
             api.updateSharingConsent(op, SharingConsentRequest(locationEnabled, screenTimeEnabled))
         }
     suspend fun adminUserDataCounts(userId: Long): AdminDataCountsDto =
         api.adminUserDataCounts(userId)
-    suspend fun adminDeleteUserData(userId: Long, category: String): AdminDataDeleteResultDto =
-        idempotent("adminDeleteUserData:$userId:$category") { op -> api.adminDeleteUserData(op, userId, category) }
-    suspend fun adminDeleteUserDataItem(userId: Long, category: String, itemId: String): AdminDataDeleteResultDto =
-        idempotent("adminDeleteUserDataItem:$userId:$category:$itemId") { op ->
+    suspend fun adminDeleteUserData(userId: Long, category: String): AdminDataDeleteResultDto {
+        val account = vault.read()?.accountId
+        val result = idempotent("adminDeleteUserData:$userId:$category") { op -> api.adminDeleteUserData(op, userId, category) }
+        purgeDeletedOwnerCache(account, userId, category)
+        return result
+    }
+    suspend fun adminDeleteUserDataItem(userId: Long, category: String, itemId: String): AdminDataDeleteResultDto {
+        val account = vault.read()?.accountId
+        val result = idempotent("adminDeleteUserDataItem:$userId:$category:$itemId") { op ->
             api.adminDeleteUserDataItem(op, userId, category, itemId)
         }
-    suspend fun sharingMembers(): List<SharingMemberDto> = api.sharingMembers()
-    suspend fun sharingMemberData(subjectId: Long, types: String? = null, date: String? = null, days: Int? = null): SharingMemberDataDto =
-        api.sharingMemberData(subjectId, types, date, days)
+        purgeDeletedOwnerCache(account, userId, category)
+        return result
+    }
+
+    /** Deleted member data must not survive in this device's offline cache. */
+    private suspend fun purgeDeletedOwnerCache(account: Long?, userId: Long, category: String) {
+        if (account != null && cacheWriteAllowed(account)) {
+            val module = sharedCacheModuleForType(category)
+            cache.purgeOwner(account, userId, if (module != null) listOf(module) else SHARED_CACHE_MODULES)
+        }
+    }
+
+    suspend fun sharingMembers(): List<SharingMemberDto> {
+        val account = vault.read()?.accountId
+        return api.sharingMembers().also { members ->
+            // viewableTypes is what this account may read right now, after
+            // grants, onboarding and consent: purge cached rows for every
+            // member/module no longer viewable.
+            if (account != null && cacheWriteAllowed(account)) {
+                val viewable = members
+                    .filter { !it.self && it.userId != account }
+                    .associate { member ->
+                        member.userId to member.safeViewableTypes()
+                            .mapNotNull { sharedCacheModuleForType(it) }.toSet()
+                    }
+                cache.retainCrossOwners(account, SHARED_CACHE_MODULES, viewable)
+            }
+        }
+    }
+    suspend fun sharingMemberData(subjectId: Long, types: String? = null, date: String? = null, days: Int? = null): SharingMemberDataDto {
+        val account = vault.read()?.accountId
+        return api.sharingMemberData(subjectId, types, date, days).also { data ->
+            if (account != null && cacheWriteAllowed(account)) {
+                if (!data.blockedReason.isNullOrBlank()) {
+                    cache.purgeOwner(account, subjectId, SHARED_CACHE_MODULES)
+                } else {
+                    val denied = data.safeDeniedTypes()
+                        .mapNotNull { sharedCacheModuleForType(it) }
+                    cache.purgeOwner(account, subjectId, denied)
+                }
+            }
+        }
+    }
     suspend fun sharingPermissions(): SharingPermissionsDto = api.sharingPermissions()
-    suspend fun updateSharingPermission(viewerId: Long, subjectId: Long, type: String, allowed: Boolean): SharingPermissionDto =
-        idempotent("updateSharingPermission:$viewerId:$subjectId:$type:$allowed") { op ->
+    suspend fun updateSharingPermission(viewerId: Long, subjectId: Long, type: String, allowed: Boolean): SharingPermissionDto {
+        val account = vault.read()?.accountId
+        val result = idempotent("updateSharingPermission:$viewerId:$subjectId:$type:$allowed") { op ->
             api.updateSharingPermission(op, SharingPermissionRequest(viewerId, subjectId, type, allowed))
         }
+        // Revoking this account's own view of a subject purges that
+        // subject's cached rows for the type immediately. Revoking another
+        // viewer's grant does not change what this (admin) account may see.
+        if (!allowed && account != null && viewerId == account && cacheWriteAllowed(account)) {
+            sharedCacheModuleForType(type)?.let { module ->
+                cache.purgeOwner(account, subjectId, listOf(module))
+            }
+        }
+        return result
+    }
     suspend fun uploadLocation(points: List<LocationPointRequest>): LocationAcceptedDto =
         api.uploadLocation(UUID.randomUUID().toString(), LocationUploadRequest(points))
     suspend fun liveLocations(): List<LiveLocationDto> = api.liveLocations()
