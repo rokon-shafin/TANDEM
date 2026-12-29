@@ -16,6 +16,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -31,7 +32,10 @@ internal data class AdminDeleteRequest(
     val category: String,
     val itemId: String? = null,
     val itemLabel: String? = null,
-    val knownCount: Int? = null
+    val knownCount: Long? = null,
+    /** True when [knownCount] is the server's exact count (Member data),
+     *  false when it is only what People currently shows. */
+    val exactCount: Boolean = false
 )
 
 /**
@@ -62,12 +66,13 @@ internal fun AdminDeleteConfirmation(
                 Text(
                     adminDeleteConfirmationText(
                         request.subjectName, request.category,
-                        request.itemLabel, request.knownCount
+                        request.itemLabel, request.knownCount,
+                        request.exactCount
                     ),
                     style = MaterialTheme.typography.bodyMedium
                 )
-                if (request.category == "LOCATION" ||
-                    request.category == "SCREEN_TIME"
+                if (adminDataCategoryKey(request.category) == "location" ||
+                    adminDataCategoryKey(request.category) == "screen-time"
                 ) {
                     Text(
                         "This deletes stored history even while the member's " +
@@ -117,32 +122,52 @@ internal fun AdminDeleteItemButton(
 }
 
 /**
- * User Management moderation: pick any member, clear a whole category of
- * their data. Individual items delete from People. Consent-off location /
- * screen time can still be cleared here — viewing stays blocked, stored
- * history does not have to stay.
+ * User Management moderation: pick a member, see the server's exact count
+ * for every supported category, clear a whole category. Individual items
+ * delete from People. Consent-off location / screen time can still be
+ * cleared here — viewing stays blocked, stored history does not have to
+ * stay.
+ *
+ * Master Admin accounts are never offered as delete subjects: the server
+ * protects Master Admin data from these endpoints (403), so listing the
+ * admin would only offer a delete that always fails.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun AdminModerationSection(state: AppState, vm: AppViewModel) {
     if (!canAdminModerate(state.role == "MASTER_ADMIN")) return
     val spacing = LocalTandemSpacing.current
-    var subjectId by remember(state.users.map { it.id }) {
-        mutableStateOf(
-            state.users.firstOrNull { it.role != "MASTER_ADMIN" }?.id
-                ?: state.users.firstOrNull()?.id
+    val subjects = state.users.filter {
+        canAdminDeleteSubject(
+            viewerIsMasterAdmin = true,
+            subjectIsMasterAdmin = it.role == "MASTER_ADMIN"
         )
     }
+    var subjectId by remember(subjects.map { it.id }) {
+        mutableStateOf(subjects.firstOrNull()?.id)
+    }
     var pending by remember { mutableStateOf<AdminDeleteRequest?>(null) }
-    val subject = state.users.firstOrNull { it.id == subjectId }
+    val subject = subjects.firstOrNull { it.id == subjectId }
+
+    LaunchedEffect(subject?.id) {
+        subject?.let { vm.loadAdminDataCounts(it.id) }
+    }
 
     TandemSectionHeader(
         title = "Member data (admin)",
-        subtitle = "As Master Admin you can permanently delete any member's " +
-            "data, category by category. Delete single items from People. " +
-            "Calendar entries belong to tasks/planner, so clear those " +
-            "categories. A category the server does not support reports an " +
-            "error instead of pretending to delete."
+        subtitle = "As Master Admin you can permanently delete a member's " +
+            "data, category by category, with the exact server count shown " +
+            "before you confirm. Delete single items from People. There " +
+            "is no separate Calendar category: calendar entries are " +
+            "derived from tasks, planner, goals and routines, so clearing " +
+            "those categories clears the calendar."
+    )
+    Text(
+        "Master Admin accounts are not listed here: Master Admin data " +
+            "cannot be cleared or deleted through moderation, not even " +
+            "by the Master Admin themself.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
     )
     if (state.users.isEmpty()) {
         Text(
@@ -152,25 +177,32 @@ internal fun AdminModerationSection(state: AppState, vm: AppViewModel) {
         )
         return
     }
+    if (subjects.isEmpty()) {
+        Text(
+            "No deletable member accounts yet. Add a member account to " +
+                "moderate their data here.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        return
+    }
     Row(
         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        state.users.forEach { user ->
+        subjects.forEach { user ->
             FilterChip(
                 selected = subjectId == user.id,
                 onClick = { subjectId = user.id },
-                label = {
-                    Text(
-                        user.displayName +
-                            if (user.role == "MASTER_ADMIN") " (admin)" else ""
-                    )
-                },
+                label = { Text(user.displayName) },
                 modifier = Modifier.heightIn(min = spacing.minTouchTarget)
             )
         }
     }
     if (subject == null) return
+    val countsLoaded = state.adminDataCountsSubjectId == subject.id &&
+        !state.adminDataCountsLoading &&
+        state.adminDataCountsError == null
     TandemPanel(Modifier.fillMaxWidth()) {
         Column(
             Modifier.fillMaxWidth().padding(spacing.cardPadding),
@@ -182,31 +214,69 @@ internal fun AdminModerationSection(state: AppState, vm: AppViewModel) {
                 fontWeight = FontWeight.Bold
             )
             Text(
-                "Each button asks for confirmation first. Deleting is " +
-                    "permanent; the account, invitations, module access and " +
-                    "sharing grants stay as they are.",
+                "Counts are the exact numbers stored on the server. Each " +
+                    "button asks for confirmation first, naming that count. " +
+                    "Deleting is permanent; the account, invitations, " +
+                    "module access and sharing grants stay as they are.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+            when {
+                state.adminDataCountsSubjectId != subject.id ||
+                    state.adminDataCountsLoading -> Text(
+                    "Loading exact counts…",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                state.adminDataCountsError != null -> {
+                    Text(
+                        "Exact counts could not be loaded, so deleting is " +
+                            "paused here: ${state.adminDataCountsError}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                    OutlinedButton(
+                        onClick = { vm.loadAdminDataCounts(subject.id) },
+                        modifier = Modifier.heightIn(
+                            min = spacing.minTouchTarget
+                        )
+                    ) { Text("Reload counts") }
+                }
+            }
             adminDataCategories.forEach { category ->
+                val count = if (countsLoaded) {
+                    state.adminDataCounts[category] ?: 0L
+                } else {
+                    null
+                }
                 Row(
                     Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text(
-                        adminDataCategoryLabel(category),
-                        style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier.weight(1f)
-                    )
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            adminDataCategoryLabel(category),
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                        Text(
+                            count?.let { "$it item(s)" } ?: "Count not loaded",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                     OutlinedButton(
                         onClick = {
-                            pending = AdminDeleteRequest(
-                                subjectId = subject.id,
-                                subjectName = subject.displayName,
-                                category = category
-                            )
+                            if (count != null) {
+                                pending = AdminDeleteRequest(
+                                    subjectId = subject.id,
+                                    subjectName = subject.displayName,
+                                    category = category,
+                                    knownCount = count,
+                                    exactCount = true
+                                )
+                            }
                         },
-                        enabled = !state.loading,
+                        enabled = !state.loading && count != null && count > 0L,
                         modifier = Modifier.heightIn(min = spacing.minTouchTarget)
                     ) {
                         Text(

@@ -144,7 +144,15 @@ internal data class AppState(
     val peopleSubjectId: Long? = null,
     val peopleLoading: Boolean = false,
     val peopleData: SharingMemberDataDto? = null,
-    val peopleError: String? = null
+    val peopleError: String? = null,
+    // Member data (admin): exact per-category counts for the selected
+    // deletable member, from GET admin/users/{id}/data/counts. Counts are
+    // only ever shown for [adminDataCountsSubjectId]; a stale subject's
+    // numbers must never confirm a delete for someone else.
+    val adminDataCountsSubjectId: Long? = null,
+    val adminDataCounts: Map<String, Long> = emptyMap(),
+    val adminDataCountsLoading: Boolean = false,
+    val adminDataCountsError: String? = null
 )
 
 internal fun canApplyRemoteSettings(
@@ -167,7 +175,9 @@ internal fun clearWorkspaceCaches(state: AppState): AppState = state.copy(
     sharingMe = null, sharingMembers = emptyList(), sharingPermissions = null, liveLocations = emptyList(),
     locationHistory = emptyList(), locationHistorySubjectId = null,
     screenTimeDays = emptyList(), screenTimeSubjectId = null, sharingError = null,
-    peopleSubjectId = null, peopleLoading = false, peopleData = null, peopleError = null
+    peopleSubjectId = null, peopleLoading = false, peopleData = null, peopleError = null,
+    adminDataCountsSubjectId = null, adminDataCounts = emptyMap(),
+    adminDataCountsLoading = false, adminDataCountsError = null
 )
 
 internal fun preserveServerAppearance(edited: SettingsDto, server: SettingsDto): SettingsDto = edited.copy(
@@ -862,6 +872,57 @@ internal class AppViewModel(private val repository: WorkspaceRepository, private
     }
 
     /**
+     * Loads the exact per-category counts for the Member data subject.
+     * Runs outside [work] so it never flips the global loading/error state;
+     * a failure is shown in the section with a retry, and delete buttons
+     * stay disabled until exact counts are in. A late response for a
+     * subject the admin has already switched away from is dropped.
+     */
+    fun loadAdminDataCounts(subjectId: Long) {
+        if (mutable.value.role != "MASTER_ADMIN") return
+        val accountId = mutable.value.accountId
+        mutable.value = mutable.value.copy(
+            adminDataCountsSubjectId = subjectId,
+            adminDataCounts = if (
+                mutable.value.adminDataCountsSubjectId == subjectId
+            ) {
+                mutable.value.adminDataCounts
+            } else {
+                emptyMap()
+            },
+            adminDataCountsLoading = true,
+            adminDataCountsError = null
+        )
+        viewModelScope.launch {
+            try {
+                val result = repository.adminUserDataCounts(subjectId)
+                if (mutable.value.accountId != accountId ||
+                    mutable.value.adminDataCountsSubjectId != subjectId
+                ) return@launch
+                check(result.userId == subjectId) {
+                    "Counts for another member were returned. Reload and try again."
+                }
+                mutable.value = mutable.value.copy(
+                    adminDataCounts = result.safeCounts(),
+                    adminDataCountsLoading = false,
+                    adminDataCountsError = null
+                )
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                if (mutable.value.accountId == accountId &&
+                    mutable.value.adminDataCountsSubjectId == subjectId
+                ) {
+                    mutable.value = mutable.value.copy(
+                        adminDataCountsLoading = false,
+                        adminDataCountsError = requestErrorMessage(failure)
+                    )
+                }
+            }
+        }
+    }
+
+    /**
      * Master Admin moderation: deletes one item ([itemId] set) or clears a
      * whole category of a member. Refreshes People/member selectors and the
      * live/screen-time views afterwards; errors surface as a toast and the
@@ -888,12 +949,29 @@ internal class AppViewModel(private val repository: WorkspaceRepository, private
         val accountId = mutable.value.accountId
         val members = runCatching { repository.sharingMembers() }.getOrNull()
         val live = runCatching { repository.liveLocations() }.getOrNull()
+        // Member data shows exact counts: refresh them after the delete so
+        // the cleared category reads back from the server, not from a
+        // locally decremented guess.
+        val counts = if (mutable.value.adminDataCountsSubjectId == subjectId) {
+            runCatching { repository.adminUserDataCounts(subjectId) }
+                .getOrNull()?.takeIf { it.userId == subjectId }?.safeCounts()
+        } else {
+            null
+        }
         if (mutable.value.accountId == accountId) {
             mutable.value = mutable.value.copy(
                 adminNotice = notice,
                 sharingMembers = members ?: mutable.value.sharingMembers,
                 liveLocations = live ?: mutable.value.liveLocations,
-                locationHistory = if (category == "LOCATION" &&
+                adminDataCounts = counts ?: mutable.value.adminDataCounts,
+                adminDataCountsError = when {
+                    counts != null -> null
+                    mutable.value.adminDataCountsSubjectId == subjectId ->
+                        "Deleted, but the exact counts could not be " +
+                            "refreshed. Reload the counts before deleting more."
+                    else -> mutable.value.adminDataCountsError
+                },
+                locationHistory = if (adminDataCategoryKey(category) == "location" &&
                     mutable.value.locationHistorySubjectId == subjectId
                 ) {
                     emptyList()
@@ -911,7 +989,7 @@ internal class AppViewModel(private val repository: WorkspaceRepository, private
             if (person != null) loadPeople(person)
         }
         if (mutable.value.screenTimeSubjectId == subjectId &&
-            category == "SCREEN_TIME"
+            adminDataCategoryKey(category) == "screen-time"
         ) {
             loadScreenTime(subjectId, mutable.value.screenTimeRangeDays)
         }

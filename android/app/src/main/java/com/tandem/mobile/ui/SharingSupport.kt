@@ -519,27 +519,70 @@ internal fun whoCanSeeMeEmptyMessage(
 
 // ---- admin moderation (pure, unit-tested) ------------------------------------
 
-/** Categories the Master Admin can clear per member. Calendar is derived
- *  from tasks/planner, so it has no clear of its own; its entries delete
- *  through their underlying category. */
+/**
+ * Every category the backend moderation endpoints support (PR #37), in the
+ * order counts are reported. These are the canonical ids sent to
+ * GET/DELETE api/v1/admin/users/{id}/data/...; People still deletes with
+ * its uppercase sharing types, which the backend accepts as aliases.
+ * Calendar is derived from tasks, planner, goals and routines, so it has
+ * no category of its own; clearing those clears the calendar.
+ */
 internal val adminDataCategories = listOf(
-    "TASKS", "PLANNER", "FOCUS", "HABITS", "LOCATION", "SCREEN_TIME",
-    "JOURNAL", "KNOWLEDGE", "TIME_TRACKING", "GOALS", "ROUTINES"
+    "tasks", "planner", "accountability", "routines", "focus", "habits",
+    "goals", "weekly-plans", "learning", "knowledge", "journal",
+    "daily-reviews", "time-tracking", "distractions", "challenges",
+    "study-notebooks", "notifications", "quick-capture", "location",
+    "screen-time", "attachments", "achievements", "activity-history"
 )
 
-internal fun adminDataCategoryLabel(category: String): String = when (category) {
-    "LOCATION" -> "Location history"
-    "JOURNAL" -> "Journal"
-    "KNOWLEDGE" -> "Knowledge"
-    "TIME_TRACKING" -> "Time tracking"
-    "GOALS" -> "Goals"
-    "ROUTINES" -> "Routines"
-    else -> sharingTypeLabel(category)
-}
+/** Canonical moderation id for a category in any casing/spelling the app
+ *  uses ("SCREEN_TIME" from People, "screen-time" from Member data). */
+internal fun adminDataCategoryKey(category: String): String =
+    category.trim().lowercase().replace('_', '-')
+
+internal fun adminDataCategoryLabel(category: String): String =
+    when (adminDataCategoryKey(category)) {
+        "tasks" -> "Tasks"
+        "planner" -> "Planner"
+        "accountability" -> "Accountability"
+        "routines" -> "Routines"
+        "focus" -> "Focus"
+        "habits" -> "Habits"
+        "goals" -> "Goals"
+        "weekly-plans" -> "Weekly plans"
+        "learning" -> "Learning paths"
+        "knowledge" -> "Knowledge"
+        "journal" -> "Journal"
+        "daily-reviews" -> "Daily reviews"
+        "time-tracking" -> "Time tracking"
+        "distractions" -> "Distractions"
+        "challenges" -> "Challenges"
+        "study-notebooks" -> "Study notebooks"
+        "notifications" -> "Notifications"
+        "quick-capture" -> "Quick capture"
+        "location" -> "Location history"
+        "screen-time" -> "Screen time"
+        "attachments" -> "Attachments"
+        "achievements" -> "Achievements"
+        "activity-history" -> "Activity history"
+        "calendar" -> "Calendar"
+        else -> sharingTypeLabel(category)
+    }
 
 /** Only the Master Admin ever sees delete-others controls. */
 internal fun canAdminModerate(viewerIsMasterAdmin: Boolean): Boolean =
     viewerIsMasterAdmin
+
+/**
+ * A Master Admin account's data is protected from moderation deletion
+ * (the server answers 403), so the admin is never a delete subject —
+ * including themself. Counts for the admin are allowed server-side, but
+ * Member data only offers deletable members.
+ */
+internal fun canAdminDeleteSubject(
+    viewerIsMasterAdmin: Boolean,
+    subjectIsMasterAdmin: Boolean
+): Boolean = viewerIsMasterAdmin && !subjectIsMasterAdmin
 
 /** Calendar entries delete through the category that owns the entry. */
 internal fun adminDeleteCategoryForCalendarEntry(entryType: String?): String? =
@@ -549,12 +592,18 @@ internal fun adminDeleteCategoryForCalendarEntry(entryType: String?): String? =
         else -> null
     }
 
-/** Confirmation copy: member, category, count if known, irreversible. */
+/**
+ * Confirmation copy: member, category, count, irreversible. With
+ * [exactCount] the count came from the server counts endpoint and is
+ * stated exactly; without it (People, visible items only) the copy says
+ * "at least", because stored data beyond what is shown is deleted too.
+ */
 internal fun adminDeleteConfirmationText(
     memberName: String,
     category: String,
     itemLabel: String?,
-    knownCount: Int?
+    knownCount: Long?,
+    exactCount: Boolean = false
 ): String {
     val label = adminDataCategoryLabel(category).lowercase()
     return if (itemLabel != null) {
@@ -562,8 +611,12 @@ internal fun adminDeleteConfirmationText(
             "and cannot be undone."
     } else {
         val count = knownCount?.let {
-            " At least $it item(s) are currently visible; stored data " +
-                "beyond what is shown here is deleted too."
+            if (exactCount) {
+                " The server counts exactly $it item(s) in this category."
+            } else {
+                " At least $it item(s) are currently visible; stored data " +
+                    "beyond what is shown here is deleted too."
+            }
         } ?: ""
         "Delete all of $memberName's $label data?$count This is permanent " +
             "and cannot be undone. The account itself is not deleted."
@@ -574,7 +627,7 @@ internal fun adminDeleteSuccessText(
     memberName: String,
     category: String,
     itemLabel: String?,
-    deletedCount: Int
+    deletedCount: Long
 ): String {
     val label = adminDataCategoryLabel(category).lowercase()
     return if (itemLabel != null) {

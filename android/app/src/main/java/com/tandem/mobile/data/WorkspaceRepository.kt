@@ -255,6 +255,8 @@ class WorkspaceRepository(private val api: TandemApi, private val vault: Session
             UUID.randomUUID().toString(),
             SharingConsentRequest(locationEnabled, screenTimeEnabled)
         )
+    suspend fun adminUserDataCounts(userId: Long): AdminDataCountsDto =
+        api.adminUserDataCounts(userId)
     suspend fun adminDeleteUserData(userId: Long, category: String): AdminDataDeleteResultDto =
         api.adminDeleteUserData(UUID.randomUUID().toString(), userId, category)
     suspend fun adminDeleteUserDataItem(userId: Long, category: String, itemId: String): AdminDataDeleteResultDto =

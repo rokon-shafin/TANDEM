@@ -399,7 +399,7 @@ private fun PeopleCategoryCard(
                                     subjectId = person.userId,
                                     subjectName = person.displayName,
                                     category = type,
-                                    knownCount = knownCategoryCount(data, type)
+                                    knownCount = knownCategoryCount(data, type)?.toLong()
                                 )
                             )
                         },

@@ -218,9 +218,25 @@ data class ScreenTimeDayDto(
     fun safeApps(): List<ScreenTimeAppDto> = apps.orEmpty()
 }
 
-/** Result of an admin data delete (assumed backend contract). */
+/**
+ * GET api/v1/admin/users/{id}/data/counts (backend PR #37): exact
+ * primary-row counts per moderation category, numbers only. Gson bypasses
+ * constructors, so [counts] stays nullable and [safeCounts] normalises it:
+ * canonical category ids only, negative values dropped to zero.
+ */
+data class AdminDataCountsDto(
+    val userId: Long = 0L,
+    val counts: Map<String, Long>? = null
+) {
+    fun safeCounts(): Map<String, Long> = counts.orEmpty()
+        .mapKeys { (key, _) -> key.trim().lowercase().replace('_', '-') }
+        .mapValues { (_, value) -> value.coerceAtLeast(0L) }
+}
+
+/** Result of an admin data delete (backend PR #37 contract). */
 data class AdminDataDeleteResultDto(
     val userId: Long = 0L,
     val category: String? = null,
-    val deletedCount: Int = 0
+    val itemId: String? = null,
+    val deletedCount: Long = 0L
 )
