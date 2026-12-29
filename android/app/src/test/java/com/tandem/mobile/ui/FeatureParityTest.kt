@@ -93,6 +93,13 @@ class FeatureParityTest {
      *
      * <p>A key that does not exist server-side silently hides the module, because the access map
      * simply never contains it. This pins the two sides together.
+     *
+     * <p>Single deliberate exception: People uses the local-only key PEOPLE. It is not a server
+     * feature and must never become one — the screen is always reachable, and its data is gated
+     * per category by the admin's viewer-to-subject grants plus each member's consent, not by
+     * the feature matrix. Making it a grantable feature would let module access hide the whole
+     * sharing view again. The assertions below pin PEOPLE as the only local-only key and prove
+     * People opens with no grants at all.
      */
     @Test fun everyPhonePermissionKeyExistsOnTheServer() {
         val serverKeys = setOf(
@@ -102,12 +109,18 @@ class FeatureParityTest {
             "ANALYTICS", "REPORTS", "QUICK_CAPTURE", "SETTINGS", "USER_MANAGEMENT",
             "LOCATION", "SCREEN_TIME"
         )
-        workspaceModules.forEach { module ->
+        val localOnlyKeys = workspaceModules.map { it.permissionKey }.toSet() - serverKeys
+        assertEquals(setOf("PEOPLE"), localOnlyKeys)
+        workspaceModules.filter { it.permissionKey != "PEOPLE" }.forEach { module ->
             assertTrue(
                 "${module.label} uses unknown permission key ${module.permissionKey}",
                 serverKeys.contains(module.permissionKey)
             )
         }
+        // People is reachable with an empty access map for every role; the server
+        // still gates each category read by grant + consent.
+        assertTrue(canOpenWorkspaceModule("People", "USER", emptyMap()))
+        assertTrue(canOpenWorkspaceModule("People", "MASTER_ADMIN", emptyMap()))
     }
 
     @Test fun knowledgeAndLearningUseTheServerPublishedKeys() {
