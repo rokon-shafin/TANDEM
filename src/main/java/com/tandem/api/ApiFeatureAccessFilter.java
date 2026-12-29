@@ -5,9 +5,6 @@ import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
-import org.springframework.core.Ordered;
-import org.springframework.core.annotation.Order;
-import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
@@ -17,9 +14,15 @@ import java.io.IOException;
  * web FeatureAccessInterceptor. Unauthenticated requests pass through so the
  * security chain can answer 401; settings/auth/dashboard stay reachable so a
  * restricted member can still sign in and change a temporary password.
+ *
+ * <p>Deliberately not a {@code @Component}: {@code @WebMvcTest} slices pick up
+ * component filters but exclude {@code @Service} beans, so a component filter
+ * requiring {@link MobileTokenService} and {@link FeatureAccessService} made
+ * every web-slice context fail with {@code NoSuchBeanDefinitionException}.
+ * {@code SecurityConfig} registers this filter explicitly in the API chain
+ * when both services exist (always, in the full application), mirroring how
+ * {@link MobileBearerAuthenticationFilter} is registered.
  */
-@Component
-@Order(Ordered.LOWEST_PRECEDENCE - 10)
 public class ApiFeatureAccessFilter extends OncePerRequestFilter {
     private final MobileTokenService tokens;
     private final FeatureAccessService featureAccess;
