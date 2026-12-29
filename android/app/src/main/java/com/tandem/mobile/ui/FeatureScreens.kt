@@ -332,11 +332,14 @@ private fun formatDuration(seconds: Long): String {
 // add button. Colours come from the active palette / colour scheme so both
 // light and dark modes stay correct; no surface is hardcoded white.
 
-private val PreviewSky = Color(0xFF3EC5F7)
-private val PreviewIndigo = Color(0xFF6D5EF0)
-private val PreviewMint = Color(0xFF17B97B)
-private val PreviewAmber = Color(0xFFF59E0B)
-private val PreviewEmber = Color(0xFFE8613C)
+// Status/accent tones from the active theme, never fixed Ocean/Violet hex:
+// sky = secondary, indigo = primary, mint = tertiary (info teal),
+// amber = now/due-soon token, ember = danger token.
+private val PreviewSky: Color @Composable get() = MaterialTheme.colorScheme.secondary
+private val PreviewIndigo: Color @Composable get() = MaterialTheme.colorScheme.primary
+private val PreviewMint: Color @Composable get() = MaterialTheme.colorScheme.tertiary
+private val PreviewAmber: Color @Composable get() = rememberTandemSurfaceTokens().amberText
+private val PreviewEmber: Color @Composable get() = MaterialTheme.colorScheme.error
 
 /** Widens a hero past the page padding without negative padding (see FeatureHeading). */
 @Composable
@@ -527,7 +530,7 @@ private fun PreviewProgress(fraction: Float, modifier: Modifier = Modifier) {
                 .clip(RoundedCornerShape(999.dp))
                 .background(
                     Brush.horizontalGradient(
-                        listOf(MaterialTheme.colorScheme.primary, PreviewSky, Color(0xFF2EE6A8))
+                        listOf(MaterialTheme.colorScheme.primary, PreviewSky, MaterialTheme.colorScheme.tertiary)
                     )
                 )
         )
@@ -878,7 +881,7 @@ internal fun TimeTrackingScreen(state: AppState, vm: AppViewModel) = FeaturePage
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             if (active != null) {
-                Box(Modifier.size(8.dp).clip(CircleShape).background(Color(0xFF2EE6A8)))
+                Box(Modifier.size(8.dp).clip(CircleShape).background(MaterialTheme.colorScheme.tertiary))
             }
             Text(
                 if (active != null) "TRACKING NOW" else "PAUSED",
@@ -998,7 +1001,7 @@ internal fun QuickCaptureScreen(state: AppState, vm: AppViewModel, onAdd: () -> 
             .fillMaxWidth()
             .clip(RoundedCornerShape(24.dp))
             .background(
-                Brush.linearGradient(listOf(Color(0xFF17135F), Color(0xFF262190), Color(0xFF4B3FD1)))
+                previewGradient()
             )
             .padding(19.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -1020,7 +1023,7 @@ internal fun QuickCaptureScreen(state: AppState, vm: AppViewModel, onAdd: () -> 
             modifier = Modifier.fillMaxWidth().height(50.dp),
             colors = androidx.compose.material3.ButtonDefaults.buttonColors(
                 containerColor = MaterialTheme.colorScheme.surface,
-                contentColor = Color(0xFF262190)
+                contentColor = MaterialTheme.colorScheme.primary
             )
         ) {
             Icon(Icons.Default.Bolt, null, modifier = Modifier.size(17.dp))
@@ -1445,7 +1448,7 @@ internal fun AchievementsScreen(state: AppState, vm: AppViewModel) = FeaturePage
         ) {
             Box(
                 Modifier.fillMaxHeight().fillMaxWidth(fraction.coerceIn(0f, 1f))
-                    .clip(RoundedCornerShape(999.dp)).background(Color(0xFF2EE6A8))
+                    .clip(RoundedCornerShape(999.dp)).background(rememberTandemSurfaceTokens().amberFill)
             )
         }
     }
@@ -2215,16 +2218,16 @@ private fun CalendarWeekView(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Box(
                                 Modifier.size(10.dp).clip(CircleShape)
-                                    .background(Color(0xFFE5484D))
+                                    .background(MaterialTheme.colorScheme.error)
                             )
                             Box(
                                 Modifier.weight(1f).height(2.dp)
-                                    .background(Color(0xFFE5484D))
+                                    .background(MaterialTheme.colorScheme.error)
                             )
                             Box(
                                 Modifier
                                     .clip(RoundedCornerShape(999.dp))
-                                    .background(Color(0xFFE5484D))
+                                    .background(MaterialTheme.colorScheme.error)
                                     .padding(horizontal = 7.dp, vertical = 2.dp)
                             ) {
                                 Text(
@@ -2340,10 +2343,10 @@ private fun AgendaNowLine() {
     ) {
         Box(
             Modifier.weight(1f).height(2.dp).clip(RoundedCornerShape(999.dp))
-                .background(Color(0xFFE5484D))
+                .background(MaterialTheme.colorScheme.error)
         )
         Box(
-            Modifier.clip(RoundedCornerShape(999.dp)).background(Color(0xFFE5484D))
+            Modifier.clip(RoundedCornerShape(999.dp)).background(MaterialTheme.colorScheme.error)
                 .padding(horizontal = 7.dp, vertical = 2.dp)
         ) {
             Text(

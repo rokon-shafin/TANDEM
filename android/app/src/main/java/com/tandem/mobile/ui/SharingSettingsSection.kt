@@ -5,7 +5,12 @@ import android.content.Intent
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -14,12 +19,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.LocationOn
-import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
@@ -32,10 +35,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.tandem.mobile.sharing.LocationSharingService
 import com.tandem.mobile.sharing.ScreenTimeUploadWorker
 import com.tandem.mobile.sharing.SharingPermissions
@@ -90,31 +96,53 @@ internal fun WhoCanSeeMe(state: AppState, type: String) {
     val viewers = state.sharingMe?.safeViewers()
         ?.filter { type in it.safeTypes() }
         .orEmpty()
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(
-            "Who can see me",
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.Bold
-        )
-        if (viewers.isEmpty()) {
+    val spacing = LocalTandemSpacing.current
+    TandemPanel(Modifier.fillMaxWidth()) {
+        Column(
+            Modifier.fillMaxWidth().padding(spacing.cardPadding),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
             Text(
-                "Nobody right now. The admin chooses who may view each member, " +
-                    "and only while your sharing switch is on.",
-                style = MaterialTheme.typography.bodySmall,
+                "WHO CAN SEE ME",
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.ExtraBold,
+                letterSpacing = 1.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-        } else {
-            viewers.forEach { viewer ->
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Icon(
-                        Icons.Default.People,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                    Text(viewer.safeName(), style = MaterialTheme.typography.bodyMedium)
+            if (viewers.isEmpty()) {
+                Text(
+                    "Nobody right now. The admin chooses who may view each member, " +
+                        "and only while your sharing switch is on.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else {
+                viewers.forEach { viewer ->
+                    Row(
+                        Modifier.heightIn(min = spacing.minTouchTarget),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Box(
+                            Modifier.size(spacing.iconTile)
+                                .clip(RoundedCornerShape(TandemRadii.iconTile))
+                                .background(MaterialTheme.colorScheme.primaryContainer),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                markerInitials(viewer.safeName()),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                        }
+                        Text(
+                            viewer.safeName(),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
                 }
             }
         }
@@ -128,15 +156,28 @@ internal fun SharingSwitchRow(
     subtitle: String,
     checked: Boolean,
     enabled: Boolean,
+    iconTint: Color? = null,
+    iconContainer: Color? = null,
     onCheckedChange: (Boolean) -> Unit
 ) {
     TandemPanel(Modifier.fillMaxWidth()) {
         Row(
-            Modifier.fillMaxWidth().padding(LocalTandemSpacing.current.cardPadding),
+            Modifier.fillMaxWidth()
+                .heightIn(min = LocalTandemSpacing.current.minTouchTarget)
+                .padding(LocalTandemSpacing.current.cardPadding),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            TandemIconTile(icon)
+            if (iconTint != null && iconContainer != null) {
+                TandemIconTile(
+                    icon,
+                    tint = iconTint,
+                    containerColor = iconContainer,
+                    size = LocalTandemSpacing.current.iconTile
+                )
+            } else {
+                TandemIconTile(icon, size = LocalTandemSpacing.current.iconTile)
+            }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                 Text(
@@ -158,6 +199,7 @@ internal fun SharingSwitchRow(
 @Composable
 internal fun SharingSettingsSection(state: AppState, vm: AppViewModel) {
     val context = LocalContext.current
+    val tokens = rememberTandemSurfaceTokens()
     val me = state.sharingMe
     val consent = me?.safeConsent()
     var message by remember { mutableStateOf<String?>(null) }
@@ -192,7 +234,10 @@ internal fun SharingSettingsSection(state: AppState, vm: AppViewModel) {
                     "Sharing choices could not be loaded yet.",
                     style = MaterialTheme.typography.bodyMedium
                 )
-                OutlinedButton(onClick = { vm.refreshSharingMe() }) { Text("Try again") }
+                OutlinedButton(
+                        onClick = { vm.refreshSharingMe() },
+                        modifier = Modifier.heightIn(min = LocalTandemSpacing.current.minTouchTarget)
+                    ) { Text("Try again") }
             }
         }
         return
@@ -206,7 +251,9 @@ internal fun SharingSettingsSection(state: AppState, vm: AppViewModel) {
             "Off — your location is not collected or uploaded."
         },
         checked = consent?.locationEnabled == true,
-        enabled = !state.loading
+        enabled = !state.loading,
+        iconTint = tokens.amberText,
+        iconContainer = tokens.amberSoft
     ) { enabled ->
         if (enabled && !SharingPermissions.hasForegroundLocation(context)) {
             locationPermission.launch(
@@ -233,7 +280,9 @@ internal fun SharingSettingsSection(state: AppState, vm: AppViewModel) {
             "Off — your app usage stays on this phone."
         },
         checked = consent?.screenTimeEnabled == true,
-        enabled = !state.loading
+        enabled = !state.loading,
+        iconTint = tokens.amberText,
+        iconContainer = tokens.amberSoft
     ) { enabled ->
         message = null
         vm.setSharingConsent(consent?.locationEnabled == true, enabled)
@@ -277,7 +326,10 @@ internal fun AdminSharingSection(state: AppState, vm: AppViewModel) {
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text("Sharing permissions are loading…", style = MaterialTheme.typography.bodyMedium)
-                OutlinedButton(onClick = { vm.loadSharingPermissions() }) { Text("Reload") }
+                OutlinedButton(
+                        onClick = { vm.loadSharingPermissions() },
+                        modifier = Modifier.heightIn(min = LocalTandemSpacing.current.minTouchTarget)
+                    ) { Text("Reload") }
             }
         }
         return
@@ -310,7 +362,8 @@ internal fun AdminSharingSection(state: AppState, vm: AppViewModel) {
                 FilterChip(
                     selected = shareWithId == member.id,
                     onClick = { shareWithId = member.id },
-                    label = { Text(member.safeName()) }
+                     label = { Text(member.safeName()) },
+                    modifier = Modifier.heightIn(min = LocalTandemSpacing.current.minTouchTarget)
                 )
             }
         }
@@ -354,7 +407,8 @@ internal fun AdminSharingSection(state: AppState, vm: AppViewModel) {
             FilterChip(
                 selected = viewerId == user.id,
                 onClick = { viewerId = user.id },
-                label = { Text(user.safeName() + if (user.masterAdmin) " (admin)" else "") }
+                label = { Text(user.safeName() + if (user.masterAdmin) " (admin)" else "") },
+                modifier = Modifier.heightIn(min = LocalTandemSpacing.current.minTouchTarget)
             )
         }
     }
@@ -367,7 +421,8 @@ internal fun AdminSharingSection(state: AppState, vm: AppViewModel) {
             FilterChip(
                 selected = subjectId == user.id,
                 onClick = { subjectId = user.id },
-                label = { Text(user.safeName() + if (user.masterAdmin) " (admin)" else "") }
+                label = { Text(user.safeName() + if (user.masterAdmin) " (admin)" else "") },
+                modifier = Modifier.heightIn(min = LocalTandemSpacing.current.minTouchTarget)
             )
         }
     }
@@ -411,5 +466,6 @@ internal fun AdminSharingSection(state: AppState, vm: AppViewModel) {
         onClick = { vm.loadSharingPermissions() },
         enabled = !state.loading,
         modifier = Modifier.fillMaxWidth()
+            .heightIn(min = LocalTandemSpacing.current.minTouchTarget)
     ) { Text("Reload sharing access") }
 }
