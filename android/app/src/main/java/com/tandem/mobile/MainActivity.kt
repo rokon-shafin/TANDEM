@@ -72,16 +72,22 @@ import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
     private val vm by viewModels<AppViewModel> { AppViewModelFactory((application as TandemApplication).repository, (application as TandemApplication).tokens) }
-    override fun onCreate(savedInstanceState: Bundle?) { super.onCreate(savedInstanceState); enableEdgeToEdge(); setContent { TandemApp(vm, intent?.getBooleanExtra(EXTRA_OPEN_NOTIFICATIONS, false) == true) } }
-    override fun onNewIntent(intent: android.content.Intent) { super.onNewIntent(intent); setIntent(intent); if (intent.getBooleanExtra(EXTRA_OPEN_NOTIFICATIONS, false)) vm.select("Notifications") }
-    companion object { const val EXTRA_OPEN_NOTIFICATIONS = "tandem_open_notifications" }
+    override fun onCreate(savedInstanceState: Bundle?) { super.onCreate(savedInstanceState); enableEdgeToEdge(); setContent { TandemApp(vm, intent?.getBooleanExtra(EXTRA_OPEN_NOTIFICATIONS, false) == true, intent?.getBooleanExtra(EXTRA_OPEN_LOCATION, false) == true) } }
+    override fun onNewIntent(intent: android.content.Intent) { super.onNewIntent(intent); setIntent(intent); if (intent.getBooleanExtra(EXTRA_OPEN_NOTIFICATIONS, false)) vm.select("Notifications"); if (intent.getBooleanExtra(EXTRA_OPEN_LOCATION, false)) vm.select("Location") }
+    companion object {
+        const val EXTRA_OPEN_NOTIFICATIONS = "tandem_open_notifications"
+        const val EXTRA_OPEN_LOCATION = "tandem_open_location"
+    }
 }
 
-@Composable private fun TandemApp(vm: AppViewModel, openNotifications: Boolean = false) {
+@Composable private fun TandemApp(vm: AppViewModel, openNotifications: Boolean = false, openLocation: Boolean = false) {
     val state by vm.state.collectAsStateWithLifecycle()
     val appContext = LocalContext.current
     val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     LaunchedEffect(openNotifications, state.signedIn, state.accessLoaded) { if (openNotifications && state.signedIn && state.accessLoaded) vm.select("Notifications") }
+    LaunchedEffect(openLocation, state.signedIn, state.accessLoaded) { if (openLocation && state.signedIn && state.accessLoaded) vm.select("Location") }
+    // Device-side sharing follows server consent; sign-out stops and clears it.
+    SharingConsentSync(state)
     var lastNotificationAccount by remember { mutableStateOf<Long?>(null) }
     LaunchedEffect(state.signedIn) {
         if (state.signedIn) {
@@ -425,6 +431,8 @@ class MainActivity : ComponentActivity() {
                 composable("achievements") { if (canOpenWorkspaceModule("Achievements", state.role, state.moduleAccess)) AchievementsScreen(state, vm) else ModuleUnavailableScreen() }
                 composable("challenges") { if (canOpenWorkspaceModule("Challenges", state.role, state.moduleAccess)) ChallengesScreen(state, vm, { challengeDialog = true }) else ModuleUnavailableScreen() }
                 composable("study-notebook") { if (canOpenWorkspaceModule("Study Notebook", state.role, state.moduleAccess)) StudyNotebookScreen(state, vm, { notebookDialog = true }) else ModuleUnavailableScreen() }
+                composable("location") { if (canOpenWorkspaceModule("Location", state.role, state.moduleAccess)) LocationMapScreen(state, vm) else ModuleUnavailableScreen() }
+                composable("screen-time") { if (canOpenWorkspaceModule("Screen Time", state.role, state.moduleAccess)) ScreenTimeScreen(state, vm) else ModuleUnavailableScreen() }
                 composable(MORE_DESTINATION_ROUTE) { MoreModulesScreen(moreWorkspaceModules(visibleModules), state.navigationModule) { module ->
                     if (canOpenWorkspaceModule(module.label, state.role, state.moduleAccess)) {
                         moreOpen = false
@@ -658,6 +666,8 @@ class MainActivity : ComponentActivity() {
                     "Achievements" -> "Badges and milestones earned"
                     "Challenges" -> "Shared challenges with your workspace"
                     "Study Notebook" -> "Notes by subject"
+                    "Location" -> "Live map, only while you share"
+                    "Screen Time" -> "App usage you choose to share"
                     "User Management" -> "Members, roles and sharing access"
                     "Settings" -> "Appearance, motion, sounds and privacy"
                     else -> "Open ${module.label.lowercase()} tools and details"
@@ -704,6 +714,8 @@ class MainActivity : ComponentActivity() {
         "Planner" -> "Your daily plan"
         "Calendar" -> "Month at a glance"
         "Focus" -> "Focus room"
+        "Location" -> "Sharing"
+        "Screen Time" -> "Sharing"
         else -> "TANDEM"
     }
     TandemHero(
@@ -2816,6 +2828,7 @@ visibleUsers.forEach { user ->
         PreviewSectionHead("Privacy · who can see whose data", count = "per module")
         EmptyCard("Add at least two member accounts to set cross-member privacy rules. Master Admin always sees all data.")
     }
+    AdminSharingSection(state, vm)
     if (inviteDialog) CreateInvitationSheet(onDismiss = { inviteDialog = false }) { uses, days -> inviteDialog = false; vm.createInvitation(uses, days) }
     state.createdInvitation?.let { created ->
         SecretSheet("Invitation code", "Copy or share this code now. It will not be shown again. " + (created.expiresAt?.let { "Expires ${it.take(10)}" } ?: "Never expires — revoke it anytime to stop it") + ", ${created.usageLimit} use(s).", created.code) { vm.dismissCreatedInvitation() }
@@ -3033,6 +3046,7 @@ visibleUsers.forEach { user ->
         Button(onClick = { vm.saveSettings(settings.copy(displayName = name, timezone = timezone, taskReminderMinutes = reminder, accountabilityEarlyReminderMinutes = accountabilityReminder, quietHoursStart = quietStart, quietHoursEnd = quietEnd)) }, enabled = (quietStart == null) == (quietEnd == null) && (quietStart == null || quietStart != quietEnd), modifier = Modifier.fillMaxWidth()) { Text("Save account preferences") }
         OutlinedButton(onClick = onPassword, Modifier.fillMaxWidth()) { Text("Change password") }
     }
+    SharingSettingsSection(state, vm)
     PreviewSectionHead("About")
     TandemCard(Modifier.fillMaxWidth()) {
         Column(
@@ -3624,6 +3638,8 @@ private fun iconFor(module: String) = when (module) {
     "Achievements" -> Icons.Default.EmojiEvents
     "Challenges" -> Icons.Default.Leaderboard
     "Study Notebook" -> Icons.Default.EditNote
+    "Location" -> Icons.Default.LocationOn
+    "Screen Time" -> Icons.Default.PhoneAndroid
     "More" -> Icons.Default.MoreHoriz
     else -> Icons.Default.Settings
 }

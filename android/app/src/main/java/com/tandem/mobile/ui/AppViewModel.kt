@@ -122,7 +122,17 @@ internal data class AppState(
     val challenges: List<ChallengeDto> = emptyList(),
     val calendarMonth: CalendarMonthDto? = null,
     val studyNotebooks: List<StudyNotebookDto> = emptyList(),
-    val selectedNotebookId: String? = null, val studyPages: List<StudyPageRevisionDto> = emptyList()
+    val selectedNotebookId: String? = null, val studyPages: List<StudyPageRevisionDto> = emptyList(),
+    // Opt-in sharing: live location + screen time.
+    val sharingMe: SharingMeDto? = null,
+    val sharingPermissions: SharingPermissionsDto? = null,
+    val liveLocations: List<LiveLocationDto> = emptyList(),
+    val locationHistory: List<LiveLocationDto> = emptyList(),
+    val locationHistorySubjectId: Long? = null,
+    val locationHistoryHours: Int = 24,
+    val screenTimeDays: List<ScreenTimeDayDto> = emptyList(),
+    val screenTimeSubjectId: Long? = null,
+    val screenTimeRangeDays: Int = 7
 )
 
 internal fun canApplyRemoteSettings(
@@ -141,7 +151,10 @@ internal fun clearWorkspaceCaches(state: AppState): AppState = state.copy(
     habits = emptyList(), focus = null, focusTasks = emptyList(), routines = emptyList(), routinesLoaded = false,
     routineOwners = emptyList(), routineOwnersLoaded = false, plannerOwners = emptyList(), plannerOwnersLoaded = false,
     plannerSuggestions = emptyList(), accountability = emptyList(), accountabilityEvents = emptyMap(), insight = null,
-    notifications = emptyList(), sessions = emptyList(), users = emptyList(), permissions = emptyList(), invitations = emptyList(), createdInvitation = null, featureAccessRows = emptyList(), temporaryPassword = null, temporaryPasswordFor = null
+    notifications = emptyList(), sessions = emptyList(), users = emptyList(), permissions = emptyList(), invitations = emptyList(), createdInvitation = null, featureAccessRows = emptyList(), temporaryPassword = null, temporaryPasswordFor = null,
+    sharingMe = null, sharingPermissions = null, liveLocations = emptyList(),
+    locationHistory = emptyList(), locationHistorySubjectId = null,
+    screenTimeDays = emptyList(), screenTimeSubjectId = null
 )
 
 internal fun preserveServerAppearance(edited: SettingsDto, server: SettingsDto): SettingsDto = edited.copy(
@@ -479,6 +492,145 @@ internal class AppViewModel(private val repository: WorkspaceRepository, private
             adminNotice = "Temporary password set for ${user.displayName}. Their other sessions were signed out.")
     }
     fun dismissTemporaryPassword() { mutable.value = mutable.value.copy(temporaryPassword = null, temporaryPasswordFor = null) }
+    // ---- sharing: live location + screen time ------------------------------
+    // Consent is per member and revocable at any time; the screens start or
+    // stop the device-side service/worker to match what the server saved.
+
+    fun setSharingConsent(locationEnabled: Boolean, screenTimeEnabled: Boolean) = work {
+        val saved = repository.updateSharingConsent(locationEnabled, screenTimeEnabled)
+        val me = mutable.value.sharingMe
+        mutable.value = mutable.value.copy(
+            sharingMe = me?.copy(consent = saved)
+                ?: runCatching { repository.sharingMe() }.getOrNull()
+        )
+        notify(
+            when {
+                locationEnabled && screenTimeEnabled -> "Location and screen-time sharing are on."
+                locationEnabled -> "Location sharing is on. Screen-time sharing is off."
+                screenTimeEnabled -> "Screen-time sharing is on. Location sharing is off."
+                else -> "Sharing paused. Nobody can see your location or screen time."
+            },
+            ToastTone.Success
+        )
+        if (mutable.value.navigationModule == "Location") {
+            mutable.value = mutable.value.copy(liveLocations = repository.liveLocations())
+        }
+    }
+
+    fun refreshSharingMe() {
+        viewModelScope.launch {
+            runCatching { repository.sharingMe() }.getOrNull()?.let { me ->
+                if (mutable.value.signedIn) mutable.value = mutable.value.copy(sharingMe = me)
+            }
+        }
+    }
+
+    private var livePollInFlight = false
+
+    /** Silent 10-second poll for the map; never touches the global spinner. */
+    fun pollLiveLocations() {
+        if (livePollInFlight || !mutable.value.signedIn) return
+        livePollInFlight = true
+        viewModelScope.launch {
+            try {
+                val live = repository.liveLocations()
+                if (mutable.value.signedIn) {
+                    mutable.value = mutable.value.copy(liveLocations = live)
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                // Keep the last known markers; the next poll retries.
+                Log.w("TandemSharing", "live_poll_failed type=${failure.javaClass.simpleName}")
+            } finally {
+                livePollInFlight = false
+            }
+        }
+    }
+
+    fun loadLocationHistory(subjectId: Long, hours: Int) {
+        mutable.value = mutable.value.copy(
+            locationHistorySubjectId = subjectId,
+            locationHistoryHours = hours
+        )
+        viewModelScope.launch {
+            try {
+                val history = repository.locationHistory(subjectId, hours)
+                if (mutable.value.locationHistorySubjectId == subjectId &&
+                    mutable.value.locationHistoryHours == hours
+                ) {
+                    mutable.value = mutable.value.copy(locationHistory = history)
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                mutable.value = mutable.value.copy(locationHistory = emptyList())
+                notify(requestErrorMessage(failure), ToastTone.Error)
+            }
+        }
+    }
+
+    fun loadScreenTime(subjectId: Long, days: Int) {
+        mutable.value = mutable.value.copy(
+            screenTimeSubjectId = subjectId,
+            screenTimeRangeDays = days
+        )
+        viewModelScope.launch {
+            try {
+                val rows = repository.screenTime(subjectId, days)
+                if (mutable.value.screenTimeSubjectId == subjectId &&
+                    mutable.value.screenTimeRangeDays == days
+                ) {
+                    mutable.value = mutable.value.copy(screenTimeDays = rows)
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                mutable.value = mutable.value.copy(screenTimeDays = emptyList())
+                notify(requestErrorMessage(failure), ToastTone.Error)
+            }
+        }
+    }
+
+    /** Uploads days collected on this phone, then refreshes the own view. */
+    fun uploadScreenTimeNow(days: List<ScreenTimeUploadRequest>) = work {
+        days.forEach { day -> repository.uploadScreenTime(day) }
+        val subjectId = mutable.value.screenTimeSubjectId ?: mutable.value.accountId
+        if (subjectId != null && subjectId == mutable.value.accountId) {
+            mutable.value = mutable.value.copy(
+                screenTimeDays = repository.screenTime(subjectId, mutable.value.screenTimeRangeDays)
+            )
+        }
+        notify("Screen time updated.", ToastTone.Success)
+    }
+
+    fun loadSharingPermissions() = work {
+        mutable.value = mutable.value.copy(
+            sharingPermissions = repository.sharingPermissions(),
+            sharingMe = runCatching { repository.sharingMe() }.getOrNull() ?: mutable.value.sharingMe
+        )
+    }
+
+    /** Saves one matrix cell immediately; the switch reflects the saved row. */
+    fun setSharingPermission(viewerId: Long, subjectId: Long, type: String, allowed: Boolean) = work {
+        val saved = repository.updateSharingPermission(viewerId, subjectId, type, allowed)
+        val current = mutable.value.sharingPermissions
+        if (current != null) {
+            val rows = current.safePermissions().toMutableList()
+            val index = rows.indexOfFirst {
+                it.viewerId == viewerId && it.subjectId == subjectId && it.type == type
+            }
+            if (index >= 0) rows[index] = saved else rows += saved
+            mutable.value = mutable.value.copy(
+                sharingPermissions = current.copy(permissions = rows),
+                adminNotice = "Sharing access saved."
+            )
+        }
+        runCatching { repository.sharingMe() }.getOrNull()?.let { me ->
+            mutable.value = mutable.value.copy(sharingMe = me)
+        }
+    }
+
     fun dismissError() { mutable.value = mutable.value.copy(error = null) }
 
     /**
@@ -535,7 +687,7 @@ internal class AppViewModel(private val repository: WorkspaceRepository, private
         }
         val selectedModule = selected?.label ?: return
         when (selectedModule) {
-            "Today" -> { val data = measuredAuthStage("dashboard_response_parse") { repository.dashboard() }; mutable.value = mutable.value.copy(overview = data); if (access["FOCUS"]?.view == true) mutable.value = mutable.value.copy(focus = repository.apiFocus()) }
+            "Today" -> { val data = measuredAuthStage("dashboard_response_parse") { repository.dashboard() }; mutable.value = mutable.value.copy(overview = data); if (access["FOCUS"]?.view == true) mutable.value = mutable.value.copy(focus = repository.apiFocus()); runCatching { repository.sharingMe() }.getOrNull()?.let { me -> mutable.value = mutable.value.copy(sharingMe = me) } }
             "Tasks & Projects" -> { val result=repository.tasks(mutable.value.taskQuery,mutable.value.taskStatus,mutable.value.taskPage); mutable.value=mutable.value.copy(tasks=result.items,taskTotalPages=result.totalPages) }
             "Goals" -> mutable.value=mutable.value.copy(goals=repository.goals())
             "Planner" -> {
@@ -565,7 +717,28 @@ internal class AppViewModel(private val repository: WorkspaceRepository, private
             "Challenges" -> mutable.value = mutable.value.copy(challenges = repository.challenges())
             "Calendar" -> mutable.value = mutable.value.copy(calendarMonth = repository.calendar(calendarMonthKey()))
             "Study Notebook" -> mutable.value = mutable.value.copy(studyNotebooks = repository.studyNotebooks())
-            "User Management" -> if (mutable.value.role == "MASTER_ADMIN") mutable.value = mutable.value.copy(users = repository.users(), invitations = repository.invitations())
+            "Location" -> {
+                val me = repository.sharingMe()
+                mutable.value = mutable.value.copy(sharingMe = me, liveLocations = repository.liveLocations())
+            }
+            "Screen Time" -> {
+                val me = repository.sharingMe()
+                val subjectId = mutable.value.screenTimeSubjectId ?: me.userId
+                val days = mutable.value.screenTimeRangeDays
+                mutable.value = mutable.value.copy(
+                    sharingMe = me,
+                    screenTimeSubjectId = subjectId,
+                    screenTimeDays = runCatching { repository.screenTime(subjectId, days) }
+                        .getOrDefault(emptyList())
+                )
+            }
+            "User Management" -> if (mutable.value.role == "MASTER_ADMIN") mutable.value = mutable.value.copy(
+                users = repository.users(),
+                invitations = repository.invitations(),
+                sharingMe = runCatching { repository.sharingMe() }.getOrNull() ?: mutable.value.sharingMe,
+                sharingPermissions = runCatching { repository.sharingPermissions() }.getOrNull()
+                    ?: mutable.value.sharingPermissions
+            )
             "Settings" -> {
                 val settings = mutable.value.settings ?: repository.settings()
                 if (canApplyRemoteSettings(settingsRequestRevision, settingsRevision, settingsRequestAccount, mutable.value.accountId) &&
@@ -573,6 +746,12 @@ internal class AppViewModel(private val repository: WorkspaceRepository, private
                     mutable.value = mutable.value.copy(settings = settings, timezone = settings.timezone)
                 }
                 mutable.value = mutable.value.copy(sessions = repository.sessions())
+                // Sharing consent stays reachable from Settings even when the
+                // Location / Screen Time modules are not granted, so it can
+                // always be paused.
+                runCatching { repository.sharingMe() }.getOrNull()?.let { me ->
+                    mutable.value = mutable.value.copy(sharingMe = me)
+                }
             }
         }
         val visibleScreen = mutable.value.navigationModule

@@ -1,0 +1,320 @@
+package com.tandem.mobile.sharing
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.ServiceInfo
+import android.location.Location
+import android.os.BatteryManager
+import android.os.Build
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
+import com.google.android.gms.location.FusedLocationProviderClient
+import com.google.android.gms.location.LocationCallback
+import com.google.android.gms.location.LocationRequest
+import com.google.android.gms.location.LocationResult
+import com.google.android.gms.location.LocationServices
+import com.google.android.gms.location.Priority
+import com.tandem.mobile.MainActivity
+import com.tandem.mobile.R
+import com.tandem.mobile.TandemApplication
+import com.tandem.mobile.data.LocationPointRequest
+import com.tandem.mobile.ui.GeoPoint
+import com.tandem.mobile.ui.UploadedPoint
+import com.tandem.mobile.ui.parseRecordedAtMillis
+import com.tandem.mobile.ui.shouldUploadLocation
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import retrofit2.HttpException
+import java.time.Instant
+
+/**
+ * Visible, pausable live-location sharing.
+ *
+ * <p>Runs only while every condition holds: the signed-in account matches the
+ * account that opted in, server consent is on (mirrored in [SharingStore]),
+ * and Android location permission is granted. Revoking the permission,
+ * pausing from the notification or the app, signing out, or a 401/403 from
+ * the server all stop it. The ongoing notification is always visible while
+ * sharing, with a Stop sharing action — there is no hidden mode.
+ */
+class LocationSharingService : Service() {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private lateinit var store: SharingStore
+    private var fusedClient: FusedLocationProviderClient? = null
+    private var lastUploaded: UploadedPoint? = null
+    private var uploadInFlight = false
+    private var accountId: Long? = null
+
+    private val retryPending = object : Runnable {
+        override fun run() {
+            uploadPending()
+            mainHandler.postDelayed(this, RETRY_MILLIS)
+        }
+    }
+
+    private val locationCallback = object : LocationCallback() {
+        override fun onLocationResult(result: LocationResult) {
+            val location = result.lastLocation ?: return
+            onFix(location)
+        }
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        store = SharingStore(this)
+        if (intent?.action == ACTION_STOP) {
+            pauseSharing()
+            return START_NOT_STICKY
+        }
+        val app = application as? TandemApplication
+        val sessionAccount = app?.tokens?.read()?.accountId
+        val snapshot = store.snapshot()
+        val requestedAccount = intent?.getLongExtra(EXTRA_ACCOUNT_ID, -1L)?.takeIf { it > 0L }
+        accountId = snapshot.accountId
+        val stillConsented = snapshot.locationEnabled &&
+            sessionAccount != null &&
+            snapshot.accountId == sessionAccount &&
+            (requestedAccount == null || requestedAccount == sessionAccount)
+        if (!stillConsented || !SharingPermissions.hasForegroundLocation(this)) {
+            // Consent withdrawn, account changed, or permission revoked:
+            // respect it immediately and do not linger as a foreground service.
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        createChannel()
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                startForeground(
+                    NOTIFICATION_ID,
+                    notification(),
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
+                )
+            } else {
+                startForeground(NOTIFICATION_ID, notification())
+            }
+        } catch (denied: SecurityException) {
+            // Permission was revoked between the check and the typed start.
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        startLocationUpdates()
+        mainHandler.removeCallbacks(retryPending)
+        mainHandler.postDelayed(retryPending, RETRY_MILLIS)
+        uploadPending()
+        return START_STICKY
+    }
+
+    override fun onDestroy() {
+        mainHandler.removeCallbacks(retryPending)
+        runCatching { fusedClient?.removeLocationUpdates(locationCallback) }
+        scope.cancel()
+        super.onDestroy()
+    }
+
+    private fun startLocationUpdates() {
+        if (fusedClient != null) return
+        val client = LocationServices.getFusedLocationProviderClient(this)
+        fusedClient = client
+        val request = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, INTERVAL_MILLIS)
+            .setMinUpdateIntervalMillis(MIN_INTERVAL_MILLIS)
+            .setMinUpdateDistanceMeters(MIN_DISTANCE_METERS)
+            .setWaitForAccurateLocation(false)
+            .build()
+        try {
+            client.requestLocationUpdates(request, locationCallback, Looper.getMainLooper())
+        } catch (denied: SecurityException) {
+            stopSelf()
+        }
+    }
+
+    private fun onFix(location: Location) {
+        if (!sharingStillAllowed()) {
+            stopSelf()
+            return
+        }
+        val recordedAtMillis = if (location.time > 0L) location.time else System.currentTimeMillis()
+        val point = GeoPoint(location.latitude, location.longitude)
+        if (!shouldUploadLocation(lastUploaded, point, recordedAtMillis)) return
+        val request = LocationPointRequest(
+            latitude = location.latitude,
+            longitude = location.longitude,
+            accuracyMeters = if (location.hasAccuracy()) location.accuracy.toDouble() else null,
+            batteryPercent = batteryPercent(),
+            recordedAt = Instant.ofEpochMilli(recordedAtMillis).toString()
+        )
+        // Latest point wins: while offline only the freshest fix is queued.
+        store.savePendingPoint(request)
+        uploadPending()
+    }
+
+    private fun sharingStillAllowed(): Boolean {
+        val app = application as? TandemApplication ?: return false
+        val sessionAccount = app.tokens.read()?.accountId ?: return false
+        val snapshot = store.snapshot()
+        return snapshot.locationEnabled &&
+            snapshot.accountId == sessionAccount &&
+            snapshot.accountId == accountId &&
+            SharingPermissions.hasForegroundLocation(this)
+    }
+
+    private fun uploadPending() {
+        if (uploadInFlight) return
+        val pending = store.pendingPoint() ?: return
+        val app = application as? TandemApplication ?: return
+        uploadInFlight = true
+        scope.launch {
+            try {
+                app.repository.uploadLocation(listOf(pending))
+                val recordedAtMillis = parseRecordedAtMillis(pending.recordedAt)
+                    ?: System.currentTimeMillis()
+                lastUploaded = UploadedPoint(
+                    GeoPoint(pending.latitude, pending.longitude),
+                    recordedAtMillis
+                )
+                if (store.pendingPoint() == pending) store.clearPendingPoint()
+            } catch (failure: HttpException) {
+                if (failure.code() == 401 || failure.code() == 403) {
+                    // Session gone or consent switched off server-side:
+                    // stop and forget the local opt-in so nothing restarts it.
+                    store.clear()
+                    stopSelf()
+                }
+                // Other HTTP errors keep the queued point for the next retry.
+            } catch (failure: Exception) {
+                // Offline or transient: the queued latest point retries on the
+                // next fix and on the periodic retry tick.
+                android.util.Log.w(
+                    LOG_TAG,
+                    "location_upload_retry type=${failure.javaClass.simpleName}"
+                )
+            } finally {
+                uploadInFlight = false
+            }
+        }
+    }
+
+    /** Notification Stop action: pause consent on the server, then stop. */
+    private fun pauseSharing() {
+        runCatching { fusedClient?.removeLocationUpdates(locationCallback) }
+        val app = application as? TandemApplication
+        val screenTimeEnabled = store.snapshot().screenTimeEnabled
+        store.setLocationEnabled(false)
+        scope.launch {
+            try {
+                app?.repository?.updateSharingConsent(
+                    locationEnabled = false,
+                    screenTimeEnabled = screenTimeEnabled
+                )
+            } catch (failure: Exception) {
+                // Local sharing is already off; the server copy is reconciled
+                // the next time the app loads sharing state. Uploads would be
+                // rejected with 403 once the server consent is off, and this
+                // service no longer sends anything either way.
+                android.util.Log.w(
+                    LOG_TAG,
+                    "location_pause_sync_failed type=${failure.javaClass.simpleName}"
+                )
+            } finally {
+                stopSelf()
+            }
+        }
+    }
+
+    private fun batteryPercent(): Int? {
+        val status = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+            ?: return null
+        val level = status.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+        val scale = status.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
+        if (level < 0 || scale <= 0) return null
+        return (level * 100 / scale).coerceIn(0, 100)
+    }
+
+    private fun notification(): Notification {
+        val open = PendingIntent.getActivity(
+            this,
+            0,
+            Intent(this, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                putExtra(MainActivity.EXTRA_OPEN_LOCATION, true)
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val stop = PendingIntent.getService(
+            this,
+            1,
+            Intent(this, LocationSharingService::class.java).setAction(ACTION_STOP),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        return NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle("Sharing your location")
+            .setContentText("People you chose can see where you are. Tap to manage or pause.")
+            .setContentIntent(open)
+            .addAction(0, "Stop sharing", stop)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setCategory(NotificationCompat.CATEGORY_SERVICE)
+            .build()
+    }
+
+    private fun createChannel() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        val manager = getSystemService(NotificationManager::class.java) ?: return
+        if (manager.getNotificationChannel(CHANNEL_ID) != null) return
+        manager.createNotificationChannel(
+            NotificationChannel(
+                CHANNEL_ID,
+                "Location sharing",
+                NotificationManager.IMPORTANCE_LOW
+            ).apply {
+                description = "Shown while you share your live location with people you chose."
+                setShowBadge(false)
+            }
+        )
+    }
+
+    companion object {
+        private const val LOG_TAG = "TandemSharing"
+        private const val CHANNEL_ID = "tandem-location-sharing"
+        private const val NOTIFICATION_ID = 4711
+        private const val ACTION_STOP = "com.tandem.mobile.sharing.STOP_LOCATION"
+        private const val EXTRA_ACCOUNT_ID = "account_id"
+        private const val INTERVAL_MILLIS = 15_000L
+        private const val MIN_INTERVAL_MILLIS = 5_000L
+        private const val MIN_DISTANCE_METERS = 10f
+        private const val RETRY_MILLIS = 60_000L
+
+        /**
+         * Starts sharing for [accountId] when consent and permission already
+         * hold. Callers must have recorded consent in [SharingStore] first;
+         * the service re-checks everything before going foreground.
+         */
+        fun start(context: Context, accountId: Long) {
+            if (!SharingPermissions.hasForegroundLocation(context)) return
+            val intent = Intent(context, LocationSharingService::class.java)
+                .putExtra(EXTRA_ACCOUNT_ID, accountId)
+            runCatching { ContextCompat.startForegroundService(context, intent) }
+        }
+
+        fun stop(context: Context) {
+            runCatching {
+                context.stopService(Intent(context, LocationSharingService::class.java))
+            }
+        }
+    }
+}

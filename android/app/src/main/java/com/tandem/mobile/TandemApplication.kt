@@ -14,6 +14,12 @@ import com.tandem.mobile.notifications.PushTokenRegistrationWorker
 import java.util.concurrent.TimeUnit
 import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseOptions
+import com.tandem.mobile.sharing.LocationSharingService
+import com.tandem.mobile.sharing.ScreenTimeUploadWorker
+import com.tandem.mobile.sharing.SharingPermissions
+import com.tandem.mobile.sharing.SharingStore
+import org.osmdroid.config.Configuration
+import java.io.File
 
 class TandemApplication : Application() {
     lateinit var tokens: TokenVault
@@ -22,6 +28,7 @@ class TandemApplication : Application() {
         private set
     override fun onCreate() {
         super.onCreate()
+        configureMaps()
         configureFirebaseIfPresent()
         tokens = TokenVault(this)
         val db = Room.databaseBuilder(this, TandemCacheDatabase::class.java, "tandem-cache.db").build()
@@ -37,6 +44,32 @@ class TandemApplication : Application() {
             .setConstraints(constraints)
             .build()
         work.enqueueUniquePeriodicWork("tandem-notification-poll-v2", ExistingPeriodicWorkPolicy.KEEP, refresh)
+        resumeSharingIfConsented()
+    }
+
+    /** OpenStreetMap (osmdroid) configuration: user agent and cache locations. */
+    private fun configureMaps() {
+        val config = Configuration.getInstance()
+        config.userAgentValue = "TANDEM/1.0 (com.tandem.mobile)"
+        val basePath = File(cacheDir, "osmdroid")
+        config.osmdroidBasePath = basePath
+        config.osmdroidTileCache = File(basePath, "tiles")
+    }
+
+    /**
+     * Sharing survives process death only while consent, account and Android
+     * permission all still hold; otherwise nothing is started here.
+     */
+    private fun resumeSharingIfConsented() {
+        val accountId = tokens.read()?.accountId ?: return
+        val snapshot = SharingStore(this).snapshot()
+        if (snapshot.accountId != accountId) return
+        if (snapshot.locationEnabled && SharingPermissions.hasForegroundLocation(this)) {
+            LocationSharingService.start(this, accountId)
+        }
+        if (snapshot.screenTimeEnabled) {
+            ScreenTimeUploadWorker.enqueuePeriodic(this)
+        }
     }
 
     private fun configureFirebaseIfPresent() {
