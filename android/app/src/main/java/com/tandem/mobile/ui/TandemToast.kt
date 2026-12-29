@@ -31,7 +31,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -113,11 +112,13 @@ internal fun ToastHost(
 @Composable
 private fun TandemToast(message: ToastMessage, onDismiss: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
+    val tokens = rememberTandemSurfaceTokens()
+    // Status colours by meaning: teal success/info, amber warning, red error only.
     val accent = when (message.tone) {
-        ToastTone.Success -> Color(0xFF17B97B)
-        ToastTone.Warning -> Color(0xFFD9873A)
+        ToastTone.Success -> tokens.infoText
+        ToastTone.Warning -> tokens.amberText
         ToastTone.Error -> scheme.error
-        ToastTone.Info -> scheme.primary
+        ToastTone.Info -> tokens.infoText
     }
     val icon: ImageVector = when (message.tone) {
         ToastTone.Success -> Icons.Default.CheckCircle
@@ -129,7 +130,7 @@ private fun TandemToast(message: ToastMessage, onDismiss: () -> Unit) {
 
     Row(
         Modifier
-            .padding(horizontal = 18.dp, vertical = 14.dp)
+            .padding(horizontal = 20.dp, vertical = 14.dp)
             .fillMaxWidth()
             .clip(shape)
             .background(

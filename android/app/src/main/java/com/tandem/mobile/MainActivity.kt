@@ -701,6 +701,7 @@ class MainActivity : ComponentActivity() {
     // subtitle and a frosted icon tile. Full-bleed is done with a layout modifier widening
     // past the page padding — never negative padding (Compose crashes on that).
     val pagePadding = LocalTandemSpacing.current.pagePadding
+    val tokens = rememberTandemSurfaceTokens()
     val kicker = when (title) {
         "Today" -> "Your day"
         "More" -> "TANDEM"
@@ -732,10 +733,10 @@ class MainActivity : ComponentActivity() {
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(13.dp)) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(kicker.uppercase(), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp, color = Color.White.copy(alpha = .82f))
-                Text(title, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = Color.White)
+                Text(kicker.uppercase(), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp, color = tokens.heroKicker)
+                Text(title, style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.ExtraBold, color = Color.White)
                 subtitle?.takeIf(String::isNotBlank)?.let {
-                    Text(it, style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = .88f))
+                    Text(it, style = MaterialTheme.typography.bodyMedium, color = tokens.heroSub)
                 }
             }
             Box(
@@ -755,28 +756,36 @@ class MainActivity : ComponentActivity() {
 // every screen in this file is assembled from the same structure.
 // ---------------------------------------------------------------------------
 
-/** Rotating preview accent: sky/primary, mint/tertiary, indigo/secondary, amber/error. */
+/** Rotating preview accent: primary, info teal, secondary, amber (now/due soon — never red). */
 @Composable private fun previewAccent(index: Int): Color = when (index.mod(4)) {
     0 -> MaterialTheme.colorScheme.primary
     1 -> MaterialTheme.colorScheme.tertiary
     2 -> MaterialTheme.colorScheme.secondary
-    else -> MaterialTheme.colorScheme.error
+    else -> rememberTandemSurfaceTokens().amberText
 }
 
-/** Preview project-tile gradients, in the same rotation as [previewAccent]. */
-// Shared immutable brushes (same colours as before) instead of allocating a
-// new gradient for every project card / tile on every recomposition.
-private val previewGradients = listOf(
-    Brush.linearGradient(listOf(Color(0xFF014B8C), Color(0xFF0B9CE8), Color(0xFF48CBF9))),
-    Brush.linearGradient(listOf(Color(0xFF0C5C40), Color(0xFF17B97B), Color(0xFF2EE6A8))),
-    Brush.linearGradient(listOf(Color(0xFF17135F), Color(0xFF262190), Color(0xFF6D5EF0))),
-    Brush.linearGradient(listOf(Color(0xFF8A4B05), Color(0xFFF59E0B), Color(0xFFFFC45E)))
-)
-
-private fun previewGradient(index: Int): Brush = previewGradients[index.mod(4)]
+/**
+ * Preview project-tile gradients, in the same rotation as [previewAccent], derived from the
+ * active palette so the tiles repaint with the chosen theme instead of staying Ocean/Violet.
+ */
+@Composable private fun previewGradient(index: Int): Brush {
+    val palette = tandemPaletteFor(LocalTandemAppearance.current.accent)
+    val tokens = rememberTandemSurfaceTokens()
+    val tertiary = MaterialTheme.colorScheme.tertiary
+    return remember(palette, tokens, tertiary, index) {
+        Brush.linearGradient(
+            when (index.mod(4)) {
+                0 -> palette.gradient
+                1 -> listOf(tokens.infoText, tertiary, tokens.infoText)
+                2 -> listOf(palette.gradient[0], palette.secondary, palette.gradient[2])
+                else -> listOf(tokens.amberText, tokens.amberFill, tokens.amberFill)
+            }
+        )
+    }
+}
 
 /** Tinted rounded icon tile (preview `.tile2` / hub tile). */
-@Composable private fun PreviewTileIcon(icon: androidx.compose.ui.graphics.vector.ImageVector, index: Int, size: androidx.compose.ui.unit.Dp = 39.dp) {
+@Composable private fun PreviewTileIcon(icon: androidx.compose.ui.graphics.vector.ImageVector, index: Int, size: androidx.compose.ui.unit.Dp = 42.dp) {
     val accent = previewAccent(index)
     Box(
         Modifier.size(size).clip(RoundedCornerShape(13.dp)).background(accent.copy(alpha = .14f)),
@@ -817,16 +826,18 @@ private fun previewGradient(index: Int): Brush = previewGradients[index.mod(4)]
     value: String,
     label: String,
     modifier: Modifier = Modifier,
-    accent: Color = Color(0xFF48CBF9)
+    accent: Color? = null
 ) {
+    val tokens = rememberTandemSurfaceTokens()
+    val accentColor = accent ?: tokens.heroKicker
     Column(
-        modifier.clip(RoundedCornerShape(18.dp)).background(TandemDeepNavy)
-            .padding(horizontal = 13.dp, vertical = 13.dp),
+        modifier.clip(RoundedCornerShape(16.dp)).background(tokens.navy)
+            .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(5.dp)
     ) {
-        Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(17.dp))
+        Icon(icon, contentDescription = null, tint = accentColor, modifier = Modifier.size(17.dp))
         Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-        Text(label.uppercase(), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, letterSpacing = .7.sp, color = Color.White.copy(alpha = .62f), maxLines = 2)
+        Text(label.uppercase(), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, letterSpacing = .7.sp, color = tokens.heroKicker, maxLines = 2)
     }
 }
 
@@ -848,12 +859,16 @@ private fun previewGradient(index: Int): Brush = previewGradients[index.mod(4)]
 ) {
     TandemCard(modifier.fillMaxWidth()) {
         Row(
-            Modifier.fillMaxWidth().height(IntrinsicSize.Min).padding(horizontal = 14.dp, vertical = 13.dp),
+            Modifier.fillMaxWidth().height(IntrinsicSize.Min).padding(horizontal = 16.dp, vertical = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Column(Modifier.width(56.dp), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                Text(time, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, maxLines = 2)
-                if (timeMeta.isNotBlank()) Text(timeMeta, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
+            Column(
+                Modifier.width(56.dp),
+                verticalArrangement = Arrangement.spacedBy(1.dp),
+                horizontalAlignment = Alignment.End
+            ) {
+                Text(time, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, maxLines = 2, textAlign = androidx.compose.ui.text.style.TextAlign.End)
+                if (timeMeta.isNotBlank()) Text(timeMeta, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, textAlign = androidx.compose.ui.text.style.TextAlign.End)
             }
             Box(
                 Modifier.width(4.dp).fillMaxHeight().clip(CircleShape)
@@ -1432,7 +1447,7 @@ private fun todayClassesLabel(overview: OverviewDto): String {
     val elevation = LocalTandemElevation.current
     Card(
         modifier = modifier.then(if (LocalTandemAppearance.current.reduceMotion) Modifier else Modifier.animateContentSize(tween(150))),
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(TandemRadii.card),
         colors = CardDefaults.cardColors(containerColor = containerColor),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         elevation = CardDefaults.cardElevation(defaultElevation = elevation.cardElevation),
@@ -1787,7 +1802,7 @@ private fun todayClassesLabel(overview: OverviewDto): String {
         value = value.toString(),
         label = label,
         modifier = modifier,
-        accent = if (highlight) Color(0xFFFF8A8E) else Color(0xFF48CBF9)
+        accent = if (highlight) MaterialTheme.colorScheme.error else null
     )
 }
 
@@ -2422,8 +2437,8 @@ private fun todayClassesLabel(overview: OverviewDto): String {
     PreviewSectionHead("Focus insights")
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
         PreviewKpiTile(Icons.Default.Timer, "$todayMinutes min", "Today", Modifier.weight(1f))
-        PreviewKpiTile(Icons.Default.AutoGraph, "${(summary?.totalFocusedSeconds ?: 0L) / 60} min", "All time", Modifier.weight(1f), accent = Color(0xFF2EE6A8))
-        PreviewKpiTile(Icons.Default.CenterFocusStrong, "${summary?.recent?.size ?: 0}", "Recent sessions", Modifier.weight(1f), accent = Color(0xFF9B8CFF))
+        PreviewKpiTile(Icons.Default.AutoGraph, "${(summary?.totalFocusedSeconds ?: 0L) / 60} min", "All time", Modifier.weight(1f), accent = MaterialTheme.colorScheme.tertiary)
+        PreviewKpiTile(Icons.Default.CenterFocusStrong, "${summary?.recent?.size ?: 0}", "Recent sessions", Modifier.weight(1f), accent = MaterialTheme.colorScheme.secondary)
     }
     PreviewSectionHead("Session history", count = "${summary?.recent?.size ?: 0}")
     if (summary?.recent.isNullOrEmpty()) EmptyCard("Completed and interrupted sessions will appear here.")
@@ -2978,7 +2993,7 @@ visibleUsers.forEach { user ->
         var accountabilityReminder by remember(settings.accountabilityEarlyReminderMinutes) { mutableIntStateOf(settings.accountabilityEarlyReminderMinutes) }
         val deviceAppearance = state.deviceAppearance
         var theme by remember(deviceAppearance.theme) { mutableStateOf(deviceAppearance.theme) }
-        var accent by remember(deviceAppearance.accent) { mutableStateOf(deviceAppearance.accent) }; var background by remember(deviceAppearance.background) { mutableStateOf(deviceAppearance.background) }
+        var accent by remember(deviceAppearance.accent) { mutableStateOf(normalizeAccent(deviceAppearance.accent)) }; var background by remember(deviceAppearance.background) { mutableStateOf(deviceAppearance.background) }
         var compact by remember(deviceAppearance.compact) { mutableStateOf(deviceAppearance.compact) }; var reduceMotion by remember(deviceAppearance.reduceMotion) { mutableStateOf(deviceAppearance.reduceMotion) }
         var quietStart by remember(settings.quietHoursStart) { mutableStateOf(settings.quietHoursStart?.take(5)) }; var quietEnd by remember(settings.quietHoursEnd) { mutableStateOf(settings.quietHoursEnd?.take(5)) }
         PreviewSectionHead("Account")
@@ -2999,26 +3014,31 @@ visibleUsers.forEach { user ->
             Text("Android appearance is saved on this device and does not change your web theme.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             OptionRow("Theme", theme, listOf("LIGHT", "DARK", "SYSTEM", "GRADIENT"), ::appearanceThemeLabel) { selected -> theme = selected; vm.updateAppearance(theme = selected) }
             Text("Color preset", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("OCEAN", "SAGE", "VIOLET", "GRAPHITE").forEach { preset ->
-                    val palette = TandemPalettes[preset] ?: TandemPalettes.getValue("OCEAN")
-                    val selected = accent == preset
-                    Column(
-                        Modifier.weight(1f).clip(RoundedCornerShape(14.dp))
-                            .background(if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = .55f) else Color.Transparent)
-                            .clickable { accent = preset; vm.updateAppearance(accent = preset) }
-                            .padding(vertical = 8.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Box(
-                            Modifier.size(40.dp).clip(RoundedCornerShape(14.dp))
-                                .background(Brush.linearGradient(palette.gradient)),
-                            contentAlignment = Alignment.Center
+            // Every preset stays selectable: Indigo Dusk is an addition, the previous
+            // Ocean/Sage/Violet/Graphite/Ember themes are not removed.
+            TandemAccentPresets.chunked(3).forEach { rowPresets ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    rowPresets.forEach { preset ->
+                        val palette = TandemPalettes[preset] ?: TandemPalettes.getValue(DEFAULT_TANDEM_ACCENT)
+                        val selected = accent == preset
+                        Column(
+                            Modifier.weight(1f).clip(RoundedCornerShape(14.dp))
+                                .background(if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = .55f) else Color.Transparent)
+                                .clickable { accent = preset; vm.updateAppearance(accent = preset) }
+                                .heightIn(min = 48.dp)
+                                .padding(vertical = 8.dp, horizontal = 4.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            if (selected) Icon(Icons.Default.Check, contentDescription = "${appearanceOptionLabel(preset)} selected", tint = Color.White, modifier = Modifier.size(18.dp))
+                            Box(
+                                Modifier.size(40.dp).clip(RoundedCornerShape(14.dp))
+                                    .background(Brush.linearGradient(palette.gradient)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (selected) Icon(Icons.Default.Check, contentDescription = "${appearanceAccentLabel(preset)} selected", tint = Color.White, modifier = Modifier.size(18.dp))
+                            }
+                            Text(appearanceAccentLabel(preset), style = MaterialTheme.typography.labelSmall, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium, color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant, textAlign = androidx.compose.ui.text.style.TextAlign.Center, maxLines = 2)
                         }
-                        Text(appearanceOptionLabel(preset), style = MaterialTheme.typography.labelSmall, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium, color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
@@ -3449,7 +3469,7 @@ private fun appearanceOptionLabel(value: String?): String = value.orEmpty().lowe
             }
             if (selected == today) {
                 // Preview now-line: red rule, halo dot and the current time pill.
-                val nowColor = Color(0xFFE5484D)
+                val nowColor = MaterialTheme.colorScheme.error
                 val y = hourHeight * (currentMinute / 60f)
                 Row(Modifier.offset(x = gutter - 5.dp, y = y).width(trackWidth + 5.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(10.dp).clip(CircleShape).background(nowColor).border(2.dp, nowColor.copy(alpha = .30f), CircleShape))
