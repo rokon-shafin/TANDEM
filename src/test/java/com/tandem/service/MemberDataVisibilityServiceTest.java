@@ -1,0 +1,134 @@
+package com.tandem.service;
+
+import com.tandem.model.MemberDataVisibility;
+import com.tandem.model.SharingPermission;
+import com.tandem.model.SharingType;
+import com.tandem.model.UserAccount;
+import com.tandem.repository.MemberDataVisibilityRepository;
+import com.tandem.repository.SharingPermissionRepository;
+import com.tandem.repository.UserAccountRepository;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+
+import java.util.List;
+import java.util.Optional;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+/**
+ * The legacy module-visibility rules and the sharing permission matrix
+ * must agree: a grant or revoke in either one is honoured by the other,
+ * and the Master Admin's own data reaches a member only by grant.
+ */
+class MemberDataVisibilityServiceTest {
+
+    private static UserAccount user(long id, UserAccount.Role role) {
+        UserAccount user = mock(UserAccount.class);
+        when(user.getId()).thenReturn(id);
+        when(user.getRole()).thenReturn(role);
+        return user;
+    }
+
+    @Test
+    void adminOwnSharedCategoryNeedsExplicitGrant() {
+        MemberDataVisibilityRepository visibility = mock(MemberDataVisibilityRepository.class);
+        SharingPermissionRepository sharing = mock(SharingPermissionRepository.class);
+        MemberDataVisibilityService service = new MemberDataVisibilityService(
+                visibility, sharing, mock(UserAccountRepository.class));
+        UserAccount admin = user(1L, UserAccount.Role.MASTER_ADMIN);
+        UserAccount member = user(2L, UserAccount.Role.USER);
+
+        when(sharing.findById(new SharingPermission.Id(2L, 1L, SharingType.TASKS)))
+                .thenReturn(Optional.empty());
+        // Legacy default would have shown the admin's non-hidden tasks.
+        assertFalse(service.mayView(admin, member, "TASKS", true));
+
+        when(sharing.findById(new SharingPermission.Id(2L, 1L, SharingType.TASKS)))
+                .thenReturn(Optional.of(new SharingPermission(2L, 1L, SharingType.TASKS, true, 1L)));
+        assertTrue(service.mayView(admin, member, "TASKS", false));
+    }
+
+    @Test
+    void sharingRevokeOverridesLegacyVisibility() {
+        MemberDataVisibilityRepository visibility = mock(MemberDataVisibilityRepository.class);
+        SharingPermissionRepository sharing = mock(SharingPermissionRepository.class);
+        MemberDataVisibilityService service = new MemberDataVisibilityService(
+                visibility, sharing, mock(UserAccountRepository.class));
+        UserAccount owner = user(3L, UserAccount.Role.USER);
+        UserAccount viewer = user(2L, UserAccount.Role.USER);
+
+        when(sharing.findById(new SharingPermission.Id(2L, 3L, SharingType.PLANNER)))
+                .thenReturn(Optional.of(new SharingPermission(2L, 3L, SharingType.PLANNER, false, 1L)));
+        assertFalse(service.mayView(owner, viewer, "PLANNER", true));
+
+        when(sharing.findById(new SharingPermission.Id(2L, 3L, SharingType.PLANNER)))
+                .thenReturn(Optional.of(new SharingPermission(2L, 3L, SharingType.PLANNER, true, 1L)));
+        assertTrue(service.mayView(owner, viewer, "PLANNER", false));
+    }
+
+    @Test
+    void saveMirrorsSharedCategoriesIntoSharingMatrix() {
+        MemberDataVisibilityRepository visibility = mock(MemberDataVisibilityRepository.class);
+        SharingPermissionRepository sharing = mock(SharingPermissionRepository.class);
+        UserAccountRepository users = mock(UserAccountRepository.class);
+        MemberDataVisibilityService service = new MemberDataVisibilityService(
+                visibility, sharing, users);
+        UserAccount owner = user(3L, UserAccount.Role.USER);
+        UserAccount viewer = user(2L, UserAccount.Role.USER);
+        when(users.findById(3L)).thenReturn(Optional.of(owner));
+        when(users.findById(2L)).thenReturn(Optional.of(viewer));
+        when(visibility.findByOwnerIdAndViewerIdAndModule(any(), any(), any()))
+                .thenReturn(Optional.empty());
+        when(sharing.findById(any())).thenReturn(Optional.empty());
+
+        service.save(3L, 2L, List.of("TASKS", "HABITS", "JOURNAL"));
+
+        ArgumentCaptor<SharingPermission> grants = ArgumentCaptor.forClass(SharingPermission.class);
+        verify(sharing, times(5)).save(grants.capture());
+        var byType = new java.util.HashMap<SharingType, Boolean>();
+        for (SharingPermission grant : grants.getAllValues()) {
+            assertEquals(2L, grant.getViewerId());
+            assertEquals(3L, grant.getSubjectId());
+            byType.put(grant.getType(), grant.isAllowed());
+        }
+        assertEquals(Boolean.TRUE, byType.get(SharingType.TASKS));
+        assertEquals(Boolean.TRUE, byType.get(SharingType.HABITS));
+        assertEquals(Boolean.FALSE, byType.get(SharingType.PLANNER));
+        assertEquals(Boolean.FALSE, byType.get(SharingType.CALENDAR));
+        assertEquals(Boolean.FALSE, byType.get(SharingType.FOCUS));
+        // Legacy rows are still written for every module.
+        verify(visibility, times(MemberDataVisibilityService.MODULES.size()))
+                .save(any(MemberDataVisibility.class));
+    }
+
+    @Test
+    void saveWithAdminOwnerSharesAdminDataByGrant() {
+        MemberDataVisibilityRepository visibility = mock(MemberDataVisibilityRepository.class);
+        SharingPermissionRepository sharing = mock(SharingPermissionRepository.class);
+        UserAccountRepository users = mock(UserAccountRepository.class);
+        MemberDataVisibilityService service = new MemberDataVisibilityService(
+                visibility, sharing, users);
+        UserAccount admin = user(1L, UserAccount.Role.MASTER_ADMIN);
+        UserAccount viewer = user(2L, UserAccount.Role.USER);
+        when(users.findById(1L)).thenReturn(Optional.of(admin));
+        when(users.findById(2L)).thenReturn(Optional.of(viewer));
+        when(sharing.findById(any())).thenReturn(Optional.empty());
+
+        // Previously this threw "managed by the administrator role".
+        service.save(1L, 2L, List.of("TASKS", "PLANNER"));
+
+        ArgumentCaptor<SharingPermission> grants = ArgumentCaptor.forClass(SharingPermission.class);
+        verify(sharing, times(5)).save(grants.capture());
+        assertTrue(grants.getAllValues().stream()
+                .anyMatch(g -> g.getType() == SharingType.TASKS && g.isAllowed()
+                        && g.getViewerId().equals(2L) && g.getSubjectId().equals(1L)));
+        verify(visibility, times(0)).save(any(MemberDataVisibility.class));
+    }
+}

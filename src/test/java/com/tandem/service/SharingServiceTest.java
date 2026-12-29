@@ -8,7 +8,9 @@ import com.tandem.model.SharingPermission;
 import com.tandem.model.SharingType;
 import com.tandem.model.UserAccount;
 import com.tandem.repository.AuditLogRepository;
+import com.tandem.model.MemberDataVisibility;
 import com.tandem.repository.LocationPointRepository;
+import com.tandem.repository.MemberDataVisibilityRepository;
 import com.tandem.repository.ScreenTimeAppRepository;
 import com.tandem.repository.ScreenTimeDayRepository;
 import com.tandem.repository.SharingConsentRepository;
@@ -35,52 +37,94 @@ import static org.mockito.Mockito.when;
 class SharingServiceTest {
     private static final SharingService.ConsentView BOTH_ON = new SharingService.ConsentView(true, true);
     private static final SharingService.ConsentView BOTH_OFF = SharingService.ConsentView.OFF;
+    /** Onboarding completed with both sensitive switches off. */
+    private static final SharingService.ConsentView ONBOARDED_OFF =
+            new SharingService.ConsentView(false, false, true);
 
     // ---- pure permission + consent matrix --------------------------------------
 
     @Test
     void masterAdminSeesConsentingSubjectWithoutAGrant() {
-        assertTrue(SharingService.canView(false, true, SharingType.LOCATION, BOTH_ON, false));
-        assertTrue(SharingService.canView(false, true, SharingType.SCREEN_TIME, BOTH_ON, false));
+        assertTrue(SharingService.canView(false, true, false, SharingType.LOCATION, BOTH_ON, false));
+        assertTrue(SharingService.canView(false, true, false, SharingType.SCREEN_TIME, BOTH_ON, false));
     }
 
     @Test
     void memberWithoutGrantIsDeniedEvenWhenSubjectConsents() {
-        assertFalse(SharingService.canView(false, false, SharingType.LOCATION, BOTH_ON, false));
-        assertFalse(SharingService.canView(false, false, SharingType.SCREEN_TIME, BOTH_ON, false));
+        assertFalse(SharingService.canView(false, false, false, SharingType.LOCATION, BOTH_ON, false));
+        assertFalse(SharingService.canView(false, false, false, SharingType.SCREEN_TIME, BOTH_ON, false));
     }
 
     @Test
     void memberWithGrantSeesConsentingSubject() {
-        assertTrue(SharingService.canView(false, false, SharingType.LOCATION, BOTH_ON, true));
-        assertTrue(SharingService.canView(false, false, SharingType.SCREEN_TIME, BOTH_ON, true));
+        assertTrue(SharingService.canView(false, false, false, SharingType.LOCATION, BOTH_ON, true));
+        assertTrue(SharingService.canView(false, false, false, SharingType.SCREEN_TIME, BOTH_ON, true));
     }
 
     @Test
     void consentOffDeniesEveryoneIncludingMasterAdminAndGrantHolders() {
-        assertFalse(SharingService.canView(false, true, SharingType.LOCATION, BOTH_OFF, false));
-        assertFalse(SharingService.canView(false, true, SharingType.SCREEN_TIME, BOTH_OFF, true));
-        assertFalse(SharingService.canView(false, false, SharingType.LOCATION, BOTH_OFF, true));
+        assertFalse(SharingService.canView(false, true, false, SharingType.LOCATION, BOTH_OFF, false));
+        assertFalse(SharingService.canView(false, true, false, SharingType.SCREEN_TIME, BOTH_OFF, true));
+        assertFalse(SharingService.canView(false, false, false, SharingType.LOCATION, BOTH_OFF, true));
         // Each switch gates only its own type.
         SharingService.ConsentView locationOnly = new SharingService.ConsentView(true, false);
-        assertTrue(SharingService.canView(false, true, SharingType.LOCATION, locationOnly, false));
-        assertFalse(SharingService.canView(false, true, SharingType.SCREEN_TIME, locationOnly, false));
+        assertTrue(SharingService.canView(false, true, false, SharingType.LOCATION, locationOnly, false));
+        assertFalse(SharingService.canView(false, true, false, SharingType.SCREEN_TIME, locationOnly, false));
     }
 
     @Test
     void selfAlwaysSeesOwnData() {
-        assertTrue(SharingService.canView(true, false, SharingType.LOCATION, BOTH_OFF, false));
-        assertTrue(SharingService.canView(true, false, SharingType.SCREEN_TIME, BOTH_OFF, false));
+        assertTrue(SharingService.canView(true, false, false, SharingType.LOCATION, BOTH_OFF, false));
+        assertTrue(SharingService.canView(true, false, false, SharingType.SCREEN_TIME, BOTH_OFF, false));
     }
 
     @Test
-    void nonConsentTypesAreAdminOrGrantOnly() {
+    void moduleTypesNeedOnboardingThenAdminOrGrant() {
         for (SharingType type : List.of(SharingType.TASKS, SharingType.PLANNER, SharingType.CALENDAR,
                 SharingType.FOCUS, SharingType.HABITS)) {
-            assertTrue(SharingService.canView(false, true, type, BOTH_OFF, false), type.name());
-            assertTrue(SharingService.canView(false, false, type, BOTH_OFF, true), type.name());
-            assertFalse(SharingService.canView(false, false, type, BOTH_OFF, false), type.name());
+            // Not onboarded: nobody else sees the member, grant or not.
+            assertFalse(SharingService.canView(false, true, false, type, BOTH_OFF, false), type.name());
+            assertFalse(SharingService.canView(false, false, false, type, BOTH_OFF, true), type.name());
+            // Onboarded (sensitive switches may stay off): admin sees all,
+            // a member only with an explicit grant.
+            assertTrue(SharingService.canView(false, true, false, type, ONBOARDED_OFF, false), type.name());
+            assertTrue(SharingService.canView(false, false, false, type, ONBOARDED_OFF, true), type.name());
+            assertFalse(SharingService.canView(false, false, false, type, ONBOARDED_OFF, false), type.name());
+            // The admin as subject is shared by grant alone, no onboarding row needed.
+            assertTrue(SharingService.canView(false, false, true, type, BOTH_OFF, true), type.name());
+            assertFalse(SharingService.canView(false, false, true, type, BOTH_OFF, false), type.name());
         }
+    }
+
+    @Test
+    void viewableTypesReflectConsentOnboardingAndGrants() {
+        // Admin viewing an onboarded member with location on, screen time off.
+        assertEquals(
+                List.of(SharingType.LOCATION, SharingType.TASKS, SharingType.PLANNER,
+                        SharingType.CALENDAR, SharingType.FOCUS, SharingType.HABITS),
+                SharingService.viewableTypes(false, true, false,
+                        new SharingService.ConsentView(true, false, true), java.util.Set.of()));
+        // Member with only a TASKS grant on the same subject.
+        assertEquals(List.of(SharingType.TASKS),
+                SharingService.viewableTypes(false, false, false,
+                        new SharingService.ConsentView(true, false, true),
+                        java.util.Set.of(SharingType.TASKS)));
+        // Not onboarded: nothing, even for the admin.
+        assertEquals(List.of(),
+                SharingService.viewableTypes(false, true, false, BOTH_OFF, java.util.Set.of()));
+    }
+
+    @Test
+    void newMemberFeatureDefaultsNeverBlockSharing() {
+        assertEquals("ALL", FeatureAccessService.ensureSharingModules(null));
+        assertEquals("ALL", FeatureAccessService.ensureSharingModules(""));
+        assertEquals("ALL", FeatureAccessService.ensureSharingModules("ALL"));
+        String explicit = FeatureAccessService.ensureSharingModules("TASKS,PLANNER");
+        assertTrue(explicit.contains("LOCATION"), explicit);
+        assertTrue(explicit.contains("SCREEN_TIME"), explicit);
+        assertTrue(explicit.contains("TASKS"), explicit);
+        // Unknown names are dropped, not fatal.
+        assertTrue(FeatureAccessService.ensureSharingModules("TASKS,NOPE").contains("LOCATION"));
     }
 
     @Test
@@ -104,6 +148,10 @@ class SharingServiceTest {
         assertTrue(featureAccess.requiredForApiPath("/api/v1/sharing/me").isEmpty());
         assertTrue(featureAccess.requiredForApiPath("/api/v1/sharing/me/consent").isEmpty());
         assertTrue(featureAccess.requiredForApiPath("/api/v1/sharing/permissions").isEmpty());
+        // The member picker and unified member-data reads are gated by
+        // consent + grant, not module access.
+        assertTrue(featureAccess.requiredForApiPath("/api/v1/sharing/members").isEmpty());
+        assertTrue(featureAccess.requiredForApiPath("/api/v1/sharing/members/2/data").isEmpty());
     }
 
     @Test
@@ -141,7 +189,7 @@ class SharingServiceTest {
                                    ScreenTimeDayRepository days,
                                    ScreenTimeAppRepository apps) {
         return new SharingService(consents, permissions, locations, days, apps,
-                mock(AuditLogRepository.class));
+                mock(AuditLogRepository.class), mock(MemberDataVisibilityRepository.class));
     }
 
     private static UserAccount user(long id, UserAccount.Role role) {
@@ -268,5 +316,67 @@ class SharingServiceTest {
 
         List<LocationPoint> history = service.history(7L, since);
         assertEquals(List.of(older, newer), history);
+    }
+
+    @Test
+    void grantAndRevokeMirrorIntoLegacyVisibility() {
+        SharingPermissionRepository permissions = mock(SharingPermissionRepository.class);
+        MemberDataVisibilityRepository visibility = mock(MemberDataVisibilityRepository.class);
+        SharingService service = new SharingService(mock(SharingConsentRepository.class), permissions,
+                mock(LocationPointRepository.class), mock(ScreenTimeDayRepository.class),
+                mock(ScreenTimeAppRepository.class), mock(AuditLogRepository.class), visibility);
+
+        UserAccount admin = user(1L, UserAccount.Role.MASTER_ADMIN);
+        UserAccount viewer = user(2L, UserAccount.Role.USER);
+        UserAccount subject = user(3L, UserAccount.Role.USER);
+        when(permissions.findById(any())).thenReturn(Optional.empty());
+        when(visibility.findByOwnerIdAndViewerIdAndModule(3L, 2L, "TASKS"))
+                .thenReturn(Optional.empty());
+
+        service.setPermission(admin, viewer, subject, SharingType.TASKS, true);
+        ArgumentCaptor<MemberDataVisibility> mirrored =
+                ArgumentCaptor.forClass(MemberDataVisibility.class);
+        verify(visibility).save(mirrored.capture());
+        assertEquals("TASKS", mirrored.getValue().getModule());
+        assertTrue(mirrored.getValue().isCanView());
+        assertEquals(3L, mirrored.getValue().getOwner().getId());
+        assertEquals(2L, mirrored.getValue().getViewer().getId());
+
+        // Revoking flips the legacy rule too, so module endpoints hide it.
+        MemberDataVisibility existing = mirrored.getValue();
+        when(visibility.findByOwnerIdAndViewerIdAndModule(3L, 2L, "TASKS"))
+                .thenReturn(Optional.of(existing));
+        service.setPermission(admin, viewer, subject, SharingType.TASKS, false);
+        assertFalse(existing.isCanView());
+
+        // Location grants have no legacy row; admin-as-subject neither.
+        service.setPermission(admin, viewer, subject, SharingType.LOCATION, true);
+        service.setPermission(admin, viewer, admin, SharingType.TASKS, true);
+        verify(visibility, times(2)).save(any(MemberDataVisibility.class));
+    }
+
+    @Test
+    void adminSeesModuleDataOnlyAfterMemberOnboards() {
+        SharingConsentRepository consents = mock(SharingConsentRepository.class);
+        SharingPermissionRepository permissions = mock(SharingPermissionRepository.class);
+        SharingService service = service(consents, permissions, mock(LocationPointRepository.class),
+                mock(ScreenTimeDayRepository.class), mock(ScreenTimeAppRepository.class));
+        UserAccount admin = user(1L, UserAccount.Role.MASTER_ADMIN);
+        UserAccount member = user(2L, UserAccount.Role.USER);
+        UserAccount subject = user(3L, UserAccount.Role.USER);
+
+        when(consents.findById(3L)).thenReturn(Optional.empty());
+        when(permissions.findById(any())).thenReturn(Optional.of(
+                new SharingPermission(2L, 3L, SharingType.TASKS, true, 1L)));
+        assertFalse(service.canView(admin, subject, SharingType.TASKS));
+        assertFalse(service.canView(member, subject, SharingType.TASKS));
+
+        // Onboarding with both sensitive switches off unlocks module types
+        // for the admin and for granted members, not location/screen time.
+        when(consents.findById(3L)).thenReturn(Optional.of(new SharingConsent(3L, false, false)));
+        assertTrue(service.canView(admin, subject, SharingType.TASKS));
+        assertTrue(service.canView(member, subject, SharingType.TASKS));
+        assertFalse(service.canView(admin, subject, SharingType.LOCATION));
+        assertFalse(service.canView(admin, subject, SharingType.SCREEN_TIME));
     }
 }

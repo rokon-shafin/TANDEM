@@ -68,6 +68,12 @@ public class AdminApiController extends ApiController {
         for (MemberDataVisibility entry : configured) {
             if (entry.isCanView()) allowed.add(entry.getModule());
         }
+        // Shared categories may be granted through the sharing matrix
+        // (including the admin sharing their own data, which has no legacy
+        // row); show those grants here so the two screens agree.
+        for (String module : MemberDataVisibilityService.MODULES) {
+            if (visibility.configured(ownerId, viewerId, module)) allowed.add(module);
+        }
         boolean masterManaged = owner.getRole() == UserAccount.Role.MASTER_ADMIN
                 || viewer.getRole() == UserAccount.Role.MASTER_ADMIN;
 
@@ -75,7 +81,7 @@ public class AdminApiController extends ApiController {
                 .map(module -> {
                     boolean on = allowed.contains(module);
                     return new ApiDtos.PermissionDto(module, moduleLabel(module), on, on, on, on,
-                            masterManaged ? "Managed by the Master Admin role" : "Member visibility rule");
+                            masterManaged ? "Shared by Master Admin grant" : "Member visibility rule");
                 })
                 .toList();
     }
@@ -135,8 +141,13 @@ public class AdminApiController extends ApiController {
         if (uses < 1 || uses > 20) throw ApiException.badRequest("Invitation usage must be between 1 and 20.");
         if (expiryDays != null && (expiryDays < 1 || expiryDays > 90))
             throw ApiException.badRequest("Invitation expiry must be between 1 and 90 days, or omitted for never.");
-        String selectedFeatures = body == null || body.features() == null
-                ? "ALL" : featureAccess.encode(body.features());
+        // No feature selection (null or empty) means all modules, matching
+        // the invitation default; an explicit selection still gains the
+        // sharing modules so a consenting new member is never invisible
+        // behind module access. The admin can revoke modules afterwards.
+        String selectedFeatures = body == null || body.features() == null || body.features().isEmpty()
+                ? "ALL"
+                : FeatureAccessService.ensureSharingModules(featureAccess.encode(body.features()));
         String code = InvitationCodes.generate();
         Invitation invitation = new Invitation();
         invitation.setCode(InvitationCodes.hash(code));

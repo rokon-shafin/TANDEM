@@ -24,6 +24,25 @@ public class ScheduleService {
                 .sorted(Comparator.comparing(ScheduledActivity::isAllDay).reversed()
                     .thenComparing(ScheduledActivity::getStartTime, Comparator.nullsFirst(Comparator.naturalOrder())))
                 .toList();
+        return dayItems(items, viewer, date);
+    }
+
+    /**
+     * One owner's planner day only, for a permitted viewer selecting that
+     * member. Unlike {@link #day} this never mixes in other owners' items
+     * the owner happens to be able to see.
+     */
+    @Transactional(readOnly = true)
+    public List<DayItem> dayForOwner(UserAccount owner, LocalDate date) {
+        List<ScheduledActivity> items = activities.findAllForOwner(owner.getId()).stream()
+                .filter(a -> a.occursOn(date))
+                .sorted(Comparator.comparing(ScheduledActivity::isAllDay).reversed()
+                    .thenComparing(ScheduledActivity::getStartTime, Comparator.nullsFirst(Comparator.naturalOrder())))
+                .toList();
+        return dayItems(items, owner, date);
+    }
+
+    private List<DayItem> dayItems(List<ScheduledActivity> items, UserAccount zoneOwner, LocalDate date) {
         Map<Long, ScheduledActivityOccurrence> saved = new HashMap<>();
         if (!items.isEmpty()) {
             occurrences.findAllByActivityIdInAndOccurrenceDate(items.stream().map(ScheduledActivity::getId).toList(), date)
@@ -40,7 +59,7 @@ public class ScheduleService {
             }
         }
         Instant now = Instant.now();
-        ZoneId zone = ZoneId.of(viewer.getTimezone());
+        ZoneId zone = ZoneId.of(zoneOwner.getTimezone());
         return items.stream().map(activity -> {
             var occurrence = saved.get(activity.getId());
             var status = occurrence == null ? ScheduledActivity.Status.PENDING : occurrence.getStatus();

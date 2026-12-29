@@ -1,12 +1,22 @@
 package com.tandem.api;
 
+import com.tandem.model.FocusSession;
+import com.tandem.model.Habit;
 import com.tandem.model.LocationPoint;
+import com.tandem.model.ScheduledActivity;
 import com.tandem.model.SharingPermission;
 import com.tandem.model.SharingType;
+import com.tandem.model.TaskRecord;
 import com.tandem.model.UserAccount;
+import com.tandem.repository.ScheduledActivityRepository;
+import com.tandem.repository.TaskRepository;
 import com.tandem.repository.UserAccountRepository;
+import com.tandem.service.FocusSessionService;
+import com.tandem.service.HabitService;
+import com.tandem.service.ScheduleService;
 import com.tandem.service.SharingService;
 import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -27,6 +37,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * Live location + screen-time sharing for the Android client.
@@ -38,41 +49,100 @@ import java.util.Set;
  * consent off both hides existing data and stops new data arriving.
  *
  * <p>Location/screen-time reads and uploads additionally need the matching
- * LOCATION / SCREEN_TIME module grant (ApiFeatureAccessFilter), but
- * /sharing/me, the consent switch and the admin permission matrix stay
- * reachable for every signed-in account so sharing can always be paused or
- * stopped, even after a module grant is revoked. Sharing is opt-in only:
- * consent defaults off and turning it off blocks reads and uploads at once.
+ * LOCATION / SCREEN_TIME module grant (ApiFeatureAccessFilter) — new
+ * members always start with those modules, so this only bites after the
+ * admin explicitly revokes one — but /sharing/me, the consent switch, the
+ * admin permission matrix, the member picker and the unified member-data
+ * reads stay reachable for every signed-in account so sharing can always
+ * be paused or stopped and a granted category is never hidden behind a
+ * second switch. Sharing is opt-in only: consent defaults off, a member
+ * who has not completed sharing onboarding is not visible to anyone else,
+ * and turning a sensitive switch off blocks reads and uploads at once.
+ *
+ * <p>Unified member data: {@code GET /sharing/members} lists who the
+ * signed-in account may pick and exactly which categories are viewable
+ * (with the reason when none are), and
+ * {@code GET /sharing/members/{subjectId}/data} returns read-only data for
+ * the permitted categories only — a category the viewer may not see is
+ * {@code null} and listed in {@code deniedTypes}, never silently empty.
  */
 @RestController
 @RequestMapping("/api/v1/sharing")
 public class SharingApiController extends ApiController {
     private final SharingService sharing;
+    private final TaskRepository tasks;
+    private final ScheduledActivityRepository activities;
+    private final ScheduleService schedule;
+    private final HabitService habits;
+    private final FocusSessionService focus;
 
-    public SharingApiController(UserAccountRepository users, SharingService sharing) {
+    public SharingApiController(UserAccountRepository users, SharingService sharing,
+                                TaskRepository tasks, ScheduledActivityRepository activities,
+                                ScheduleService schedule, HabitService habits,
+                                FocusSessionService focus) {
         super(users);
         this.sharing = sharing;
+        this.tasks = tasks;
+        this.activities = activities;
+        this.schedule = schedule;
+        this.habits = habits;
+        this.focus = focus;
     }
 
     // ---- wire shapes ------------------------------------------------------------
 
-    public record ConsentDto(boolean locationEnabled, boolean screenTimeEnabled) {
+    public record ConsentDto(boolean locationEnabled, boolean screenTimeEnabled,
+                             boolean onboardingCompleted) {
     }
 
     public record PersonTypesDto(Long userId, String displayName, List<String> types) {
     }
 
     public record MeDto(Long userId, String displayName, boolean masterAdmin, ConsentDto consent,
+                        boolean onboardingCompleted,
                         List<PersonTypesDto> viewers, List<PersonTypesDto> canView) {
     }
 
     public record ConsentRequest(Boolean locationEnabled, Boolean screenTimeEnabled) {
     }
 
-    public record UserDto(Long id, String displayName, boolean masterAdmin) {
+    public record UserDto(Long id, String displayName, boolean masterAdmin,
+                          boolean onboardingCompleted, boolean locationEnabled,
+                          boolean screenTimeEnabled) {
     }
 
-    public record PermissionDto(Long viewerId, Long subjectId, String type, boolean allowed) {
+    public record PermissionDto(Long viewerId, Long subjectId, String type, boolean allowed,
+                                boolean effectiveAllowed) {
+    }
+
+    /** One pickable member and what the signed-in account may see of them. */
+    public record MemberDto(Long userId, String displayName, boolean masterAdmin, boolean self,
+                            boolean onboardingCompleted, List<String> viewableTypes,
+                            List<String> grantedTypes, String blockedReason) {
+    }
+
+    public record CalendarEntryDto(String type, Long id, String title, String date,
+                                   String start, String end, boolean allDay, String status) {
+    }
+
+    public record FocusDataDto(ApiDtos.FocusDto current, List<ApiDtos.FocusDto> recent,
+                               long totalFocusedSeconds, long todayFocusedSeconds) {
+    }
+
+    /**
+     * Read-only data for one selected member. A category field is null
+     * when the viewer may not see it (see {@code deniedTypes}); an empty
+     * list means permitted but no data yet.
+     */
+    public record MemberDataDto(MemberDto subject, List<String> viewableTypes,
+                                List<String> deniedTypes, String blockedReason,
+                                LocationDto location, boolean hasLocationData,
+                                List<ScreenTimeDayDto> screenTime,
+                                List<ApiDtos.TaskDto> tasks,
+                                List<ApiDtos.PlannerDto> planner,
+                                List<CalendarEntryDto> calendar,
+                                FocusDataDto focus,
+                                List<ApiDtos.HabitDto> habits) {
     }
 
     public record PermissionsDto(List<UserDto> users, List<PermissionDto> permissions) {
@@ -130,13 +200,13 @@ public class SharingApiController extends ApiController {
         List<PersonTypesDto> canView = new ArrayList<>();
         for (UserAccount person : people) {
             if (person.getId().equals(actor.getId())) continue;
-            List<String> theySeeOfMine = viewableTypes(person,
+            List<String> theySeeOfMine = viewableTypeNames(person, actor,
                     consents.getOrDefault(actor.getId(), SharingService.ConsentView.OFF),
                     grants.getOrDefault(person.getId() + ":" + actor.getId(), Set.of()));
             if (!theySeeOfMine.isEmpty()) {
                 viewers.add(new PersonTypesDto(person.getId(), person.getDisplayName(), theySeeOfMine));
             }
-            List<String> iSeeOfTheirs = viewableTypes(actor,
+            List<String> iSeeOfTheirs = viewableTypeNames(actor, person,
                     consents.getOrDefault(person.getId(), SharingService.ConsentView.OFF),
                     grants.getOrDefault(actor.getId() + ":" + person.getId(), Set.of()));
             if (!iSeeOfTheirs.isEmpty()) {
@@ -146,18 +216,32 @@ public class SharingApiController extends ApiController {
 
         SharingService.ConsentView mine = consents.getOrDefault(actor.getId(), SharingService.ConsentView.OFF);
         return new MeDto(actor.getId(), actor.getDisplayName(), isAdmin(actor),
-                new ConsentDto(mine.locationEnabled(), mine.screenTimeEnabled()), viewers, canView);
+                consentDto(mine), mine.onboardingCompleted(), viewers, canView);
     }
 
+    /**
+     * Saves the signed-in account's own switches. Either field may be
+     * omitted to keep its current value; the first save completes sharing
+     * onboarding (even with both switches off), which is what makes the
+     * member's module data visible to the Master Admin and to members the
+     * admin grants. Turning a switch off blocks that type immediately.
+     */
     @PutMapping("/me/consent")
     ConsentDto updateConsent(@RequestBody ConsentRequest body, HttpServletRequest request) {
         UserAccount actor = actor(request);
-        if (body == null || body.locationEnabled() == null || body.screenTimeEnabled() == null) {
-            throw ApiException.badRequest("Send both locationEnabled and screenTimeEnabled.");
+        if (body == null || (body.locationEnabled() == null && body.screenTimeEnabled() == null)) {
+            throw ApiException.badRequest("Send locationEnabled and/or screenTimeEnabled.");
         }
-        SharingService.ConsentView saved = sharing.updateConsent(
-                actor, body.locationEnabled(), body.screenTimeEnabled());
-        return new ConsentDto(saved.locationEnabled(), saved.screenTimeEnabled());
+        SharingService.ConsentView current = sharing.consentOf(actor.getId());
+        SharingService.ConsentView saved = sharing.updateConsent(actor,
+                body.locationEnabled() == null ? current.locationEnabled() : body.locationEnabled(),
+                body.screenTimeEnabled() == null ? current.screenTimeEnabled() : body.screenTimeEnabled());
+        return consentDto(saved);
+    }
+
+    private static ConsentDto consentDto(SharingService.ConsentView consent) {
+        return new ConsentDto(consent.locationEnabled(), consent.screenTimeEnabled(),
+                consent.onboardingCompleted());
     }
 
     // ---- admin permission matrix ----------------------------------------------------
@@ -166,6 +250,8 @@ public class SharingApiController extends ApiController {
     PermissionsDto permissions(HttpServletRequest request) {
         requireAdmin(request);
         List<UserAccount> people = activeUsers();
+        Map<Long, SharingService.ConsentView> consents = sharing.consentMap(
+                people.stream().map(UserAccount::getId).toList());
         Map<String, Boolean> stored = new HashMap<>();
         for (SharingPermission permission : sharing.allPermissions()) {
             stored.put(permission.getViewerId() + ":" + permission.getSubjectId() + ":" + permission.getType(),
@@ -173,22 +259,37 @@ public class SharingApiController extends ApiController {
         }
         // Full viewer x subject x type matrix (self pairs excluded, they are
         // implicit), defaulting to not allowed. The admin appears as a subject
-        // so the admin's own data can be granted to members; admin-as-viewer
-        // rows show the stored value but the admin may view regardless once
-        // the subject's consent is on.
+        // so the admin's own data can be granted to members. `allowed` is the
+        // stored grant; `effectiveAllowed` is what the viewer can actually
+        // see right now after consent/onboarding — admin-as-viewer rows need
+        // no grant for an onboarded member, and no grant overrides a
+        // subject's sensitive consent being off. Each user's consent state
+        // rides along so the admin screen can say why someone is invisible
+        // instead of showing a silently empty matrix.
         List<PermissionDto> matrix = new ArrayList<>();
         for (UserAccount viewer : people) {
             for (UserAccount subject : people) {
                 if (viewer.getId().equals(subject.getId())) continue;
+                SharingService.ConsentView consent = consents.getOrDefault(
+                        subject.getId(), SharingService.ConsentView.OFF);
                 for (SharingType type : SharingType.values()) {
                     boolean allowed = stored.getOrDefault(
                             viewer.getId() + ":" + subject.getId() + ":" + type, false);
-                    matrix.add(new PermissionDto(viewer.getId(), subject.getId(), type.name(), allowed));
+                    boolean effective = SharingService.canView(false, isAdmin(viewer),
+                            isAdmin(subject), type, consent, allowed);
+                    matrix.add(new PermissionDto(viewer.getId(), subject.getId(), type.name(),
+                            allowed, effective));
                 }
             }
         }
         List<UserDto> userDtos = people.stream()
-                .map(user -> new UserDto(user.getId(), user.getDisplayName(), isAdmin(user)))
+                .map(user -> {
+                    SharingService.ConsentView consent = consents.getOrDefault(
+                            user.getId(), SharingService.ConsentView.OFF);
+                    return new UserDto(user.getId(), user.getDisplayName(), isAdmin(user),
+                            consent.onboardingCompleted(), consent.locationEnabled(),
+                            consent.screenTimeEnabled());
+                })
                 .toList();
         return new PermissionsDto(userDtos, matrix);
     }
@@ -211,8 +312,252 @@ public class SharingApiController extends ApiController {
         UserAccount subject = users.findById(body.subjectId())
                 .orElseThrow(() -> ApiException.notFound("That subject account could not be found."));
         SharingPermission saved = sharing.setPermission(admin, viewer, subject, type, body.allowed());
+        boolean effective = SharingService.canView(false, isAdmin(viewer), isAdmin(subject), type,
+                sharing.consentOf(subject.getId()), saved.isAllowed());
         return new PermissionDto(saved.getViewerId(), saved.getSubjectId(), saved.getType().name(),
-                saved.isAllowed());
+                saved.isAllowed(), effective);
+    }
+
+    // ---- member picker + unified member data -------------------------------------------
+
+    /**
+     * Everyone the signed-in account may pick from, with the categories
+     * they can actually view of each person right now. The Master Admin
+     * sees every category of a member who completed onboarding (sensitive
+     * types only while that consent is on); a member sees only categories
+     * the admin granted them, including categories of the admin's own data
+     * the admin chose to share. {@code blockedReason} explains an empty
+     * {@code viewableTypes}: NOT_ONBOARDED or NO_GRANT.
+     */
+    @GetMapping("/members")
+    List<MemberDto> members(HttpServletRequest request) {
+        UserAccount actor = actor(request);
+        List<UserAccount> people = peopleIncluding(actor);
+        Map<Long, SharingService.ConsentView> consents = sharing.consentMap(
+                people.stream().map(UserAccount::getId).toList());
+        Map<Long, Set<SharingType>> grantsBySubject = new HashMap<>();
+        for (SharingPermission permission : sharing.permissionsInvolving(actor.getId())) {
+            if (permission.isAllowed() && permission.getViewerId().equals(actor.getId())) {
+                grantsBySubject.computeIfAbsent(permission.getSubjectId(), key -> new HashSet<>())
+                        .add(permission.getType());
+            }
+        }
+        List<MemberDto> result = new ArrayList<>();
+        for (UserAccount subject : people) {
+            result.add(memberDto(actor, subject,
+                    consents.getOrDefault(subject.getId(), SharingService.ConsentView.OFF),
+                    grantsBySubject.getOrDefault(subject.getId(), Set.of())));
+        }
+        return result;
+    }
+
+    /**
+     * Read-only data for one selected member, permitted categories only.
+     * {@code types} optionally limits the payload (comma-separated sharing
+     * types); {@code date} selects the planner day (default today in the
+     * subject's timezone) and the calendar window start; {@code days}
+     * bounds the screen-time and calendar windows (default 7). A category
+     * the viewer may not see is null and listed in {@code deniedTypes};
+     * when nothing is viewable the response still succeeds with
+     * {@code blockedReason} set, so the client can explain instead of
+     * showing an empty screen.
+     */
+    @GetMapping("/members/{subjectId}/data")
+    MemberDataDto memberData(@PathVariable Long subjectId,
+                             @RequestParam(required = false) String types,
+                             @RequestParam(required = false) String date,
+                             @RequestParam(required = false) Integer days,
+                             HttpServletRequest request) {
+        UserAccount actor = actor(request);
+        UserAccount subject = resolveSubject(actor, subjectId);
+        boolean self = subject.getId().equals(actor.getId());
+        SharingService.ConsentView consent = sharing.consentOf(subject.getId());
+        Set<SharingType> granted = self ? Set.of() : sharing.grantedTypes(actor.getId(), subject.getId());
+        List<SharingType> viewable = SharingService.viewableTypes(
+                self, isAdmin(actor), isAdmin(subject), consent, granted);
+        Set<SharingType> requested = parseTypes(types);
+        Set<SharingType> include = viewable.stream()
+                .filter(requested::contains).collect(Collectors.toSet());
+        List<String> viewableNames = viewable.stream().map(SharingType::name).toList();
+        List<String> deniedNames = requested.stream()
+                .filter(type -> !viewable.contains(type)).map(SharingType::name).sorted().toList();
+        int windowDays = days == null ? 7 : Math.max(1, Math.min(days, 31));
+        LocalDate targetDate = parseDate(date, subject);
+
+        LocationDto location = null;
+        boolean hasLocationData = false;
+        if (include.contains(SharingType.LOCATION)) {
+            var latest = sharing.latestPoint(subject.getId());
+            hasLocationData = latest.isPresent();
+            location = latest.map(point -> locationDto(subject, point)).orElse(null);
+        }
+        List<ScreenTimeDayDto> screenTime = null;
+        if (include.contains(SharingType.SCREEN_TIME)) {
+            LocalDate from = LocalDate.now(zone(subject)).minusDays(windowDays - 1L);
+            screenTime = sharing.screenTime(subject.getId(), from).stream()
+                    .map(SharingApiController::screenTimeDto).toList();
+        }
+        List<ApiDtos.TaskDto> taskDtos = null;
+        if (include.contains(SharingType.TASKS)) {
+            taskDtos = subjectTasks(subject).stream().map(task -> taskDto(task, subject)).toList();
+        }
+        List<ApiDtos.PlannerDto> plannerDtos = null;
+        if (include.contains(SharingType.PLANNER)) {
+            plannerDtos = schedule.dayForOwner(subject, targetDate).stream()
+                    .map(item -> plannerDto(item, subject)).toList();
+        }
+        List<CalendarEntryDto> calendar = null;
+        if (include.contains(SharingType.CALENDAR)) {
+            calendar = calendarEntries(subject, targetDate, windowDays);
+        }
+        FocusDataDto focusData = null;
+        if (include.contains(SharingType.FOCUS)) {
+            focusData = focusData(subject);
+        }
+        List<ApiDtos.HabitDto> habitDtos = null;
+        if (include.contains(SharingType.HABITS)) {
+            LocalDate today = LocalDate.now(zone(subject));
+            habitDtos = habits.list(subject).stream()
+                    .filter(view -> view.habit().getOwner() != null
+                            && view.habit().getOwner().getId().equals(subject.getId()))
+                    .map(view -> habitDto(view, subject, today)).toList();
+        }
+        return new MemberDataDto(
+                memberDto(actor, subject, consent, granted),
+                viewableNames, deniedNames,
+                blockedReason(actor, subject, consent, viewableNames),
+                location, hasLocationData, screenTime, taskDtos, plannerDtos,
+                calendar, focusData, habitDtos);
+    }
+
+    private MemberDto memberDto(UserAccount viewer, UserAccount subject,
+                                SharingService.ConsentView consent, Set<SharingType> granted) {
+        boolean self = viewer.getId().equals(subject.getId());
+        List<String> viewable = self
+                ? java.util.Arrays.stream(SharingType.values()).map(SharingType::name).toList()
+                : viewableTypeNames(viewer, subject, consent, granted);
+        return new MemberDto(subject.getId(), subject.getDisplayName(), isAdmin(subject), self,
+                consent.onboardingCompleted(), viewable,
+                granted.stream().map(SharingType::name).sorted().toList(),
+                blockedReason(viewer, subject, consent, viewable));
+    }
+
+    private static Set<SharingType> parseTypes(String types) {
+        if (types == null || types.isBlank()) {
+            return java.util.EnumSet.allOf(SharingType.class);
+        }
+        Set<SharingType> result = java.util.EnumSet.noneOf(SharingType.class);
+        for (String value : types.split(",")) {
+            SharingType type = parseEnum(SharingType.class, value, null, "sharing type");
+            if (type == null) throw ApiException.badRequest("Send sharing types such as TASKS,PLANNER.");
+            result.add(type);
+        }
+        return result;
+    }
+
+    private List<TaskRecord> subjectTasks(UserAccount subject) {
+        return tasks.findAllByOwnerIdAndDeletedAtIsNullOrderByDeadlineAsc(subject.getId()).stream()
+                .filter(task -> task.getStatus() != TaskRecord.Status.CANCELLED)
+                .limit(100)
+                .toList();
+    }
+
+    private List<CalendarEntryDto> calendarEntries(UserAccount subject, LocalDate from, int windowDays) {
+        LocalDate to = from.plusDays(windowDays - 1L);
+        List<CalendarEntryDto> entries = new ArrayList<>();
+        for (TaskRecord task : subjectTasks(subject)) {
+            if (task.getDeadline() != null
+                    && !task.getDeadline().isBefore(from) && !task.getDeadline().isAfter(to)) {
+                entries.add(new CalendarEntryDto("TASK", task.getId(), task.getTitle(),
+                        isoDate(task.getDeadline()),
+                        task.getDeadlineTime() == null ? null : isoTime(task.getDeadlineTime()),
+                        null, task.getDeadlineTime() == null, task.getStatus().name()));
+            }
+        }
+        List<ScheduledActivity> owned = activities.findAllForOwner(subject.getId());
+        for (LocalDate cursor = from; !cursor.isAfter(to); cursor = cursor.plusDays(1)) {
+            for (ScheduledActivity activity : owned) {
+                if (activity.occursOn(cursor)) {
+                    entries.add(new CalendarEntryDto("PLANNER", activity.getId(), activity.getTitle(),
+                            isoDate(cursor), isoTime(activity.getStartTime()),
+                            isoTime(activity.getEndTime()), activity.isAllDay(), null));
+                }
+            }
+        }
+        entries.sort(Comparator.comparing(CalendarEntryDto::date)
+                .thenComparing(CalendarEntryDto::start,
+                        Comparator.nullsFirst(Comparator.naturalOrder())));
+        return entries.size() > 500 ? entries.subList(0, 500) : entries;
+    }
+
+    private FocusDataDto focusData(UserAccount subject) {
+        java.time.ZoneId zone = zone(subject);
+        LocalDate today = LocalDate.now(zone);
+        Instant dayStart = today.atStartOfDay(zone).toInstant();
+        Instant dayEnd = today.plusDays(1).atStartOfDay(zone).toInstant();
+        List<FocusSession> recent = focus.recent(subject.getId());
+        long todaySeconds = recent.stream()
+                .filter(session -> session.getCompletedAt() != null
+                        && !session.getCompletedAt().isBefore(dayStart)
+                        && session.getCompletedAt().isBefore(dayEnd))
+                .mapToLong(FocusSession::getElapsedSeconds).sum();
+        return new FocusDataDto(
+                focus.current(subject.getId()).map(session -> focusDto(session, subject)).orElse(null),
+                recent.stream().map(session -> focusDto(session, subject)).toList(),
+                focus.totalFocusedSeconds(subject.getId()), todaySeconds);
+    }
+
+    private static ApiDtos.TaskDto taskDto(TaskRecord task, UserAccount subject) {
+        return new ApiDtos.TaskDto(task.getId(), subject.getId(), subject.getDisplayName(),
+                task.getTitle(), task.getDescription(), task.getCategory(),
+                task.getPriority().name(), task.getStatus().name(),
+                TaskApiController.deadlineText(task),
+                task.getEstimatedMinutes(), task.getActualMinutes(),
+                iso(task.getCreatedAt()), iso(task.getUpdatedAt()), false, false);
+    }
+
+    private static ApiDtos.PlannerDto plannerDto(ScheduleService.DayItem item, UserAccount subject) {
+        ScheduledActivity activity = item.activity();
+        return new ApiDtos.PlannerDto(activity.getId(), subject.getId(), subject.getDisplayName(),
+                activity.getTitle(), activity.getDescription(), isoDate(item.occurrenceDate()),
+                isoTime(activity.getStartTime()), isoTime(activity.getEndTime()), activity.isAllDay(),
+                activity.getCategory(), activity.getPriority().name(), item.status().name(),
+                item.conflict(), item.overdue(),
+                activity.getTask() == null ? null : activity.getTask().getId(),
+                activity.getGoal() == null ? null : activity.getGoal().getId(),
+                activity.getRecurrence().name(), false, false, activity.getNotes(),
+                activity.getRecurrenceDays(), isoDate(activity.getRecurrenceUntil()),
+                activity.getReminderMinutes());
+    }
+
+    private static ApiDtos.HabitDto habitDto(HabitService.HabitView view, UserAccount subject,
+                                             LocalDate today) {
+        Habit habit = view.habit();
+        Set<String> completedDays = new java.util.LinkedHashSet<>();
+        for (LocalDate day : view.completedDays()) completedDays.add(day.toString());
+        List<String> selectedDays = new ArrayList<>();
+        if (habit.getSelectedDays() != null) {
+            for (String day : habit.getSelectedDays().split(",")) {
+                if (!day.isBlank()) selectedDays.add(day.trim());
+            }
+        }
+        return new ApiDtos.HabitDto(habit.getId(), subject.getId(), subject.getDisplayName(),
+                habit.getName(), habit.getDescription(), habit.getCategory(),
+                habit.getFrequency().name(), habit.getWeeklyTarget(), isoDate(habit.getStartDate()),
+                isoTime(habit.getReminderTime()), selectedDays, today.toString(),
+                habit.isPaused(), habit.isArchived(), completedDays,
+                view.currentStreak(), view.longestStreak(), view.weekCount(),
+                view.completionPercent(), false, false);
+    }
+
+    private static ApiDtos.FocusDto focusDto(FocusSession session, UserAccount subject) {
+        return new ApiDtos.FocusDto(session.getId(), subject.getId(), subject.getDisplayName(),
+                session.getType().name(), session.getPlannedSeconds(), session.getElapsedSeconds(),
+                iso(session.getStartedAt()), iso(session.getCompletedAt()), iso(session.getPausedAt()),
+                session.getPausedSeconds(),
+                session.getTask() == null ? null : session.getTask().getId(),
+                session.getTask() == null ? null : session.getTask().getTitle(),
+                session.getNotes(), session.getInterruptionCount());
     }
 
     // ---- location ---------------------------------------------------------------------
@@ -253,7 +598,8 @@ public class SharingApiController extends ApiController {
         List<LocationDto> result = new ArrayList<>();
         for (UserAccount subject : people) {
             boolean sameUser = subject.getId().equals(actor.getId());
-            boolean visible = SharingService.canView(sameUser, isAdmin(actor), SharingType.LOCATION,
+            boolean visible = SharingService.canView(sameUser, isAdmin(actor), isAdmin(subject),
+                    SharingType.LOCATION,
                     consents.getOrDefault(subject.getId(), SharingService.ConsentView.OFF),
                     grantedSubjects.contains(subject.getId()));
             if (!visible) continue;
@@ -300,7 +646,7 @@ public class SharingApiController extends ApiController {
         requireCanView(actor, subject, SharingType.SCREEN_TIME);
         int windowDays = days == null ? 7
                 : Math.max(1, Math.min(days, SharingService.MAX_SCREEN_TIME_DAYS));
-        LocalDate from = LocalDate.now(zone(actor)).minusDays(windowDays - 1L);
+        LocalDate from = LocalDate.now(zone(subject)).minusDays(windowDays - 1L);
         return sharing.screenTime(subject.getId(), from).stream()
                 .map(SharingApiController::screenTimeDto)
                 .toList();
@@ -330,17 +676,27 @@ public class SharingApiController extends ApiController {
         return user.getRole() == UserAccount.Role.MASTER_ADMIN;
     }
 
-    private static List<String> viewableTypes(UserAccount viewer,
-                                              SharingService.ConsentView subjectConsent,
-                                              Set<SharingType> grantedTypes) {
-        List<String> types = new ArrayList<>();
-        for (SharingType type : SharingType.values()) {
-            if (SharingService.canView(false, isAdmin(viewer), type, subjectConsent,
-                    grantedTypes.contains(type))) {
-                types.add(type.name());
-            }
+    private static List<String> viewableTypeNames(UserAccount viewer, UserAccount subject,
+                                                  SharingService.ConsentView subjectConsent,
+                                                  Set<SharingType> grantedTypes) {
+        return SharingService.viewableTypes(false, isAdmin(viewer), isAdmin(subject),
+                        subjectConsent, grantedTypes)
+                .stream().map(SharingType::name).toList();
+    }
+
+    /**
+     * Why a viewer can see nothing of a subject, or null when they can see
+     * at least one category (or it is themselves). Lets the client explain
+     * invisibility instead of rendering an empty screen.
+     */
+    private static String blockedReason(UserAccount viewer, UserAccount subject,
+                                        SharingService.ConsentView subjectConsent,
+                                        List<String> viewableTypes) {
+        if (viewer.getId().equals(subject.getId()) || !viewableTypes.isEmpty()) return null;
+        if (!isAdmin(subject) && !subjectConsent.onboardingCompleted()) {
+            return "NOT_ONBOARDED";
         }
-        return types;
+        return "NO_GRANT";
     }
 
     private UserAccount resolveSubject(UserAccount actor, Long subjectId) {
@@ -353,7 +709,7 @@ public class SharingApiController extends ApiController {
     private void requireCanView(UserAccount actor, UserAccount subject, SharingType type) {
         if (!sharing.canView(actor, subject, type)) {
             throw ApiException.forbidden("You do not have permission to view that member's "
-                    + (type == SharingType.LOCATION ? "location." : "screen time."));
+                    + type.name().toLowerCase(java.util.Locale.ROOT).replace('_', ' ') + ".");
         }
     }
 

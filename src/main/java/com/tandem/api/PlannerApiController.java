@@ -1,11 +1,13 @@
 package com.tandem.api;
 
 import com.tandem.model.ScheduledActivity;
+import com.tandem.model.SharingType;
 import com.tandem.model.TaskRecord;
 import com.tandem.model.UserAccount;
 import com.tandem.repository.ScheduledActivityRepository;
 import com.tandem.repository.UserAccountRepository;
 import com.tandem.service.ScheduleService;
+import com.tandem.service.SharingService;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -24,21 +26,30 @@ public class PlannerApiController extends ApiController {
     private final ScheduleService schedule;
     private final ScheduledActivityRepository activities;
     private final UserAccountRepository userRepository;
+    private final SharingService sharing;
 
     public PlannerApiController(UserAccountRepository users, ScheduleService schedule,
-                                ScheduledActivityRepository activities, UserAccountRepository userRepository) {
+                                ScheduledActivityRepository activities, UserAccountRepository userRepository,
+                                SharingService sharing) {
         super(users);
         this.schedule = schedule;
         this.activities = activities;
         this.userRepository = userRepository;
+        this.sharing = sharing;
     }
 
     @GetMapping
     List<ApiDtos.PlannerDto> day(@RequestParam(required = false) String date,
                                  @RequestParam(required = false) Long ownerId, HttpServletRequest request) {
         UserAccount viewer = actor(request);
-        LocalDate target = parseDate(date, viewer);
-        List<ScheduleService.DayItem> items = schedule.day(viewer, target);
+        UserAccount subject = resolveViewableOwner(viewer, ownerId);
+        LocalDate target = parseDate(date, subject == null ? viewer : subject);
+        // Selecting another member used to be silently ignored and returned
+        // the viewer's own day; now it returns that member's day when the
+        // sharing rules allow it, and 403 when they do not.
+        List<ScheduleService.DayItem> items = subject == null
+                ? schedule.day(viewer, target)
+                : schedule.dayForOwner(subject, target);
         return items.stream().map(item -> dto(item, viewer)).toList();
     }
 
@@ -46,6 +57,7 @@ public class PlannerApiController extends ApiController {
     List<ApiDtos.PlannerDto> range(@RequestParam String from, @RequestParam String to,
                                    @RequestParam(required = false) Long ownerId, HttpServletRequest request) {
         UserAccount viewer = actor(request);
+        UserAccount subject = resolveViewableOwner(viewer, ownerId);
         LocalDate start = parseDate(from, viewer);
         LocalDate end = parseDate(to, viewer);
         if (end.isBefore(start)) throw ApiException.badRequest("The end date must not precede the start date.");
@@ -54,7 +66,10 @@ public class PlannerApiController extends ApiController {
         }
         List<ApiDtos.PlannerDto> result = new ArrayList<>();
         for (LocalDate cursor = start; !cursor.isAfter(end); cursor = cursor.plusDays(1)) {
-            for (ScheduleService.DayItem item : schedule.day(viewer, cursor)) {
+            List<ScheduleService.DayItem> items = subject == null
+                    ? schedule.day(viewer, cursor)
+                    : schedule.dayForOwner(subject, cursor);
+            for (ScheduleService.DayItem item : items) {
                 result.add(dto(item, viewer));
             }
         }
@@ -184,15 +199,37 @@ public class PlannerApiController extends ApiController {
                 activity.getReminderMinutes());
     }
 
+    /**
+     * Owners the viewer may select: themselves plus every member whose
+     * planner they may view under the sharing rules (the Master Admin:
+     * onboarded members, and everyone for planning-for-owner). The old
+     * filter only ever matched the viewer, so no other member could ever
+     * be selected.
+     */
     private List<UserAccount> visibleOwners(UserAccount viewer) {
         if (viewer.getRole() == UserAccount.Role.MASTER_ADMIN) return userRepository.findAll();
         Set<UserAccount> owners = new LinkedHashSet<>();
         owners.add(viewer);
-        activities.findAll().stream()
-                .map(ScheduledActivity::getOwner)
-                .filter(owner -> owner != null && owner.getId().equals(viewer.getId()))
-                .forEach(owners::add);
+        for (UserAccount candidate : userRepository.findAll()) {
+            if (candidate.isActive() && !candidate.getId().equals(viewer.getId())
+                    && sharing.canView(viewer, candidate, SharingType.PLANNER)) {
+                owners.add(candidate);
+            }
+        }
         return new ArrayList<>(owners);
+    }
+
+    /** Null means "the viewer's own planner"; otherwise a permitted subject. */
+    private UserAccount resolveViewableOwner(UserAccount viewer, Long ownerId) {
+        if (ownerId == null || ownerId.equals(viewer.getId())) return null;
+        UserAccount subject = userRepository.findById(ownerId)
+                .filter(UserAccount::isActive)
+                .orElseThrow(() -> ApiException.notFound("That account could not be found."));
+        if (!sharing.canView(viewer, subject, SharingType.PLANNER)) {
+            throw ApiException.forbidden(
+                    "You do not have permission to view that member's planner.");
+        }
+        return subject;
     }
 
     private UserAccount resolveOwner(UserAccount actor, Long ownerId) {
