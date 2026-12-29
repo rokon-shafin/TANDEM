@@ -5,6 +5,8 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import androidx.core.app.NotificationManagerCompat
+import com.tandem.mobile.data.TokenVault
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.Instant
@@ -18,8 +20,14 @@ data class StoredWorkReminder(
     val triggerAtMillis: Long,
     val beforeMinutes: Int,
     val soundChoice: NotificationSoundChoice,
-    val vibrationEnabled: Boolean
+    val vibrationEnabled: Boolean,
+    /** Owning account; 0 = legacy reminder stored before account binding. */
+    val accountId: Long = 0L
 )
+
+/** A reminder may only ever be shown to the account that created it. */
+internal fun reminderBelongsTo(reminderAccountId: Long, currentAccountId: Long?): Boolean =
+    reminderAccountId != 0L && currentAccountId != null && reminderAccountId == currentAccountId
 
 /** The user's global defaults for new work alerts, edited in Settings. */
 data class WorkReminderDefaults(
@@ -126,7 +134,8 @@ object WorkReminderScheduler {
                 triggerAtMillis = trigger.triggerAtMillis + delayMinutes * 60_000L,
                 beforeMinutes = settings.normalised().beforeMinutes,
                 soundChoice = soundChoice,
-                vibrationEnabled = settings.vibrationEnabled
+                vibrationEnabled = settings.vibrationEnabled,
+                accountId = currentAccountId(context)
             )
         }
         if (scheduled.isNotEmpty()) {
@@ -146,7 +155,8 @@ object WorkReminderScheduler {
             triggerAtMillis = System.currentTimeMillis() + 10_000L,
             beforeMinutes = defaults.settings.beforeMinutes,
             soundChoice = defaults.soundChoice,
-            vibrationEnabled = defaults.settings.vibrationEnabled
+            vibrationEnabled = defaults.settings.vibrationEnabled,
+            accountId = currentAccountId(context)
         )
         cancelItem(context, reminder.itemKey)
         save(context, load(context) + reminder)
@@ -160,6 +170,24 @@ object WorkReminderScheduler {
         if (removed.isEmpty()) return
         removed.forEach { cancelAlarm(context, it) }
         save(context, existing - removed.toSet())
+    }
+
+    fun currentAccountId(context: Context): Long = TokenVault(context).read()?.accountId ?: 0L
+
+    /**
+     * Logout / session expiry: cancel every alarm and posted notification,
+     * stop any ringing sound, and delete all stored reminders so nothing of
+     * the previous account can surface for the next one.
+     */
+    fun cancelAll(context: Context) {
+        val existing = load(context)
+        existing.forEach { reminder ->
+            cancelAlarm(context, reminder)
+            NotificationManagerCompat.from(context)
+                .cancel(workReminderNotificationId(reminder.itemKey, reminder.phase))
+        }
+        WorkAlarmPlaybackService.stop(context)
+        save(context, emptyList())
     }
 
     /** Removes one fired phase, keeping the item's later phases scheduled. */
@@ -182,13 +210,15 @@ object WorkReminderScheduler {
     /** Future alerts, soonest first, for the Settings list. */
     fun upcoming(context: Context): List<StoredWorkReminder> {
         val now = System.currentTimeMillis()
-        return load(context).filter { it.triggerAtMillis > now }.sortedBy { it.triggerAtMillis }
+        val account = currentAccountId(context)
+        return load(context).filter { it.triggerAtMillis > now && reminderBelongsTo(it.accountId, account) }.sortedBy { it.triggerAtMillis }
     }
 
     /** Restores every future alert; called on boot and exact-alarm permission change. */
     fun rescheduleAll(context: Context) {
         val now = System.currentTimeMillis()
-        val future = load(context).filter { it.triggerAtMillis > now }
+        val account = currentAccountId(context)
+        val future = load(context).filter { it.triggerAtMillis > now && reminderBelongsTo(it.accountId, account) }
         save(context, future)
         future.forEach { setAlarm(context, it) }
     }
@@ -246,7 +276,8 @@ object WorkReminderScheduler {
                     soundChoice = runCatching {
                         NotificationSoundChoice.valueOf(item.optString("soundChoice", NotificationSoundChoice.CHIME.name))
                     }.getOrDefault(NotificationSoundChoice.CHIME),
-                    vibrationEnabled = item.optBoolean("vibrationEnabled", true)
+                    vibrationEnabled = item.optBoolean("vibrationEnabled", true),
+                    accountId = item.optLong("accountId", 0L)
                 )
             }
         }.getOrDefault(emptyList())
@@ -264,6 +295,7 @@ object WorkReminderScheduler {
                     .put("beforeMinutes", reminder.beforeMinutes)
                     .put("soundChoice", reminder.soundChoice.name)
                     .put("vibrationEnabled", reminder.vibrationEnabled)
+                    .put("accountId", reminder.accountId)
             )
         }
         check(

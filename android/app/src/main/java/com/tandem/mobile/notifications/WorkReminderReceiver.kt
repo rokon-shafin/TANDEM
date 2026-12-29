@@ -33,6 +33,15 @@ class WorkReminderReceiver : BroadcastReceiver() {
             ACTION_FIRE -> {
                 val reminder = WorkReminderScheduler.find(context, itemKey, phase) ?: return
                 WorkReminderScheduler.removePhase(context, itemKey, phase)
+                // Never show another account's (or a legacy unbound) reminder:
+                // after logout/expiry the vault is cleared, so this also
+                // covers expiry detected while the app was in the background.
+                if (!reminderBelongsTo(reminder.accountId, WorkReminderScheduler.currentAccountId(context))) {
+                    WorkReminderScheduler.cancelItem(context, itemKey)
+                    NotificationManagerCompat.from(context)
+                        .cancel(workReminderNotificationId(itemKey, phase))
+                    return
+                }
                 showAlert(context, reminder)
             }
             ACTION_SNOOZE -> {
