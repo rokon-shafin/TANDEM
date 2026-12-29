@@ -3,6 +3,7 @@ package com.tandem.mobile.ui
 import androidx.compose.ui.graphics.Color
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -36,6 +37,31 @@ class MockupPaletteTest {
 
     @Test fun headerTileUsesTheDeepNavyBlock() {
         assertEquals(Color(0xFF013561), TandemDeepNavy)
+    }
+
+    @Test fun indigoDuskAccentUsesThePreviewPaletteAndStatusTokens() {
+        val indigo = TandemPalettes.getValue("INDIGO_DUSK")
+        assertEquals(Color(0xFF312E81), indigo.gradient[0])
+        assertEquals(Color(0xFF4F46E5), indigo.primary)
+        assertEquals(Color(0xFFA5B4FC), indigo.secondary)
+        val light = tandemSurfaceTokens("INDIGO_DUSK", isDark = false)
+        assertEquals(Color(0xFF312E81), light.navy)
+        assertEquals(Color(0xFFC7C9F5), light.heroSub)
+        assertEquals(Color(0xFFA5B4FC), light.heroKicker)
+        assertEquals(Color(0xFFFEF0D6), light.amberSoft)
+        assertEquals(Color(0xFF7C4A03), light.amberText)
+        assertEquals(Color(0xFFF2B544), light.amberFill)
+        assertEquals(Color(0xFFFFFFFF), light.nav)
+        val dark = tandemSurfaceTokens("INDIGO_DUSK", isDark = true)
+        assertEquals(Color(0xFF25225E), dark.navy)
+        assertEquals(Color(0xFF151528), dark.nav)
+        assertEquals(Color(0xFF3A2D15), dark.amberSoft)
+        assertEquals(Color(0xFFF5C877), dark.amberText)
+        assertEquals(Color(0xFFF2B544), dark.amberFill)
+        // Previous presets remain present alongside Indigo Dusk.
+        listOf("OCEAN", "SAGE", "VIOLET", "GRAPHITE", "EMBER").forEach {
+            assertTrue("$it preset must remain available", TandemPalettes.containsKey(it))
+        }
     }
 
     @Test fun everyAccentKeepsADistinctGradient() {

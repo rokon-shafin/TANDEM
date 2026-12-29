@@ -210,7 +210,7 @@ internal fun TandemStatCard(
             .shadow(LocalTandemElevation.current.heroElevation, RoundedCornerShape(TandemRadii.statCard))
             .clip(RoundedCornerShape(TandemRadii.statCard))
             .background(tokens.navy)
-            .padding(horizontal = 19.dp, vertical = 18.dp),
+            .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -219,7 +219,7 @@ internal fun TandemStatCard(
                 style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.ExtraBold,
                 letterSpacing = 1.1.sp,
-                color = Color.White.copy(alpha = .62f)
+                color = tokens.heroKicker
             )
             Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(verticalAlignment = Alignment.Bottom) {
@@ -242,7 +242,7 @@ internal fun TandemStatCard(
                     Text(
                         it,
                         style = MaterialTheme.typography.bodySmall,
-                        color = Color.White.copy(alpha = .78f),
+                        color = tokens.heroSub,
                         modifier = Modifier.padding(bottom = 4.dp)
                     )
                 }
@@ -265,6 +265,7 @@ internal fun TandemHeaderTile(
     modifier: Modifier = Modifier,
     accent: Color = MaterialTheme.colorScheme.primary
 ) {
+    val tokens = rememberTandemSurfaceTokens()
     Column(
         modifier
             .clip(RoundedCornerShape(TandemRadii.statMini))
@@ -276,10 +277,9 @@ internal fun TandemHeaderTile(
         Text(
             label.uppercase(),
             style = MaterialTheme.typography.labelSmall,
-            fontSize = 10.5.sp,
             fontWeight = FontWeight.Bold,
             letterSpacing = .4.sp,
-            color = Color.White.copy(alpha = .65f)
+            color = tokens.heroKicker
         )
         Text(
             value,
@@ -304,6 +304,7 @@ internal fun TandemPageHeader(
     trailing: String? = null,
     content: @Composable ColumnScope.() -> Unit = {}
 ) {
+    val tokens = rememberTandemSurfaceTokens()
     Box(
         modifier
             .fillMaxWidth()
@@ -320,7 +321,7 @@ internal fun TandemPageHeader(
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Text(
                         title,
-                        style = MaterialTheme.typography.headlineMedium,
+                        style = MaterialTheme.typography.headlineLarge,
                         fontWeight = FontWeight.ExtraBold,
                         color = Color.White
                     )
@@ -328,7 +329,7 @@ internal fun TandemPageHeader(
                         Text(
                             it,
                             style = MaterialTheme.typography.bodyMedium,
-                            color = Color.White.copy(alpha = .88f)
+                            color = tokens.heroSub
                         )
                     }
                 }
@@ -464,7 +465,6 @@ internal fun TandemCountPill(
     Text(
         text,
         style = MaterialTheme.typography.labelMedium,
-        fontSize = 11.5.sp,
         fontWeight = FontWeight.ExtraBold,
         color = MaterialTheme.colorScheme.primary,
         modifier = modifier
@@ -484,7 +484,7 @@ internal fun TandemIconTile(
     modifier: Modifier = Modifier,
     tint: Color = MaterialTheme.colorScheme.primary,
     containerColor: Color = tint.copy(alpha = .13f),
-    size: Dp = 38.dp
+    size: Dp = 42.dp
 ) {
     Box(
         modifier
@@ -516,15 +516,14 @@ internal fun TandemTile(
             .clip(shape)
             .background(containerColor)
             .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
-            .padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(9.dp)
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        icon?.let { TandemIconTile(it, tint = accent, size = 36.dp) }
+        icon?.let { TandemIconTile(it, tint = accent, size = 42.dp) }
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
                 label.uppercase(),
                 style = MaterialTheme.typography.labelSmall,
-                fontSize = 10.5.sp,
                 fontWeight = FontWeight.ExtraBold,
                 letterSpacing = 1.05.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -566,7 +565,8 @@ internal fun TandemRow(
             .drawBehind { drawRect(tint.value) }
             .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
             .then(if (onClick != null) Modifier.clickable(interactionSource = interaction, indication = null, onClick = onClick) else Modifier)
-            .padding(horizontal = 14.dp, vertical = 13.dp),
+            .heightIn(min = 48.dp)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         content = content
     )
@@ -620,23 +620,22 @@ internal fun TandemListRow(
                 .drawBehind { drawRect(tint.value) }
                 .then(if (onClick != null) Modifier.clickable(interactionSource = interaction, indication = null, onClick = onClick) else Modifier)
                 .heightIn(min = 58.dp)
-                .padding(horizontal = 15.dp, vertical = 13.dp),
+                .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            icon?.let { TandemIconTile(it, tint = iconTint, size = 37.dp) }
+            icon?.let { TandemIconTile(it, tint = iconTint, size = 42.dp) }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                 Text(
                     title,
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Bold,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 subtitle?.takeIf(String::isNotBlank)?.let {
                     Text(
                         it,
                         style = MaterialTheme.typography.bodySmall,
-                        fontSize = 11.5.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
@@ -678,7 +677,7 @@ internal fun TandemChip(
             style = MaterialTheme.typography.labelMedium,
             fontWeight = FontWeight.Bold,
             letterSpacing = 0.sp,
-            color = if (filled) MaterialTheme.colorScheme.onPrimary else tint
+            color = if (filled) readableOn(tint) else tint
         )
     }
 }
@@ -697,12 +696,12 @@ internal fun TandemFilterChip(
     val colors = MaterialTheme.colorScheme
     val reduceMotion = LocalTandemAppearance.current.reduceMotion
     val container by animateColorAsState(
-        targetValue = if (selected) colors.onSurface else colors.surface,
+        targetValue = if (selected) colors.primary else colors.surface,
         animationSpec = tween(TandemMotion.FAST),
         label = "filterChipContainer"
     )
     val content by animateColorAsState(
-        targetValue = if (selected) colors.background else colors.onSurfaceVariant,
+        targetValue = if (selected) colors.onPrimary else colors.onSurfaceVariant,
         animationSpec = tween(TandemMotion.FAST),
         label = "filterChipContent"
     )
@@ -721,11 +720,11 @@ internal fun TandemFilterChip(
             .background(container)
             .border(
                 1.dp,
-                if (selected) colors.onSurface else colors.outlineVariant,
+                if (selected) colors.primary else colors.outlineVariant,
                 RoundedCornerShape(TandemRadii.pill)
             )
             .clickable(onClick = onClick)
-            .heightIn(min = 38.dp)
+            .heightIn(min = 48.dp)
             .padding(horizontal = 14.dp, vertical = 9.dp),
         contentAlignment = Alignment.Center
     ) {
@@ -752,7 +751,6 @@ internal fun TandemTagChip(
     Text(
         label,
         style = MaterialTheme.typography.labelSmall,
-        fontSize = 10.5.sp,
         fontWeight = FontWeight.ExtraBold,
         letterSpacing = .2.sp,
         color = tint,
@@ -809,7 +807,7 @@ internal fun TandemSegmentedControl(
                     .clip(RoundedCornerShape(TandemRadii.segment))
                     .background(container)
                     .clickable { onSelect(index) }
-                    .heightIn(min = 42.dp)
+                    .heightIn(min = 48.dp)
                     .padding(horizontal = 4.dp, vertical = 10.dp),
                 contentAlignment = Alignment.Center
             ) {
@@ -883,7 +881,7 @@ internal fun TandemIconButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     tint: Color = MaterialTheme.colorScheme.onSurfaceVariant,
-    size: Dp = 40.dp
+    size: Dp = 48.dp
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
@@ -998,7 +996,7 @@ internal fun TandemNavItem(
         label = "navPill"
     )
     val content by animateColorAsState(
-        targetValue = if (selected) colors.primary else colors.outline,
+        targetValue = if (selected) colors.primary else colors.onSurfaceVariant,
         animationSpec = tween(TandemMotion.FAST),
         label = "navContent"
     )
@@ -1032,8 +1030,7 @@ internal fun TandemNavItem(
         Text(
             label,
             style = MaterialTheme.typography.labelSmall,
-            fontSize = 10.5.sp,
-            fontWeight = FontWeight.ExtraBold,
+            fontWeight = FontWeight.Bold,
             letterSpacing = 0.sp,
             color = content,
             textAlign = TextAlign.Center

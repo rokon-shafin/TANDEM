@@ -43,7 +43,17 @@ import kotlin.math.pow
  * <p>They are exposed through composition locals so a screen can adapt to the compact setting
  * without every call site having to know about it.
  */
-data class TandemSpacing(val pagePadding: Dp, val pageGap: Dp, val cardPadding: Dp)
+data class TandemSpacing(
+    val pagePadding: Dp,
+    val pageGap: Dp,
+    val cardPadding: Dp,
+    /** Gap inside rows and between closely related elements (preview: 8dp). */
+    val rowGap: Dp = 8.dp,
+    /** Minimum touch target for buttons, chips, switches and nav items (preview: 48dp). */
+    val minTouchTarget: Dp = 48.dp,
+    /** The one icon-tile size used by list rows and hub cards (preview: 42dp). */
+    val iconTile: Dp = 42.dp
+)
 
 /**
  * Elevation tokens for the app.
@@ -62,9 +72,9 @@ data class TandemElevation(
 )
 
 val LocalTandemAppearance = compositionLocalOf {
-    TandemAppearance(TandemColorMode.SYSTEM, "OCEAN", "CLOUD", compact = false, reduceMotion = false, isDark = false)
+    TandemAppearance(TandemColorMode.SYSTEM, DEFAULT_TANDEM_ACCENT, "CLOUD", compact = false, reduceMotion = false, isDark = false)
 }
-val LocalTandemSpacing = compositionLocalOf { TandemSpacing(20.dp, 14.dp, 18.dp) }
+val LocalTandemSpacing = compositionLocalOf { TandemSpacing(20.dp, 12.dp, 16.dp) }
 val LocalTandemElevation = compositionLocalOf {
     TandemElevation(cardElevation = 2.dp, pressedElevation = 0.dp, glow = 8.dp, heroElevation = 6.dp, floatingElevation = 8.dp)
 }
@@ -72,7 +82,7 @@ val LocalTandemElevation = compositionLocalOf {
 /**
  * Corner radii from the preview, named by the surface that uses them.
  *
- * <p>Cards are 20dp, list rows 18dp, the hero/header band 28dp along its bottom edge, the
+ * <p>Cards and list rows are 16dp, the hero/header band 20dp along its bottom edge, the
  * floating nav 28dp with a 22dp selected pill inside it, and chips fully round.
  */
 internal object TandemRadii {
@@ -83,12 +93,12 @@ internal object TandemRadii {
     val field = 16.dp
     val segmented = 16.dp
     val segment = 12.dp
-    val row = 18.dp
-    val card = 20.dp
+    val row = 16.dp
+    val card = 16.dp
     val fab = 20.dp
     val navPill = 22.dp
-    val statCard = 24.dp
-    val hero = 28.dp
+    val statCard = 20.dp
+    val hero = 20.dp
     val nav = 28.dp
     val sheet = 30.dp
     val pill = 999.dp
@@ -116,6 +126,16 @@ data class TandemPalette(
  * `--p-sky`, `--p-mint` and `--p-g1..g3` for each palette.
  */
 internal val TandemPalettes = mapOf(
+    // Indigo Dusk (preview Palette B): indigo primary, amber accent, teal info on a
+    // lavender-neutral ground. The gradient stays deep (hero -> soft-text -> primary) so
+    // white hero type keeps its contrast; the exact light/dark tokens live in the surface
+    // tokens below. Added alongside the existing presets, which are unchanged.
+    "INDIGO_DUSK" to TandemPalette(
+        primary = Color(0xFF4F46E5),
+        secondary = Color(0xFFA5B4FC),
+        tertiary = Color(0xFF0F5B4D),
+        gradient = listOf(Color(0xFF312E81), Color(0xFF3730A3), Color(0xFF4F46E5))
+    ),
     "OCEAN" to TandemPalette(
         primary = Color(0xFF0B9CE8),
         secondary = Color(0xFF3EC5F7),
@@ -148,9 +168,9 @@ internal val TandemPalettes = mapOf(
     )
 )
 
-/** The palette for an accent name, falling back to OCEAN for anything unrecognised. */
+/** The palette for an accent name, falling back to the default preset for anything unrecognised. */
 internal fun tandemPaletteFor(accent: String): TandemPalette =
-    TandemPalettes[accent] ?: TandemPalettes.getValue("OCEAN")
+    TandemPalettes[accent] ?: TandemPalettes.getValue(DEFAULT_TANDEM_ACCENT)
 
 /**
  * The surface colours for one palette in one brightness — the preview's `--p-*` variables.
@@ -173,7 +193,27 @@ internal data class TandemSurfaceTokens(
     val chip: Color,
     val primarySoft: Color,
     val mintSoft: Color,
-    val dangerSoft: Color
+    val dangerSoft: Color,
+    /** Elevated surface above [card]; null keeps the derived container tones. */
+    val raised: Color? = null,
+    /** Exact primary for palettes whose light/dark primaries are specified (Indigo Dusk). */
+    val primaryOverride: Color? = null,
+    /** Exact content colour on [primaryOverride]. */
+    val onPrimaryOverride: Color? = null,
+    /** Text on [primarySoft]; null keeps the derived primary tone. */
+    val softText: Color? = null,
+    // Status colours, separated by meaning on every palette: amber = now / due soon,
+    // teal = information / sharing, red = stop / danger only.
+    val amberSoft: Color = Color(0xFFFEF0D6),
+    val amberText: Color = Color(0xFF7C4A03),
+    val amberFill: Color = Color(0xFFF2B544),
+    val danger: Color = Color(0xFFB42318),
+    val infoSoft: Color = Color(0xFFDDF3F0),
+    val infoText: Color = Color(0xFF0F5B4D),
+    /** Secondary text on the deep hero block. */
+    val heroSub: Color = Color.White.copy(alpha = .82f),
+    /** Kicker/label text on the deep hero block. */
+    val heroKicker: Color = Color.White.copy(alpha = .62f)
 )
 
 /**
@@ -182,6 +222,7 @@ internal data class TandemSurfaceTokens(
  * <p>Values are copied from the preview CSS: `.phone` (OCEAN light), `.phone[data-palette=...]`
  * for the other light palettes, `.phone[data-theme=dark]` for OCEAN dark and
  * `.phone[data-theme=dark][data-palette=...]` for the sage/violet/graphite/ember dark variants.
+ * Indigo Dusk carries the exact light/dark tokens from the everyday-theme preview (Palette B).
  * One deliberate deviation: the CSS cascade leaves OCEAN's blue `--p-primary-soft` in place for
  * sage and graphite dark, so those two use their own secondary tone at the same alpha instead.
  */
@@ -195,6 +236,21 @@ private fun lightSurfaceTokens(accent: String): TandemSurfaceTokens {
     val mintSoft = Color(0xFFE0F6EC)
     val dangerSoft = Color(0xFFFDECEC)
     return when (accent) {
+        // Indigo Dusk light — exact preview tokens.
+        "INDIGO_DUSK" -> TandemSurfaceTokens(
+            ground = Color(0xFFF4F5FA), card = card, ink = Color(0xFF1B1D33),
+            muted = Color(0xFF5B5E7A), faint = Color(0xFF8A8DA8), hair = Color(0xFFDEE0F0),
+            navy = Color(0xFF312E81), nav = Color(0xFFFFFFFF), chip = Color(0xFFECECF6),
+            primarySoft = Color(0xFFE4E4FB), mintSoft = Color(0xFFDDF3F0),
+            dangerSoft = Color(0xFFFDECEA),
+            raised = Color(0xFFFFFFFF),
+            primaryOverride = Color(0xFF4F46E5), onPrimaryOverride = Color(0xFFFFFFFF),
+            softText = Color(0xFF3730A3),
+            amberSoft = Color(0xFFFEF0D6), amberText = Color(0xFF7C4A03),
+            amberFill = Color(0xFFF2B544), danger = Color(0xFFB42318),
+            infoSoft = Color(0xFFDDF3F0), infoText = Color(0xFF0F5B4D),
+            heroSub = Color(0xFFC7C9F5), heroKicker = Color(0xFFA5B4FC)
+        )
         "SAGE" -> TandemSurfaceTokens(
             ground = Color(0xFFF1F5EF), card = card, ink = Color(0xFF12251C),
             muted = Color(0xFF5F7268), faint = Color(0xFF93A69B), hair = Color(0xFFDDE7DA),
@@ -236,7 +292,28 @@ private fun darkSurfaceTokens(accent: String): TandemSurfaceTokens {
     val faint = Color(0xFF637D96)
     val mintSoft = Color(0xFF17B97B).copy(alpha = .16f)
     val dangerSoft = Color(0xFFE5484D).copy(alpha = .16f)
+    // Dark status tones shared by the older palettes; Indigo Dusk sets its exact values.
+    val amberSoft = Color(0xFF3A2D15)
+    val amberText = Color(0xFFF5C877)
+    val danger = Color(0xFFF3A79E)
+    val infoSoft = Color(0xFF173A34)
+    val infoText = Color(0xFF8FE0CE)
     return when (accent) {
+        // Indigo Dusk dark — exact preview tokens.
+        "INDIGO_DUSK" -> TandemSurfaceTokens(
+            ground = Color(0xFF10101F), card = Color(0xFF1C1C31), ink = Color(0xFFEEF0FF),
+            muted = Color(0xFFB0B3D6), faint = Color(0xFF7E82A8), hair = Color(0xFF313152),
+            navy = Color(0xFF25225E), nav = Color(0xFF151528), chip = Color(0xFF262642),
+            primarySoft = Color(0xFF2A2A52), mintSoft = infoSoft,
+            dangerSoft = Color(0xFF3D2320),
+            raised = Color(0xFF25253F),
+            primaryOverride = Color(0xFFA5B4FC), onPrimaryOverride = Color(0xFF1E1B4B),
+            softText = Color(0xFFC7D2FE),
+            amberSoft = amberSoft, amberText = amberText,
+            amberFill = Color(0xFFF2B544), danger = danger,
+            infoSoft = infoSoft, infoText = infoText,
+            heroSub = Color(0xFFC7C9F5), heroKicker = Color(0xFFA5B4FC)
+        )
         "SAGE" -> TandemSurfaceTokens(
             ground = Color(0xFF081A13), card = Color(0xFF0F2A1E), ink = ink,
             muted = muted, faint = faint, hair = Color(0xFF96E1BE).copy(alpha = .13f),
@@ -244,7 +321,9 @@ private fun darkSurfaceTokens(accent: String): TandemSurfaceTokens {
             chip = Color(0xFF153526),
             // Preview cascade would keep OCEAN blue here; use sage's own sky tone instead.
             primarySoft = Color(0xFF7FC8A9).copy(alpha = .16f),
-            mintSoft = mintSoft, dangerSoft = dangerSoft
+            mintSoft = mintSoft, dangerSoft = dangerSoft,
+            amberSoft = amberSoft, amberText = amberText, danger = danger,
+            infoSoft = infoSoft, infoText = infoText
         )
         "VIOLET" -> TandemSurfaceTokens(
             ground = Color(0xFF0C0A26), card = Color(0xFF171340), ink = ink,
@@ -252,7 +331,9 @@ private fun darkSurfaceTokens(accent: String): TandemSurfaceTokens {
             navy = Color(0xFF1D1760), nav = Color(0xFF120E3A).copy(alpha = .94f),
             chip = Color(0xFF201A58),
             primarySoft = Color(0xFF9B8CFF).copy(alpha = .16f),
-            mintSoft = mintSoft, dangerSoft = dangerSoft
+            mintSoft = mintSoft, dangerSoft = dangerSoft,
+            amberSoft = amberSoft, amberText = amberText, danger = danger,
+            infoSoft = infoSoft, infoText = infoText
         )
         "GRAPHITE" -> TandemSurfaceTokens(
             ground = Color(0xFF0A1120), card = Color(0xFF141F31), ink = ink,
@@ -261,7 +342,9 @@ private fun darkSurfaceTokens(accent: String): TandemSurfaceTokens {
             chip = Color(0xFF1A2940),
             // Preview cascade would keep OCEAN blue here; use graphite's own sky tone instead.
             primarySoft = Color(0xFF8FB8DD).copy(alpha = .16f),
-            mintSoft = mintSoft, dangerSoft = dangerSoft
+            mintSoft = mintSoft, dangerSoft = dangerSoft,
+            amberSoft = amberSoft, amberText = amberText, danger = danger,
+            infoSoft = infoSoft, infoText = infoText
         )
         "EMBER" -> TandemSurfaceTokens(
             ground = Color(0xFF1C0D06), card = Color(0xFF2C170C), ink = ink,
@@ -269,7 +352,9 @@ private fun darkSurfaceTokens(accent: String): TandemSurfaceTokens {
             navy = Color(0xFF3D1E0E), nav = Color(0xFF26130A).copy(alpha = .94f),
             chip = Color(0xFF3A2012),
             primarySoft = Color(0xFFFF9A56).copy(alpha = .15f),
-            mintSoft = mintSoft, dangerSoft = dangerSoft
+            mintSoft = mintSoft, dangerSoft = dangerSoft,
+            amberSoft = amberSoft, amberText = amberText, danger = danger,
+            infoSoft = infoSoft, infoText = infoText
         )
         else -> TandemSurfaceTokens(
             ground = Color(0xFF071627), card = Color(0xFF0D2138), ink = ink,
@@ -277,7 +362,9 @@ private fun darkSurfaceTokens(accent: String): TandemSurfaceTokens {
             navy = Color(0xFF0A2C4E), nav = Color(0xFF0A1C30).copy(alpha = .94f),
             chip = Color(0xFF122C47),
             primarySoft = Color(0xFF3EC5F7).copy(alpha = .14f),
-            mintSoft = mintSoft, dangerSoft = dangerSoft
+            mintSoft = mintSoft, dangerSoft = dangerSoft,
+            amberSoft = amberSoft, amberText = amberText, danger = danger,
+            infoSoft = infoSoft, infoText = infoText
         )
     }
 }
@@ -335,42 +422,50 @@ fun TandemTheme(settings: TandemSettings?, content: @Composable () -> Unit) {
 /**
  * The type scale, from the preview.
  *
- * <p>The preview sets Plus Jakarta Sans with heavy weights throughout: 800 for headlines, page
- * titles, section heads, buttons and letter-spaced labels; 700 for row and card titles and chips;
- * 600 for body and meta text. No font is bundled, so [FontFamily.Default] carries the same weight
- * and tracking structure. Tracking is negative on the large sizes (the preview's -0.02em to
- * -0.03em) and positive on the small uppercase labels (0.1em to 0.12em, applied at the call site
- * for section labels).
+ * <p>Preview scale, applied across every palette: hero 28/34, screen title 24/30, card title
+ * 17/23, body 15.5/22, secondary 13.5/19, label 12/16 and bottom nav 11/14, with tabular
+ * figures throughout so times and totals align. No font is bundled, so [FontFamily.Default]
+ * carries the weight and tracking structure (800 headlines/buttons, 700 titles/labels, 600 row
+ * titles, 500 body/secondary).
  */
-private fun tandemTypography(): Typography {
+internal fun tandemTypography(): Typography {
     fun style(size: Double, lineHeight: Double, weight: FontWeight, tracking: Double = 0.0) = TextStyle(
         fontFamily = FontFamily.Default,
         fontWeight = weight,
         fontSize = size.sp,
         lineHeight = lineHeight.sp,
-        letterSpacing = tracking.sp
+        letterSpacing = tracking.sp,
+        // Tabular figures so times, totals and counts line up in columns.
+        fontFeatureSettings = "tnum"
     )
     return Typography(
-        // Stat-card percentage (40px/800, -0.03em) and page titles (26–27px/800, -0.025em).
-        displayLarge = style(36.0, 38.0, FontWeight.ExtraBold, -1.0),
-        displayMedium = style(29.0, 33.0, FontWeight.ExtraBold, -0.7),
-        displaySmall = style(25.0, 29.0, FontWeight.ExtraBold, -0.6),
-        headlineLarge = style(24.0, 28.0, FontWeight.ExtraBold, -0.55),
-        // Hero headline (25px/800, -0.02em, line-height 1.18).
-        headlineMedium = style(22.0, 26.0, FontWeight.ExtraBold, -0.44),
-        headlineSmall = style(20.0, 24.0, FontWeight.Bold, -0.3),
-        // Sheet title (19px) and section head / greeting (17px).
-        titleLarge = style(17.0, 21.0, FontWeight.Bold, -0.2),
-        titleMedium = style(15.5, 20.0, FontWeight.Bold, -0.12),
-        titleSmall = style(14.0, 18.0, FontWeight.Bold),
-        // Field text (15px/600), row titles and body (13–13.5px/600–700), meta (11.5–12.5px/600).
-        bodyLarge = style(14.0, 20.0, FontWeight.SemiBold),
-        bodyMedium = style(13.0, 18.0, FontWeight.Medium),
-        bodySmall = style(12.0, 16.0, FontWeight.Medium),
-        // Buttons (13.5px/800), chips (12.5px/700), uppercase labels (11px/800).
-        labelLarge = style(13.0, 17.0, FontWeight.Bold),
-        labelMedium = style(12.0, 15.0, FontWeight.SemiBold),
-        labelSmall = style(10.5, 13.0, FontWeight.Bold, 0.5)
+        // Hero (28/34, 800).
+        displayLarge = style(28.0, 34.0, FontWeight.ExtraBold, -0.56),
+        // Screen title (24/30, 800).
+        displayMedium = style(24.0, 30.0, FontWeight.ExtraBold, -0.24),
+        // Hero-card headline / stat value (21/27, 800).
+        displaySmall = style(21.0, 27.0, FontWeight.ExtraBold, -0.21),
+        headlineLarge = style(24.0, 30.0, FontWeight.ExtraBold, -0.24),
+        // Now-card headline (20/25, 800).
+        headlineMedium = style(20.0, 25.0, FontWeight.ExtraBold, -0.2),
+        // Card title (17/23, 700).
+        headlineSmall = style(17.0, 23.0, FontWeight.Bold),
+        titleLarge = style(17.0, 23.0, FontWeight.Bold),
+        // Row title (15.5/21, 600).
+        titleMedium = style(15.5, 21.0, FontWeight.SemiBold),
+        titleSmall = style(14.0, 19.0, FontWeight.Bold),
+        // Body (15.5/22).
+        bodyLarge = style(15.5, 22.0, FontWeight.Medium),
+        // Secondary (13.5/19, 500).
+        bodyMedium = style(13.5, 19.0, FontWeight.Medium),
+        // Meta / caption (12.5/17, 500).
+        bodySmall = style(12.5, 17.0, FontWeight.Medium),
+        // Button (15/20, 800).
+        labelLarge = style(15.0, 20.0, FontWeight.ExtraBold),
+        // Label (12/16, 700).
+        labelMedium = style(12.0, 16.0, FontWeight.Bold),
+        // Bottom nav / badge (11/14, 700).
+        labelSmall = style(11.0, 14.0, FontWeight.Bold, 0.44)
     )
 }
 
@@ -378,7 +473,7 @@ private fun tandemTypography(): Typography {
  * The shape scale.
  *
  * <p>Extra-small is the tag chip, small the icon tile, medium fields and segmented tracks, large
- * the 20dp card, and extra-large the hero band, floating nav and sheets.
+ * the 16dp card, and extra-large the hero band, floating nav and sheets.
  */
 private fun tandemShapes() = Shapes(
     extraSmall = RoundedCornerShape(TandemRadii.tag),
@@ -482,7 +577,10 @@ fun rememberTandemDialogContext(): android.content.Context {
         "VIOLET" to false -> R.style.TandemDialogLightViolet
         "GRAPHITE" to true -> R.style.TandemDialogDarkGraphite
         "GRAPHITE" to false -> R.style.TandemDialogLightGraphite
-        // No EMBER dialog style exists yet, so ember falls back to the OCEAN dialog theme.
+        "EMBER" to true -> R.style.TandemDialogDarkEmber
+        "EMBER" to false -> R.style.TandemDialogLightEmber
+        "INDIGO_DUSK" to true -> R.style.TandemDialogDarkIndigoDusk
+        "INDIGO_DUSK" to false -> R.style.TandemDialogLightIndigoDusk
         else -> if (appearance.isDark) R.style.TandemDialogDarkOcean else R.style.TandemDialogLightOcean
     }
     return remember(context, style) {
@@ -507,28 +605,29 @@ internal fun tandemColorScheme(appearance: TandemAppearance) = run {
 
     val background = backgroundColor(appearance, tokens)
     val surface = if (gradientMode) Color(0xFF16233F).copy(alpha = .92f) else tokens.card
-    val surfaceLow = if (dark) surface.lighter(.04f) else tokens.card
+    val surfaceLow = tokens.raised ?: if (dark) surface.lighter(.04f) else tokens.card
     val surfaceContainer = if (dark) surface.lighter(.075f) else tokens.chip
     val surfaceHigh = if (dark) surface.lighter(.115f) else tokens.chip.lighter(.45f)
     val surfaceHighest = if (dark) surface.lighter(.16f) else tokens.chip.lighter(.25f)
 
-    val primary = if (dark) palette.primary.lighter(.30f) else palette.primary
+    val primary = tokens.primaryOverride ?: if (dark) palette.primary.lighter(.30f) else palette.primary
     val secondary = if (dark) palette.secondary.lighter(.42f) else palette.secondary
     val tertiary = if (dark) palette.tertiary.lighter(.20f) else palette.tertiary
 
     base.copy(
         primary = primary,
-        onPrimary = readableOn(primary),
+        onPrimary = tokens.onPrimaryOverride ?: readableOn(primary),
         primaryContainer = tokens.primarySoft,
-        onPrimaryContainer = if (dark) Color(0xFFF2F6FF) else palette.primary.darker(.62f),
+        onPrimaryContainer = tokens.softText ?: if (dark) Color(0xFFF2F6FF) else palette.primary.darker(.62f),
         secondary = secondary,
         onSecondary = readableOn(secondary),
         secondaryContainer = tokens.chip,
         onSecondaryContainer = if (dark) Color(0xFFE4F3FF) else palette.secondary.darker(.62f),
         tertiary = tertiary,
         onTertiary = readableOn(tertiary),
-        tertiaryContainer = tokens.mintSoft,
-        onTertiaryContainer = if (dark) tertiary.lighter(.55f) else palette.tertiary.darker(.66f),
+        // Tertiary container is the information surface: teal soft fill, teal text.
+        tertiaryContainer = tokens.infoSoft,
+        onTertiaryContainer = tokens.infoText,
         background = background,
         onBackground = tokens.ink,
         surface = surface,
@@ -544,10 +643,11 @@ internal fun tandemColorScheme(appearance: TandemAppearance) = run {
         surfaceContainerHighest = surfaceHighest,
         outline = tokens.faint,
         outlineVariant = tokens.hair,
-        error = if (dark) Color(0xFFFF8A8E) else Color(0xFFE5484D),
+        // Red is reserved for stop/danger; amber (now/due soon) lives in the surface tokens.
+        error = tokens.danger,
         errorContainer = tokens.dangerSoft,
-        onError = if (dark) Color(0xFF690005) else Color.White,
-        onErrorContainer = if (dark) Color(0xFFFFDAD6) else Color(0xFF410002),
+        onError = readableOn(tokens.danger),
+        onErrorContainer = tokens.danger,
         inverseSurface = if (dark) Color(0xFFE8E1F1) else Color(0xFF2B2D36),
         inverseOnSurface = if (dark) Color(0xFF2B2D36) else Color(0xFFF4F1FA),
         inversePrimary = if (dark) palette.primary.lighter(.34f) else palette.primary.lighter(.62f),
@@ -557,9 +657,10 @@ internal fun tandemColorScheme(appearance: TandemAppearance) = run {
 }
 
 internal fun tandemSpacing(compact: Boolean) = if (compact) {
-    TandemSpacing(pagePadding = 15.dp, pageGap = 11.dp, cardPadding = 15.dp)
+    TandemSpacing(pagePadding = 16.dp, pageGap = 10.dp, cardPadding = 14.dp, rowGap = 8.dp)
 } else {
-    TandemSpacing(pagePadding = 18.dp, pageGap = 12.dp, cardPadding = 16.dp)
+    // Preview grid: 20dp screen margin, 16dp card padding, 12dp between cards, 8dp in rows.
+    TandemSpacing(pagePadding = 20.dp, pageGap = 12.dp, cardPadding = 16.dp, rowGap = 8.dp)
 }
 
 internal fun tandemElevation(compact: Boolean) = if (compact) {
@@ -574,7 +675,7 @@ internal fun tandemElevation(compact: Boolean) = if (compact) {
  * <p>Uses the relative luminance of the colour rather than a fixed lightness threshold, so the
  * accent tones all end up with the correct contrast.
  */
-private fun readableOn(color: Color): Color {
+internal fun readableOn(color: Color): Color {
     fun linear(channel: Float) =
         if (channel <= .04045f) channel / 12.92f else ((channel + .055f) / 1.055f).toDouble().pow(2.4).toFloat()
     val luminance = .2126f * linear(color.red) + .7152f * linear(color.green) + .0722f * linear(color.blue)

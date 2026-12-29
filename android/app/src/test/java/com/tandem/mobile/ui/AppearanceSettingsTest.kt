@@ -4,6 +4,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import org.junit.Test
 
 class AppearanceSettingsTest {
@@ -30,7 +32,7 @@ class AppearanceSettingsTest {
         assertTrue(resolved.compact)
         assertTrue(resolved.reduceMotion)
         assertFalse(resolveAppearance("LIGHT", "invalid", "invalid", false, false, false).compact)
-        assertEquals("OCEAN", resolveAppearance("LIGHT", null, null, false, false, false).accent)
+        assertEquals("INDIGO_DUSK", resolveAppearance("LIGHT", null, null, false, false, false).accent)
     }
 
     @Test fun topBarThemeShortcutCyclesEverySupportedMode() {
@@ -84,18 +86,89 @@ class AppearanceSettingsTest {
         assertTrue(compact.cardPadding < standard.cardPadding)
     }
 
-    @Test fun fourApprovedColorPresetsProduceDistinctPrimaryAccentsInLightAndDark() {
-        val presets = listOf("OCEAN", "SAGE", "VIOLET", "GRAPHITE")
+    @Test fun indigoDuskIsAddedWithoutRemovingPreviousPresetsOrOverridingSavedChoices() {
+        // Addition, not replacement: every previous theme stays selectable.
+        assertEquals(
+            listOf("INDIGO_DUSK", "OCEAN", "SAGE", "VIOLET", "GRAPHITE", "EMBER"),
+            TandemAccentPresets
+        )
+        // A saved choice is preserved exactly, Ocean included.
+        TandemAccentPresets.forEach { preset ->
+            assertEquals(preset, resolveAppearance("LIGHT", preset, "CLOUD", false, false, false).accent)
+            assertEquals(preset, normalizeAccent(preset.lowercase()))
+        }
+        // No saved choice (new install / unknown value) starts on Indigo Dusk.
+        assertEquals(DEFAULT_TANDEM_ACCENT, resolveAppearance("LIGHT", null, null, false, false, false).accent)
+        assertEquals(DEFAULT_TANDEM_ACCENT, normalizeAccent("invalid"))
+        assertEquals("Indigo Dusk", appearanceAccentLabel("INDIGO_DUSK"))
+        assertEquals("Ocean", appearanceAccentLabel("OCEAN"))
+        assertEquals("Ember", appearanceAccentLabel("EMBER"))
+    }
+
+    @Test fun indigoDuskSchemeUsesExactPreviewTokensInLightAndDark() {
+        val light = tandemColorScheme(resolveAppearance("LIGHT", "INDIGO_DUSK", "CLOUD", false, false, false))
+        assertEquals(Color(0xFFF4F5FA), light.background)
+        assertEquals(Color(0xFFFFFFFF), light.surface)
+        assertEquals(Color(0xFF1B1D33), light.onSurface)
+        assertEquals(Color(0xFF5B5E7A), light.onSurfaceVariant)
+        assertEquals(Color(0xFF4F46E5), light.primary)
+        assertEquals(Color(0xFFFFFFFF), light.onPrimary)
+        assertEquals(Color(0xFFE4E4FB), light.primaryContainer)
+        assertEquals(Color(0xFF3730A3), light.onPrimaryContainer)
+        assertEquals(Color(0xFFDEE0F0), light.outlineVariant)
+        assertEquals(Color(0xFFECECF6), light.surfaceVariant)
+        assertEquals(Color(0xFFB42318), light.error)
+        assertEquals(Color(0xFFFDECEA), light.errorContainer)
+        assertEquals(Color(0xFFDDF3F0), light.tertiaryContainer)
+        assertEquals(Color(0xFF0F5B4D), light.onTertiaryContainer)
+
+        val dark = tandemColorScheme(resolveAppearance("DARK", "INDIGO_DUSK", "CLOUD", false, false, false))
+        assertEquals(Color(0xFF10101F), dark.background)
+        assertEquals(Color(0xFF1C1C31), dark.surface)
+        assertEquals(Color(0xFF25253F), dark.surfaceContainerLow)
+        assertEquals(Color(0xFFEEF0FF), dark.onSurface)
+        assertEquals(Color(0xFFB0B3D6), dark.onSurfaceVariant)
+        assertEquals(Color(0xFFA5B4FC), dark.primary)
+        assertEquals(Color(0xFF1E1B4B), dark.onPrimary)
+        assertEquals(Color(0xFF2A2A52), dark.primaryContainer)
+        assertEquals(Color(0xFFC7D2FE), dark.onPrimaryContainer)
+        assertEquals(Color(0xFF313152), dark.outlineVariant)
+        assertEquals(Color(0xFF262642), dark.surfaceVariant)
+        assertEquals(Color(0xFFF3A79E), dark.error)
+        assertEquals(Color(0xFF3D2320), dark.errorContainer)
+        assertEquals(Color(0xFF173A34), dark.tertiaryContainer)
+        assertEquals(Color(0xFF8FE0CE), dark.onTertiaryContainer)
+    }
+
+    @Test fun typographyAndSpacingFollowPreviewScaleAcrossThemes() {
+        val type = tandemTypography()
+        assertEquals(28.sp, type.displayLarge.fontSize); assertEquals(34.sp, type.displayLarge.lineHeight)
+        assertEquals(24.sp, type.headlineLarge.fontSize); assertEquals(30.sp, type.headlineLarge.lineHeight)
+        assertEquals(15.5.sp, type.bodyLarge.fontSize); assertEquals(22.sp, type.bodyLarge.lineHeight)
+        assertEquals(12.sp, type.labelMedium.fontSize); assertEquals(16.sp, type.labelMedium.lineHeight)
+        assertEquals(11.sp, type.labelSmall.fontSize); assertEquals(14.sp, type.labelSmall.lineHeight)
+        assertEquals("tnum", type.bodyLarge.fontFeatureSettings)
+        val spacing = tandemSpacing(false)
+        assertEquals(20.dp, spacing.pagePadding)
+        assertEquals(16.dp, spacing.cardPadding)
+        assertEquals(12.dp, spacing.pageGap)
+        assertEquals(8.dp, spacing.rowGap)
+        assertEquals(48.dp, spacing.minTouchTarget)
+        assertEquals(42.dp, spacing.iconTile)
+    }
+
+    @Test fun sixApprovedColorPresetsProduceDistinctPrimaryAccentsInLightAndDark() {
+        val presets = TandemAccentPresets
         val light = presets.map { tandemColorScheme(resolveAppearance("LIGHT", it, "CLOUD", false, false, false)).primary }
         val dark = presets.map { tandemColorScheme(resolveAppearance("DARK", it, "CLOUD", false, false, false)).primary }
-        assertEquals(4, light.toSet().size)
-        assertEquals(4, dark.toSet().size)
+        assertEquals(6, light.toSet().size)
+        assertEquals(6, dark.toSet().size)
         assertTrue(tandemColorScheme(resolveAppearance("GRADIENT", "GRAPHITE", "CLOUD", false, false, false)).primary !=
             tandemColorScheme(resolveAppearance("GRADIENT", "OCEAN", "CLOUD", false, false, false)).primary)
     }
 
     @Test fun allPresetsProvideDistinctSemanticSurfacesAndReadableActionColors() {
-        val presets = listOf("OCEAN", "SAGE", "VIOLET", "GRAPHITE")
+        val presets = TandemAccentPresets
         presets.forEach { preset ->
             listOf("LIGHT", "DARK", "GRADIENT", "SYSTEM").forEach { mode ->
                 val scheme = tandemColorScheme(resolveAppearance(mode, preset, "CLOUD", false, false, systemDark = mode == "SYSTEM"))

@@ -124,7 +124,9 @@ data class TokenState(val accessToken: String, val refreshToken: String, val acc
 
 data class DeviceAppearance(
     val theme: String = "SYSTEM",
-    val accent: String = "OCEAN",
+    // Default for a device with no saved appearance only. A saved accent in the stored
+    // JSON (Ocean included) is read back exactly as the user chose it.
+    val accent: String = "INDIGO_DUSK",
     val background: String = "CLOUD",
     val compact: Boolean = false,
     val reduceMotion: Boolean = false
