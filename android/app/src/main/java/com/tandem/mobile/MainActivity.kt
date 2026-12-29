@@ -1735,7 +1735,7 @@ private fun todayPriorityRank(task: TaskDto, today: LocalDate): Triple<Int, Int,
                     Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.ExtraBold,
-                    color = Color(0xFF3A2703),
+                    color = tokens.onAmberFill,
                     maxLines = 1
                 )
             }
@@ -2072,7 +2072,7 @@ private fun todayPriorityRank(task: TaskDto, today: LocalDate): Triple<Int, Int,
                 "$rank",
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.ExtraBold,
-                color = if (rank == 1) Color(0xFF3A2703) else tokens.muted
+                color = if (rank == 1) tokens.onAmberFill else tokens.muted
             )
         }
         IconButton(onClick = onComplete, enabled = task.canEdit, modifier = Modifier.size(48.dp)) {
@@ -2297,6 +2297,7 @@ private fun todayClassesLabel(overview: OverviewDto): String {
 
 @Composable private fun ModuleSummaryStrip(title: String, stats: List<Pair<String, String>>) {
     if (stats.isEmpty()) return
+    val tokens = rememberTandemSurfaceTokens()
     // Preview KPI row: navy tiles with a sky icon, big value and uppercase label.
     Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
         SectionTitle(title)
@@ -2323,9 +2324,9 @@ private fun todayClassesLabel(overview: OverviewDto): String {
                         label = label,
                         modifier = Modifier.weight(1f),
                         accent = when (index.mod(3)) {
-                            0 -> Color(0xFF48CBF9)
-                            1 -> Color(0xFF2EE6A8)
-                            else -> Color(0xFF9B8CFF)
+                            0 -> MaterialTheme.colorScheme.secondary
+                            1 -> MaterialTheme.colorScheme.tertiary
+                            else -> tokens.amberFill
                         }
                     )
                 }
@@ -2345,8 +2346,9 @@ private fun todayClassesLabel(overview: OverviewDto): String {
         label = "dailyProgress"
     )
     // Preview stat card: deep navy, huge percent, gradient bar, three mini tiles.
+    val tokens = rememberTandemSurfaceTokens()
     Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(TandemDeepNavy)
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(tokens.navy)
             .padding(horizontal = 19.dp, vertical = 18.dp),
         verticalArrangement = Arrangement.spacedBy(13.dp)
     ) {
@@ -2359,7 +2361,7 @@ private fun todayClassesLabel(overview: OverviewDto): String {
                             summary.dueTodayCompletionPercent.coerceIn(0, 100).toLong(),
                             style = MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.Bold, color = Color.White)
                         )
-                        Text("%", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = Color(0xFF48CBF9))
+                        Text("%", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.secondary)
                     }
                 }
                 Text(
@@ -2376,7 +2378,7 @@ private fun todayClassesLabel(overview: OverviewDto): String {
             ) {
                 Box(
                     Modifier.fillMaxWidth(ringProgress.coerceIn(0f, 1f)).fillMaxHeight().clip(CircleShape)
-                        .background(Brush.horizontalGradient(listOf(Color(0xFF48CBF9), Color(0xFF2EE6A8))))
+                        .background(Brush.horizontalGradient(listOf(MaterialTheme.colorScheme.secondary, MaterialTheme.colorScheme.tertiary)))
                 )
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
@@ -2393,7 +2395,7 @@ private fun todayClassesLabel(overview: OverviewDto): String {
                 .border(1.dp, Color.White.copy(alpha = .10f), RoundedCornerShape(14.dp))
                 .padding(horizontal = 12.dp, vertical = 9.dp)
         ) {
-            Icon(Icons.Default.NotificationsActive, null, tint = Color(0xFF48CBF9), modifier = Modifier.size(17.dp))
+            Icon(Icons.Default.NotificationsActive, null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(17.dp))
             Text("${data.unreadNotifications} unread notifications", style = MaterialTheme.typography.labelLarge, color = Color.White)
         }
     }
@@ -2402,6 +2404,7 @@ private fun todayClassesLabel(overview: OverviewDto): String {
 
 @Composable private fun DashboardCountTile(label: String, value: Long, modifier: Modifier = Modifier, warning: Boolean = false) {
     // Mini tile inside the navy stat card (preview `.stat-mini`).
+    val tokens = rememberTandemSurfaceTokens()
     Column(
         modifier.clip(RoundedCornerShape(15.dp))
             .background(Color.White.copy(alpha = .09f))
@@ -2413,7 +2416,7 @@ private fun todayClassesLabel(overview: OverviewDto): String {
             value,
             style = MaterialTheme.typography.titleMedium.copy(
                 fontWeight = FontWeight.Bold,
-                color = if (warning) Color(0xFFFF8A8E) else Color.White
+                color = if (warning) tokens.amberFill else Color.White
             )
         )
         Text(label, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = Color.White.copy(alpha = .62f), maxLines = 1)
@@ -2423,24 +2426,25 @@ private fun todayClassesLabel(overview: OverviewDto): String {
 
 @Composable private fun DashboardFocusSummary(data: OverviewDto, canStart: Boolean, onStart: () -> Unit) {
     val current = data.currentFocus
-    // Indigo focus strip, echoing the Focus screen inside Today.
+    val tokens = rememberTandemSurfaceTokens()
+    // Hero-gradient focus strip, echoing the Focus screen inside Today.
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
-            .background(Brush.linearGradient(listOf(Color(0xFF17135F), Color(0xFF262190), Color(0xFF4B3FD1))))
+            .background(rememberTandemHeroBrush())
             .padding(horizontal = 16.dp, vertical = 15.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(13.dp)
     ) {
         Box(Modifier.size(46.dp).clip(RoundedCornerShape(15.dp)).background(Color.White.copy(alpha = .16f)), contentAlignment = Alignment.Center) {
-            Icon(Icons.Default.CenterFocusStrong, null, tint = Color(0xFF7DD8FA), modifier = Modifier.size(24.dp))
+            Icon(Icons.Default.CenterFocusStrong, null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(24.dp))
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text("TODAY'S FOCUS", style = MaterialTheme.typography.labelSmall, color = Color(0xFF9B8CFF), fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+            Text("TODAY'S FOCUS", style = MaterialTheme.typography.labelSmall, color = tokens.heroKicker, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
             Text(current?.taskTitle ?: current?.type?.replace('_', ' ')?.lowercase()?.replaceFirstChar { it.uppercase() } ?: "${data.focusMinutes} minutes focused", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             Text(if (current != null) "Session in progress · ${formatFocusClock(focusClock(current, Instant.now()).elapsedSeconds)} elapsed" else "${data.focusMinutes} min · ${if (data.focusMinutes == 0L) "Ready when you are" else "Keep your momentum"}", style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = .78f))
         }
         if (canStart && current == null) FilledIconButton(onClick = onStart) { Icon(Icons.Default.PlayArrow, "Start a focus session") }
-        else if (current != null) Icon(Icons.Default.Timelapse, null, tint = Color(0xFF2EE6A8))
+        else if (current != null) Icon(Icons.Default.Timelapse, null, tint = MaterialTheme.colorScheme.tertiary)
     }
 }
 
@@ -2491,8 +2495,8 @@ private fun todayClassesLabel(overview: OverviewDto): String {
                                         Modifier.fillMaxWidth(.72f).height((96.dp * trendFraction(value, maxValue)).coerceAtLeast(4.dp))
                                             .clip(RoundedCornerShape(topStart = 9.dp, topEnd = 9.dp, bottomStart = 5.dp, bottomEnd = 5.dp))
                                             .background(
-                                                if (value == maxValue && maxValue > 0) Brush.verticalGradient(listOf(Color(0xFF2EE6A8), MaterialTheme.colorScheme.tertiary))
-                                                else Brush.verticalGradient(listOf(Color(0xFF48CBF9), MaterialTheme.colorScheme.primary))
+                                                if (value == maxValue && maxValue > 0) Brush.verticalGradient(listOf(MaterialTheme.colorScheme.tertiary, MaterialTheme.colorScheme.tertiary))
+                                                else Brush.verticalGradient(listOf(MaterialTheme.colorScheme.secondary, MaterialTheme.colorScheme.primary))
                                             )
                                     )
                                 }

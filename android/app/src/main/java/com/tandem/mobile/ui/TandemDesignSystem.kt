@@ -207,6 +207,8 @@ internal data class TandemSurfaceTokens(
     val amberSoft: Color = Color(0xFFFEF0D6),
     val amberText: Color = Color(0xFF7C4A03),
     val amberFill: Color = Color(0xFFF2B544),
+    /** Dark text on [amberFill]; amber never carries white text (preview). */
+    val onAmberFill: Color = Color(0xFF3A2703),
     val danger: Color = Color(0xFFB42318),
     val infoSoft: Color = Color(0xFFDDF3F0),
     val infoText: Color = Color(0xFF0F5B4D),
