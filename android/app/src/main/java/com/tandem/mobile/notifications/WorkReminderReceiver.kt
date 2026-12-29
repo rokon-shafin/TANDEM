@@ -63,14 +63,13 @@ class WorkReminderReceiver : BroadcastReceiver() {
                 WorkAlarmPlaybackService.stop(context)
             }
             ACTION_OPEN -> {
+                // Legacy broadcast form only: Android 12+ blocks startActivity
+                // from a notification broadcast, so Open/content now use a
+                // PendingIntent.getActivity straight to MainActivity, which
+                // stops the alarm via EXTRA_STOP_WORK_ALARM.
                 WorkAlarmPlaybackService.stop(context)
                 NotificationManagerCompat.from(context)
                     .cancel(workReminderNotificationId(itemKey, phase))
-                context.startActivity(
-                    Intent(context, MainActivity::class.java).apply {
-                        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-                    }
-                )
             }
             ACTION_DONE -> {
                 WorkAlarmPlaybackService.stop(context)
@@ -133,7 +132,7 @@ class WorkReminderReceiver : BroadcastReceiver() {
             context.getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
         }
         val (headline, message) = workReminderMessage(reminder.phase, reminder.title, reminder.beforeMinutes)
-        val open = actionPendingIntent(context, reminder, ACTION_OPEN, 0)
+        val open = openPendingIntent(context, reminder)
         val snooze = actionPendingIntent(context, reminder, ACTION_SNOOZE, 1)
         val done = actionPendingIntent(context, reminder, ACTION_DONE, 2)
         val builder = NotificationCompat.Builder(context, channelId)
@@ -157,9 +156,7 @@ class WorkReminderReceiver : BroadcastReceiver() {
             // (needs USE_FULL_SCREEN_INTENT; Settings guides the grant).
             val fullScreen = PendingIntent.getActivity(
                 context, workReminderRequestCode(reminder.itemKey, reminder.phase) + 9,
-                Intent(context, MainActivity::class.java).apply {
-                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-                },
+                openIntent(context, reminder),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
             builder.setFullScreenIntent(fullScreen, true)
@@ -177,6 +174,26 @@ class WorkReminderReceiver : BroadcastReceiver() {
             android.util.Log.w("TandemWorkReminder", "alert_unavailable type=${it.javaClass.simpleName}")
         }
     }
+
+    private fun openIntent(context: Context, reminder: StoredWorkReminder): Intent =
+        Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                Intent.FLAG_ACTIVITY_SINGLE_TOP
+            workReminderOpenExtras(reminder.itemKey, reminder.phase).forEach { (key, value) ->
+                when (value) {
+                    is Boolean -> putExtra(key, value)
+                    is String -> putExtra(key, value)
+                }
+            }
+        }
+
+    private fun openPendingIntent(context: Context, reminder: StoredWorkReminder): PendingIntent =
+        PendingIntent.getActivity(
+            context,
+            workReminderRequestCode(reminder.itemKey, reminder.phase),
+            openIntent(context, reminder),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
 
     private fun actionPendingIntent(
         context: Context,
@@ -208,6 +225,14 @@ class WorkReminderReceiver : BroadcastReceiver() {
         const val EXTRA_TITLE = "work_reminder_title"
         const val EXTRA_SOUND = "work_reminder_sound"
         const val EXTRA_VIBRATION = "work_reminder_vibration"
+
+        /** Extras MainActivity needs to stop the alarm sound on Open/tap. */
+        internal fun workReminderOpenExtras(itemKey: String, phase: WorkReminderPhase): Map<String, Any> =
+            mapOf(
+                MainActivity.EXTRA_STOP_WORK_ALARM to true,
+                EXTRA_ITEM_KEY to itemKey,
+                EXTRA_PHASE to phase.name,
+            )
 
         /** One channel per sound: a channel's sound is immutable once created. */
         internal fun channelIdFor(choice: NotificationSoundChoice): String =
