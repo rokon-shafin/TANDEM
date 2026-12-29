@@ -134,7 +134,20 @@ internal data class AppState(
     val locationHistoryHours: Int = 24,
     val screenTimeDays: List<ScreenTimeDayDto> = emptyList(),
     val screenTimeSubjectId: Long? = null,
-    val screenTimeRangeDays: Int = 7
+    val screenTimeRangeDays: Int = 7,
+    // Last sharing load failure, shown in place instead of an empty state
+    // that looks like "nobody is sharing".
+    val sharingError: String? = null,
+    // People: read-only detail for the selected subject, per category.
+    val peopleSubjectId: Long? = null,
+    val peopleLoading: Boolean = false,
+    val peopleTasks: List<TaskDto> = emptyList(),
+    val peoplePlanner: List<PlannerDto> = emptyList(),
+    val peopleCalendar: List<PlannerDto> = emptyList(),
+    val peopleHabits: List<HabitDto> = emptyList(),
+    val peopleFocus: FocusSummary? = null,
+    val peopleScreenTime: List<ScreenTimeDayDto> = emptyList(),
+    val peopleErrors: Map<String, String> = emptyMap()
 )
 
 internal fun canApplyRemoteSettings(
@@ -156,7 +169,10 @@ internal fun clearWorkspaceCaches(state: AppState): AppState = state.copy(
     notifications = emptyList(), sessions = emptyList(), users = emptyList(), permissions = emptyList(), invitations = emptyList(), createdInvitation = null, featureAccessRows = emptyList(), temporaryPassword = null, temporaryPasswordFor = null,
     sharingMe = null, sharingPermissions = null, liveLocations = emptyList(),
     locationHistory = emptyList(), locationHistorySubjectId = null,
-    screenTimeDays = emptyList(), screenTimeSubjectId = null
+    screenTimeDays = emptyList(), screenTimeSubjectId = null, sharingError = null,
+    peopleSubjectId = null, peopleLoading = false, peopleTasks = emptyList(),
+    peoplePlanner = emptyList(), peopleCalendar = emptyList(), peopleHabits = emptyList(),
+    peopleFocus = null, peopleScreenTime = emptyList(), peopleErrors = emptyMap()
 )
 
 internal fun preserveServerAppearance(edited: SettingsDto, server: SettingsDto): SettingsDto = edited.copy(
@@ -228,7 +244,14 @@ internal class AppViewModel(private val repository: WorkspaceRepository, private
                     is AuthenticationAttempt.Success -> {
                         AuthDiagnostics.complete(attemptSpan)
                         val user = attempt.value.user
-                        if (mutable.value.accountId != user.id || !mutable.value.signedIn) invalidateAccountSettings()
+                        if (mutable.value.accountId != user.id || !mutable.value.signedIn) {
+                            invalidateAccountSettings()
+                            // Same phone, different account: never carry the
+                            // previous account's tasks/sharing/people state
+                            // into this session, even briefly.
+                            mutable.value = clearWorkspaceCaches(mutable.value)
+                                .copy(moduleAccess = emptyMap())
+                        }
                         mutable.value = mutable.value.copy(signedIn = true, authenticating = false, accountId = user.id,
                             displayName = user.displayName, role = user.role, timezone = user.timezone, mustChangePassword = user.mustChangePassword,
                             accessLoaded = false, loading = true, error = null, module = "Today", navigationModule = "Today", settings = null,
@@ -508,12 +531,19 @@ internal class AppViewModel(private val repository: WorkspaceRepository, private
     // stop the device-side service/worker to match what the server saved.
 
     fun setSharingConsent(locationEnabled: Boolean, screenTimeEnabled: Boolean) = work {
+        val accountId = mutable.value.accountId
         val saved = repository.updateSharingConsent(locationEnabled, screenTimeEnabled)
-        val me = mutable.value.sharingMe
-        mutable.value = mutable.value.copy(
-            sharingMe = me?.copy(consent = saved)
-                ?: runCatching { repository.sharingMe() }.getOrNull()
-        )
+        // Re-read sharing/me so "who can see me" is fresh, and never copy
+        // consent onto a previous account's cached sharingMe.
+        val fresh = runCatching { repository.sharingMe() }.getOrNull()
+            ?.takeIf { it.userId == accountId }
+        val me = mutable.value.sharingMe?.takeIf { it.userId == accountId }
+        if (mutable.value.accountId == accountId) {
+            mutable.value = mutable.value.copy(
+                sharingMe = fresh ?: me?.copy(consent = saved),
+                sharingError = null
+            )
+        }
         notify(
             when {
                 locationEnabled && screenTimeEnabled -> "Location and screen-time sharing are on."
@@ -523,38 +553,59 @@ internal class AppViewModel(private val repository: WorkspaceRepository, private
             },
             ToastTone.Success
         )
-        if (mutable.value.navigationModule == "Location") {
+        if (mutable.value.navigationModule == "Location" && mutable.value.accountId == accountId) {
             mutable.value = mutable.value.copy(liveLocations = repository.liveLocations())
         }
     }
 
     fun refreshSharingMe() {
+        val accountId = mutable.value.accountId ?: return
         viewModelScope.launch {
-            runCatching { repository.sharingMe() }.getOrNull()?.let { me ->
-                if (mutable.value.signedIn) mutable.value = mutable.value.copy(sharingMe = me)
+            try {
+                val me = repository.sharingMe()
+                if (mutable.value.signedIn && mutable.value.accountId == accountId &&
+                    me.userId == accountId
+                ) {
+                    mutable.value = mutable.value.copy(sharingMe = me, sharingError = null)
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                if (mutable.value.accountId == accountId) {
+                    mutable.value = mutable.value.copy(
+                        sharingError = "Sharing choices could not be loaded. " +
+                            requestErrorMessage(failure)
+                    )
+                }
             }
         }
     }
 
     private var livePollInFlight = false
 
-    /** Silent 10-second poll for the map; never touches the global spinner. */
+    /** 10-second poll for the map; failures surface in place, not as empty. */
     fun pollLiveLocations() {
         if (livePollInFlight || !mutable.value.signedIn) return
+        val accountId = mutable.value.accountId
         livePollInFlight = true
         viewModelScope.launch {
             try {
                 val live = repository.liveLocations()
-                // Skip the whole-state copy when nothing moved: every copy
-                // recomposes the workspace and the open screen.
-                if (mutable.value.signedIn && live != mutable.value.liveLocations) {
-                    mutable.value = mutable.value.copy(liveLocations = live)
+                if (mutable.value.signedIn && mutable.value.accountId == accountId &&
+                    (live != mutable.value.liveLocations || mutable.value.sharingError != null)
+                ) {
+                    mutable.value = mutable.value.copy(liveLocations = live, sharingError = null)
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
-                // Keep the last known markers; the next poll retries.
                 Log.w("TandemSharing", "live_poll_failed type=${failure.javaClass.simpleName}")
+                if (mutable.value.accountId == accountId) {
+                    mutable.value = mutable.value.copy(
+                        sharingError = "Live locations could not be refreshed. " +
+                            requestErrorMessage(failure)
+                    )
+                }
             } finally {
                 livePollInFlight = false
             }
@@ -562,6 +613,7 @@ internal class AppViewModel(private val repository: WorkspaceRepository, private
     }
 
     fun loadLocationHistory(subjectId: Long, hours: Int) {
+        val accountId = mutable.value.accountId
         mutable.value = mutable.value.copy(
             locationHistorySubjectId = subjectId,
             locationHistoryHours = hours
@@ -569,7 +621,8 @@ internal class AppViewModel(private val repository: WorkspaceRepository, private
         viewModelScope.launch {
             try {
                 val history = repository.locationHistory(subjectId, hours)
-                if (mutable.value.locationHistorySubjectId == subjectId &&
+                if (mutable.value.accountId == accountId &&
+                    mutable.value.locationHistorySubjectId == subjectId &&
                     mutable.value.locationHistoryHours == hours
                 ) {
                     mutable.value = mutable.value.copy(locationHistory = history)
@@ -577,13 +630,19 @@ internal class AppViewModel(private val repository: WorkspaceRepository, private
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
-                mutable.value = mutable.value.copy(locationHistory = emptyList())
-                notify(requestErrorMessage(failure), ToastTone.Error)
+                if (mutable.value.accountId == accountId) {
+                    mutable.value = mutable.value.copy(
+                        locationHistory = emptyList(),
+                        sharingError = requestErrorMessage(failure)
+                    )
+                    notify(requestErrorMessage(failure), ToastTone.Error)
+                }
             }
         }
     }
 
     fun loadScreenTime(subjectId: Long, days: Int) {
+        val accountId = mutable.value.accountId
         mutable.value = mutable.value.copy(
             screenTimeSubjectId = subjectId,
             screenTimeRangeDays = days
@@ -591,16 +650,23 @@ internal class AppViewModel(private val repository: WorkspaceRepository, private
         viewModelScope.launch {
             try {
                 val rows = repository.screenTime(subjectId, days)
-                if (mutable.value.screenTimeSubjectId == subjectId &&
+                if (mutable.value.accountId == accountId &&
+                    mutable.value.screenTimeSubjectId == subjectId &&
                     mutable.value.screenTimeRangeDays == days
                 ) {
-                    mutable.value = mutable.value.copy(screenTimeDays = rows)
+                    mutable.value = mutable.value.copy(screenTimeDays = rows, sharingError = null)
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
-                mutable.value = mutable.value.copy(screenTimeDays = emptyList())
-                notify(requestErrorMessage(failure), ToastTone.Error)
+                if (mutable.value.accountId == accountId) {
+                    mutable.value = mutable.value.copy(
+                        screenTimeDays = emptyList(),
+                        sharingError = "Screen time could not be loaded. " +
+                            requestErrorMessage(failure)
+                    )
+                    notify(requestErrorMessage(failure), ToastTone.Error)
+                }
             }
         }
     }
@@ -618,29 +684,164 @@ internal class AppViewModel(private val repository: WorkspaceRepository, private
     }
 
     fun loadSharingPermissions() = work {
-        mutable.value = mutable.value.copy(
-            sharingPermissions = repository.sharingPermissions(),
-            sharingMe = runCatching { repository.sharingMe() }.getOrNull() ?: mutable.value.sharingMe
-        )
+        val accountId = mutable.value.accountId
+        val permissions = repository.sharingPermissions()
+        val me = runCatching { repository.sharingMe() }.getOrNull()
+            ?.takeIf { it.userId == accountId }
+        if (mutable.value.accountId == accountId) {
+            mutable.value = mutable.value.copy(
+                sharingPermissions = permissions,
+                sharingMe = me ?: mutable.value.sharingMe?.takeIf { it.userId == accountId },
+                sharingError = null
+            )
+        }
     }
 
-    /** Saves one matrix cell immediately; the switch reflects the saved row. */
+    /**
+     * Saves one matrix cell immediately. Direction is viewer -> subject:
+     * [viewerId] receives access to [subjectId]'s [type]. The saved row is
+     * verified against the request so a reversed or dropped save is shown
+     * as an error instead of silently flipping the switch back.
+     */
     fun setSharingPermission(viewerId: Long, subjectId: Long, type: String, allowed: Boolean) = work {
         val saved = repository.updateSharingPermission(viewerId, subjectId, type, allowed)
+        check(
+            saved.viewerId == viewerId && saved.subjectId == subjectId &&
+                saved.type.equals(type, ignoreCase = true) && saved.allowed == allowed
+        ) { "Sharing access was not saved as requested. Reload and try again." }
         val current = mutable.value.sharingPermissions
+        val users = current?.safeUsers().orEmpty()
+        val viewerName = users.firstOrNull { it.id == viewerId }?.safeName() ?: "Viewer"
+        val subjectName = users.firstOrNull { it.id == subjectId }?.safeName() ?: "member"
+        val notice = if (allowed) {
+            "Saved: $viewerName can now view $subjectName's ${sharingTypeLabel(type).lowercase()}."
+        } else {
+            "Saved: $viewerName can no longer view $subjectName's ${sharingTypeLabel(type).lowercase()}."
+        }
         if (current != null) {
             val rows = current.safePermissions().toMutableList()
             val index = rows.indexOfFirst {
-                it.viewerId == viewerId && it.subjectId == subjectId && it.type == type
+                it.viewerId == viewerId && it.subjectId == subjectId &&
+                    it.type.equals(type, ignoreCase = true)
             }
             if (index >= 0) rows[index] = saved else rows += saved
             mutable.value = mutable.value.copy(
                 sharingPermissions = current.copy(permissions = rows),
-                adminNotice = "Sharing access saved."
+                adminNotice = notice
             )
         }
-        runCatching { repository.sharingMe() }.getOrNull()?.let { me ->
-            mutable.value = mutable.value.copy(sharingMe = me)
+        notify(notice, ToastTone.Success)
+        val accountId = mutable.value.accountId
+        runCatching { repository.sharingMe() }.getOrNull()
+            ?.takeIf { it.userId == accountId }
+            ?.let { me -> mutable.value = mutable.value.copy(sharingMe = me) }
+    }
+
+    /**
+     * Loads the People detail for one subject, fetching only categories
+     * [person] says this viewer may read. Every row is filtered to the
+     * subject, and each category keeps its own error so one failure does
+     * not blank the rest.
+     */
+    fun loadPeople(person: PeoplePerson) {
+        val accountId = mutable.value.accountId ?: return
+        mutable.value = mutable.value.copy(
+            peopleSubjectId = person.userId,
+            peopleLoading = true,
+            peopleTasks = emptyList(), peoplePlanner = emptyList(),
+            peopleCalendar = emptyList(), peopleHabits = emptyList(),
+            peopleFocus = null, peopleScreenTime = emptyList(),
+            peopleErrors = emptyMap()
+        )
+        viewModelScope.launch {
+            val today = accountToday(mutable.value.timezone)
+            suspend fun <T> fetch(type: String, block: suspend () -> T): Pair<T?, String?> =
+                if (!person.canRead(type)) null to null
+                else try {
+                    block() to null
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    null to requestErrorMessage(failure)
+                }
+            coroutineScope {
+                val liveDeferred = async { fetch("LOCATION") { repository.liveLocations() } }
+                val screenDeferred = async {
+                    fetch("SCREEN_TIME") { repository.screenTime(person.userId, 7) }
+                }
+                val tasksDeferred = async {
+                    fetch("TASKS") {
+                        repository.peopleTasks().filter { it.ownerId == person.userId }
+                    }
+                }
+                val plannerDeferred = async {
+                    fetch("PLANNER") {
+                        repository.peoplePlanner(today.toString(), person.userId)
+                            .filter { it.ownerId == person.userId }
+                    }
+                }
+                val calendarDeferred = async {
+                    fetch("CALENDAR") {
+                        repository.peoplePlannerRange(
+                            today.toString(), today.plusDays(6).toString(), person.userId
+                        ).filter { it.ownerId == person.userId }
+                    }
+                }
+                val focusDeferred = async {
+                    fetch("FOCUS") {
+                        val summary = repository.peopleFocus(person.userId)
+                        summary.copy(
+                            current = summary.current?.takeIf { it.ownerId == person.userId },
+                            recent = summary.recent.filter { it.ownerId == person.userId }
+                        )
+                    }
+                }
+                val habitsDeferred = async {
+                    fetch("HABITS") {
+                        repository.peopleHabits().filter { it.ownerId == person.userId }
+                    }
+                }
+                val meDeferred = async {
+                    runCatching { repository.sharingMe() }.getOrNull()
+                        ?.takeIf { it.userId == accountId }
+                }
+                val permissionsDeferred = async {
+                    if (mutable.value.role == "MASTER_ADMIN") {
+                        runCatching { repository.sharingPermissions() }.getOrNull()
+                    } else null
+                }
+                val (live, liveError) = liveDeferred.await()
+                val (screen, screenError) = screenDeferred.await()
+                val (tasks, tasksError) = tasksDeferred.await()
+                val (planner, plannerError) = plannerDeferred.await()
+                val (calendar, calendarError) = calendarDeferred.await()
+                val (focus, focusError) = focusDeferred.await()
+                val (habits, habitsError) = habitsDeferred.await()
+                val me = meDeferred.await()
+                val permissions = permissionsDeferred.await()
+                if (mutable.value.accountId != accountId ||
+                    mutable.value.peopleSubjectId != person.userId
+                ) return@coroutineScope
+                val errors = mapOf(
+                    "LOCATION" to liveError, "SCREEN_TIME" to screenError,
+                    "TASKS" to tasksError, "PLANNER" to plannerError,
+                    "CALENDAR" to calendarError, "FOCUS" to focusError,
+                    "HABITS" to habitsError
+                ).filterValues { it != null }.mapValues { it.value!! }
+                mutable.value = mutable.value.copy(
+                    peopleLoading = false,
+                    liveLocations = live ?: mutable.value.liveLocations,
+                    peopleScreenTime = screen.orEmpty(),
+                    peopleTasks = tasks.orEmpty(),
+                    peoplePlanner = planner.orEmpty(),
+                    peopleCalendar = calendar.orEmpty(),
+                    peopleFocus = focus,
+                    peopleHabits = habits.orEmpty(),
+                    peopleErrors = errors,
+                    sharingMe = me ?: mutable.value.sharingMe,
+                    sharingPermissions = permissions ?: mutable.value.sharingPermissions
+                )
+            }
         }
     }
 
@@ -759,13 +960,39 @@ internal class AppViewModel(private val repository: WorkspaceRepository, private
             }
             "Screen Time" -> {
                 val me = repository.sharingMe()
-                val subjectId = mutable.value.screenTimeSubjectId ?: me.userId
+                val subjectId = mutable.value.screenTimeSubjectId
+                    ?.takeIf { id -> id == me.userId || me.safeCanView().any { it.userId == id } }
+                    ?: me.userId
                 val days = mutable.value.screenTimeRangeDays
+                val result = runCatching { repository.screenTime(subjectId, days) }
                 mutable.value = mutable.value.copy(
                     sharingMe = me,
                     screenTimeSubjectId = subjectId,
-                    screenTimeDays = runCatching { repository.screenTime(subjectId, days) }
-                        .getOrDefault(emptyList())
+                    screenTimeDays = result.getOrDefault(emptyList()),
+                    sharingError = result.exceptionOrNull()?.let {
+                        "Screen time could not be loaded. " + requestErrorMessage(it)
+                    }
+                )
+            }
+            "People" -> coroutineScope {
+                val meDeferred = async { repository.sharingMe() }
+                val liveDeferred = async {
+                    runCatching { repository.liveLocations() }
+                }
+                val permissionsDeferred = async {
+                    if (mutable.value.role == "MASTER_ADMIN") {
+                        runCatching { repository.sharingPermissions() }.getOrNull()
+                    } else null
+                }
+                val live = liveDeferred.await()
+                mutable.value = mutable.value.copy(
+                    sharingMe = meDeferred.await(),
+                    liveLocations = live.getOrDefault(mutable.value.liveLocations),
+                    sharingPermissions = permissionsDeferred.await()
+                        ?: mutable.value.sharingPermissions,
+                    sharingError = live.exceptionOrNull()?.let {
+                        "Live locations could not be loaded. " + requestErrorMessage(it)
+                    }
                 )
             }
             "User Management" -> if (mutable.value.role == "MASTER_ADMIN") coroutineScope {

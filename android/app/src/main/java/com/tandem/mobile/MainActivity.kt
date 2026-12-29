@@ -112,9 +112,35 @@ class MainActivity : ComponentActivity() {
         TandemAppBackground {
         Surface(Modifier.fillMaxSize(), color = Color.Transparent) {
             Box(Modifier.fillMaxSize()) {
+                // First open / once after the update, per account on this
+                // phone: permissions + explicit sharing agreement. Shown
+                // only once sharing/me for this account has loaded, so a
+                // slow server never traps the user on a blank gate.
+                var onboardingDismissedFor by remember { mutableStateOf<Long?>(null) }
+                val showOnboarding = onboardingDismissedFor != state.accountId &&
+                    shouldShowSharingOnboarding(
+                        signedIn = state.signedIn,
+                        accountId = state.accountId,
+                        sharingMeAccountId = state.sharingMe?.userId,
+                        serverOnboardingCompleted = state.sharingMe?.onboardingCompleted,
+                        deviceOnboardingDone = state.accountId?.let {
+                            com.tandem.mobile.sharing.SharingStore(appContext)
+                                .onboardingDone(it)
+                        } ?: true
+                    )
+                LaunchedEffect(state.signedIn, state.accountId, state.sharingMe?.userId) {
+                    if (state.signedIn && state.sharingMe?.userId != state.accountId) {
+                        vm.refreshSharingMe()
+                    }
+                }
                 when {
                     !state.signedIn -> Box(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) { LoginScreen(state, vm) }
                     !state.accessLoaded -> Box(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) { AccessMatrixScreen(state, vm) }
+                    showOnboarding -> Box(Modifier.fillMaxSize().navigationBarsPadding()) {
+                        SharingOnboardingScreen(state, vm) {
+                            onboardingDismissedFor = state.accountId
+                        }
+                    }
                     else -> WorkspaceScreen(state, vm) { if (android.os.Build.VERSION.SDK_INT >= 33) notificationPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS) else appContext.startActivity(android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, appContext.packageName)) }
                 }
                 // Toasts float above everything, including the navigation bar.
@@ -437,6 +463,7 @@ class MainActivity : ComponentActivity() {
                 composable("study-notebook") { if (canOpenWorkspaceModule("Study Notebook", state.role, state.moduleAccess)) StudyNotebookScreen(state, vm, { notebookDialog = true }) else ModuleUnavailableScreen() }
                 composable("location") { if (canOpenWorkspaceModule("Location", state.role, state.moduleAccess)) LocationMapScreen(state, vm) else ModuleUnavailableScreen() }
                 composable("screen-time") { if (canOpenWorkspaceModule("Screen Time", state.role, state.moduleAccess)) ScreenTimeScreen(state, vm) else ModuleUnavailableScreen() }
+                composable("people") { if (canOpenWorkspaceModule("People", state.role, state.moduleAccess)) PeopleScreen(state, vm) else ModuleUnavailableScreen() }
                 composable(MORE_DESTINATION_ROUTE) { MoreModulesScreen(moreWorkspaceModules(visibleModules), state.navigationModule) { module ->
                     if (canOpenWorkspaceModule(module.label, state.role, state.moduleAccess)) {
                         moreOpen = false
@@ -681,6 +708,7 @@ class MainActivity : ComponentActivity() {
                     "Study Notebook" -> "Notes by subject"
                     "Location" -> "Live map, only while you share"
                     "Screen Time" -> "App usage you choose to share"
+                    "People" -> "Members shared with you, by category"
                     "User Management" -> "Members, roles and sharing access"
                     "Settings" -> "Appearance, motion, sounds and privacy"
                     else -> "Open ${module.label.lowercase()} tools and details"
@@ -4495,6 +4523,7 @@ private fun iconFor(module: String) = when (module) {
     "Study Notebook" -> Icons.Default.EditNote
     "Location" -> Icons.Default.LocationOn
     "Screen Time" -> Icons.Default.PhoneAndroid
+    "People" -> Icons.Default.Groups
     "More" -> Icons.Default.MoreHoriz
     else -> Icons.Default.Settings
 }

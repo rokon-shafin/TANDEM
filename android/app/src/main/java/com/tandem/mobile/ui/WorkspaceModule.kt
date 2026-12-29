@@ -34,7 +34,11 @@ internal val workspaceModules = listOf(
     // Settings even when these modules are not granted, so sharing can
     // always be paused.
     WorkspaceModule("Location", "LOCATION", "location"),
-    WorkspaceModule("Screen Time", "SCREEN_TIME", "screen-time")
+    WorkspaceModule("Screen Time", "SCREEN_TIME", "screen-time"),
+    // Unified read-only member view. Its data is gated per category by the
+    // admin's viewer->subject grants plus each member's consent, not by
+    // the feature matrix, so it is always reachable (see viewableBy).
+    WorkspaceModule("People", "PEOPLE", "people")
 )
 
 // GOALS remains a legacy, separately permissioned area; it is not folded into the approved nine-module registry.
@@ -89,8 +93,16 @@ internal fun navigationRoute(label: String, modules: List<WorkspaceModule>): Str
 private fun Map<String, ModuleAccessDto>.accessFor(permissionKey: String): ModuleAccessDto? =
     this[permissionKey] ?: entries.firstOrNull { it.key.equals(permissionKey, ignoreCase = true) }?.value
 
+// Sharing and account destinations are never hidden by feature-matrix
+// defaults: a missing LOCATION/SCREEN_TIME row used to make the whole
+// sharing UI vanish, so a member could neither consent, pause, nor see
+// who was shared with them. The server still gates every data read by
+// grant + consent; these screens only need to be reachable.
+private val alwaysReachableKeys = setOf("PEOPLE", "LOCATION", "SCREEN_TIME", "SETTINGS")
+
 private fun WorkspaceModule.viewableBy(role: String, access: Map<String, ModuleAccessDto>): Boolean =
-    (access.accessFor(permissionKey)?.view == true ||
+    (permissionKey in alwaysReachableKeys ||
+        access.accessFor(permissionKey)?.view == true ||
         (role == "MASTER_ADMIN" && permissionKey in setOf("PLANNER", "USER_MANAGEMENT", "SETTINGS"))) &&
         (permissionKey != "USER_MANAGEMENT" || role == "MASTER_ADMIN")
 

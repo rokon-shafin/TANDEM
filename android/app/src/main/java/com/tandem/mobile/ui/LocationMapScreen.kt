@@ -129,7 +129,9 @@ internal fun LocationMapScreen(state: AppState, vm: AppViewModel) {
         SharingPermissions.hasPreciseLocation(context)
     }
 
-    var selectedUserId by rememberSaveable { mutableStateOf<Long?>(null) }
+    // Keyed by account: a selection from the previous account on this
+    // phone must never carry into the next account's map.
+    var selectedUserId by rememberSaveable(state.accountId) { mutableStateOf<Long?>(null) }
     var follow by rememberSaveable { mutableStateOf(true) }
     var trailHours by rememberSaveable { mutableIntStateOf(24) }
     var recenterSignal by remember { mutableIntStateOf(0) }
@@ -428,8 +430,10 @@ internal fun LocationMapScreen(state: AppState, vm: AppViewModel) {
                     modifier = Modifier.align(Alignment.Center).padding(24.dp)
                 ) {
                     Text(
-                        "No live locations yet. Members appear here while their " +
-                            "sharing switch is on and they have shared a point.",
+                        state.sharingError ?: ("No live locations yet. Members appear " +
+                            "here while their sharing switch is on and they have " +
+                            "shared a point. If someone should be here, check People " +
+                            "for whether they are shared with you."),
                         style = MaterialTheme.typography.bodyMedium,
                         modifier = Modifier.padding(spacing.cardPadding)
                     )
@@ -457,7 +461,7 @@ internal fun LocationMapScreen(state: AppState, vm: AppViewModel) {
                 MemberChipCard(
                     name = if (userId == state.accountId) "You" else name,
                     detail = when {
-                        point == null -> "Paused"
+                        point == null -> "Not shared yet"
                         stale -> "Not live · ${lastSeenLabel(recordedAt, nowMillis).lowercase()}"
                         userId == state.accountId && point.batteryPercent != null ->
                             "Live · ${point.batteryPercent}% battery"

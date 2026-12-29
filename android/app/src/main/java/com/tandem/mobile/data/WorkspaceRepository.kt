@@ -270,4 +270,17 @@ class WorkspaceRepository(private val api: TandemApi, private val vault: Session
         api.uploadScreenTime(UUID.randomUUID().toString(), value)
     suspend fun screenTime(subjectId: Long?, days: Int): List<ScreenTimeDayDto> =
         api.screenTime(subjectId, days)
+
+    // People (read-only, another member): direct reads that never overwrite
+    // this account's own module cache. The server is the permission gate;
+    // the view model additionally filters every row to the subject, so an
+    // endpoint that ignores ownerId can never show the viewer's own data
+    // labelled as the subject's.
+    suspend fun peopleTasks(): List<TaskDto> = api.tasks("", null, 0, 100).items
+    suspend fun peoplePlanner(date: String, ownerId: Long): List<PlannerDto> =
+        api.planner(date, ownerId)
+    suspend fun peoplePlannerRange(from: String, to: String, ownerId: Long): List<PlannerDto> =
+        api.plannerRange(from, to, ownerId)
+    suspend fun peopleHabits(): List<HabitDto> = api.habits()
+    suspend fun peopleFocus(ownerId: Long): FocusSummary = api.focus(ownerId)
 }
