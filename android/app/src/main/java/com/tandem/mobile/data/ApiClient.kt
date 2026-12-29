@@ -8,6 +8,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
 import java.io.IOException
+import java.net.URI
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 
@@ -26,10 +27,40 @@ internal fun invalidRefreshStatus(status: Int): Boolean = status == 400 || statu
 
 class InvalidSessionException : IOException("Your session expired or was revoked. Sign in again.")
 
+/**
+ * Exact local hosts that may use cleartext HTTP in debug builds.
+ *
+ * <p>This list and `src/debug/res/xml/network_security_config_debug.xml` must
+ * stay in step: the debug network security config permits cleartext only for
+ * these hosts (the 192.168.0.0/24 LAN range is enumerated there because a
+ * domain-config cannot express an IP subnet), and release builds ship no such
+ * config, so release stays HTTPS-only. Hosts are compared after URI parsing,
+ * never by string prefix, so lookalikes such as `192.168.0.example.com` or
+ * `127.0.0.1@example.com` do not qualify.
+ */
+internal fun isLocalHttpHost(host: String): Boolean {
+    val normalized = host.lowercase()
+    if (normalized == "localhost" || normalized == "127.0.0.1" || normalized == "10.0.2.2") return true
+    if (!normalized.startsWith("192.168.0.")) return false
+    val lastOctet = normalized.removePrefix("192.168.0.")
+    return lastOctet.isNotEmpty() && lastOctet.all { it.isDigit() } &&
+        (lastOctet.toIntOrNull() ?: -1) in 0..255
+}
+
+internal fun isAllowedApiBaseUrl(baseUrl: String): Boolean {
+    val uri = runCatching { URI(baseUrl.trim()) }.getOrNull() ?: return false
+    val host = uri.host?.takeIf { it.isNotBlank() } ?: return false
+    return when (uri.scheme?.lowercase()) {
+        "https" -> true
+        "http" -> isLocalHttpHost(host)
+        else -> false
+    }
+}
+
 object ApiClient {
     fun create(baseUrl: String, vault: SessionTokenStore): TandemApi {
-        require(baseUrl.startsWith("https://") || baseUrl.startsWith("http://10.0.2.2" ) || baseUrl.startsWith("http://127.0.0.1") || baseUrl.startsWith("http://192.168.0.")) {
-            "Use HTTPS for any API host outside the Android emulator or localhost."
+        require(isAllowedApiBaseUrl(baseUrl)) {
+            "Use HTTPS for any API host outside the Android emulator, localhost, or the local network."
         }
         val gson = Gson()
         val raw = OkHttpClient.Builder()
