@@ -309,7 +309,7 @@ internal fun SharingSettingsSection(state: AppState, vm: AppViewModel) {
         icon = Icons.Default.LocationOn,
         title = "Share my live location",
         subtitle = if (consent?.locationEnabled == true) {
-            "On — a visible notification shows while you share, with Stop sharing."
+            "On — a visible notification shows while you share; tap it to pause here."
         } else {
             "Off — your location is not collected or uploaded."
         },
