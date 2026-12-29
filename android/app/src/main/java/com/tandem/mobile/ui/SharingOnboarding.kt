@@ -21,6 +21,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -69,6 +70,22 @@ internal fun SharingOnboardingScreen(
     }
     var stepIndex by remember { mutableIntStateOf(0) }
     var agreed by remember { mutableStateOf(false) }
+    // Sensitive switches chosen at the agreement step. Defaults: keep an
+    // existing choice; a new account starts with both offered on, and the
+    // member can turn either off before completing setup.
+    val initialConsent = state.sharingMe?.safeConsent()
+    var shareLocation by remember(state.accountId) {
+        mutableStateOf(
+            initialConsent?.locationEnabled == true ||
+                state.sharingMe?.isOnboardingCompleted() != true
+        )
+    }
+    var shareScreenTime by remember(state.accountId) {
+        mutableStateOf(
+            initialConsent?.screenTimeEnabled == true ||
+                state.sharingMe?.isOnboardingCompleted() != true
+        )
+    }
     val step = onboardingSteps[stepIndex.coerceIn(0, onboardingSteps.lastIndex)]
     val spacing = LocalTandemSpacing.current
 
@@ -92,6 +109,9 @@ internal fun SharingOnboardingScreen(
         ActivityResultContracts.RequestPermission()
     ) { resumeTick++ }
 
+    // Records only that this phone showed the prompt (existing users are
+    // prompted once). Server onboarding is completed solely by the consent
+    // save at the agreement step; "Not now" never marks it.
     fun finish() {
         state.accountId?.let { SharingStore(context).markOnboardingDone(it) }
         onDone()
@@ -148,12 +168,19 @@ internal fun SharingOnboardingScreen(
                             style = MaterialTheme.typography.bodyLarge
                         )
                         Text(
-                            "Your live location and screen time are different: they only leave " +
-                                "this phone after you agree at the end of this setup, only while " +
-                                "your switches stay on, and a quiet notification always shows " +
-                                "while location sharing runs. You can pause or turn sharing off " +
-                                "any time in Settings, and see exactly who can see you there. " +
-                                "Nobody can turn it back on for you.",
+                            onboardingVisibilityText(
+                                state.sharingMe?.masterAdmin == true
+                            ),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            "Live location only leaves this phone while its " +
+                                "switch is on, a quiet notification always shows " +
+                                "while location sharing runs, and nobody can turn " +
+                                "your switches back on for you. Until you complete " +
+                                "this setup, none of your data is visible to the " +
+                                "Master Admin or any member.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -350,29 +377,70 @@ internal fun SharingOnboardingScreen(
                     }
                     OnboardingStep.AGREEMENT -> {
                         Text(
-                            "Agreeing turns on location and screen-time sharing for your " +
-                                "account and starts uploading from this phone: live location " +
-                                "while sharing runs (with the quiet notification and Stop), " +
-                                "and today's app usage a few times a day.",
+                            onboardingVisibilityText(
+                                state.sharingMe?.masterAdmin == true
+                            ),
                             style = MaterialTheme.typography.bodyMedium
                         )
                         Text(
-                            "Who sees it: the Master Admin, and only the members the admin " +
-                                "grants each category to. Settings always shows who can see " +
-                                "you, and pausing there, on the Location or Screen Time " +
-                                "screens, or from the notification stops uploads immediately. " +
-                                "Revoking an Android permission also stops that sharing.",
+                            "Choose your location and screen-time switches " +
+                                "below. Completing setup saves them exactly as " +
+                                "chosen — even with both off, setup is completed " +
+                                "and the module visibility above applies. " +
+                                "Skipping an Android permission does not change " +
+                                "your switch choice; it only stops that data " +
+                                "from uploading until the permission is allowed.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                        if (consent?.locationEnabled == true ||
-                            consent?.screenTimeEnabled == true
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Text(
-                                "Sharing is already partly on for your account; agreeing " +
-                                    "turns both location and screen time on.",
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.SemiBold
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    "Share my live location",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                onboardingPermissionConsequence(
+                                    "LOCATION", shareLocation, foreground
+                                )?.let { consequence ->
+                                    Text(
+                                        consequence,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.error
+                                    )
+                                }
+                            }
+                            Switch(
+                                checked = shareLocation,
+                                onCheckedChange = { shareLocation = it }
+                            )
+                        }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    "Share my screen time",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                onboardingPermissionConsequence(
+                                    "SCREEN_TIME", shareScreenTime, usage
+                                )?.let { consequence ->
+                                    Text(
+                                        consequence,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.error
+                                    )
+                                }
+                            }
+                            Switch(
+                                checked = shareScreenTime,
+                                onCheckedChange = { shareScreenTime = it }
                             )
                         }
                         Row(
@@ -381,41 +449,54 @@ internal fun SharingOnboardingScreen(
                         ) {
                             Checkbox(checked = agreed, onCheckedChange = { agreed = it })
                             Text(
-                                "I agree to share my live location and screen time as " +
-                                    "described, and I know I can pause or turn it off any time.",
+                                "I understand and agree: completing setup makes " +
+                                    "my tasks, planner, calendar, focus and habits " +
+                                    "visible as described above, location and " +
+                                    "screen time follow my switches, and I can " +
+                                    "pause or turn those off later in Settings.",
                                 style = MaterialTheme.typography.bodyMedium,
                                 modifier = Modifier.weight(1f)
                             )
                         }
                         Button(
                             onClick = {
+                                // Finish only after the server confirms the
+                                // consent save that completes onboarding; a
+                                // failed save keeps this screen open with
+                                // the error toast.
                                 vm.setSharingConsent(
-                                    locationEnabled = true,
-                                    screenTimeEnabled = true
-                                )
-                                finish()
+                                    locationEnabled = shareLocation,
+                                    screenTimeEnabled = shareScreenTime
+                                ) { finish() }
                             },
                             enabled = agreed && !state.loading,
                             modifier = Modifier.fillMaxWidth()
                                 .heightIn(min = spacing.minTouchTarget)
-                        ) { Text("Agree and turn sharing on") }
+                        ) { Text("Agree and complete setup") }
                         OutlinedButton(
                             onClick = { finish() },
                             modifier = Modifier.fillMaxWidth()
                                 .heightIn(min = spacing.minTouchTarget)
                         ) {
                             Text(
-                                if (consent?.locationEnabled == true ||
-                                    consent?.screenTimeEnabled == true
-                                ) {
-                                    "Finish, keep my current sharing choices"
+                                if (state.sharingMe?.isOnboardingCompleted() == true) {
+                                    "Close, keep my current sharing choices"
                                 } else {
-                                    "Finish without sharing"
+                                    "Not now — do not complete setup"
                                 }
                             )
                         }
                         Text(
-                            "You can change your mind any time in Settings, Sharing & privacy.",
+                            if (state.sharingMe?.isOnboardingCompleted() == true) {
+                                "You can change your mind any time in Settings, " +
+                                    "Sharing & privacy."
+                            } else {
+                                "Not now completes nothing on the server: none " +
+                                    "of your data becomes visible, and you can " +
+                                    "finish setup later in Settings, Sharing & " +
+                                    "privacy. You can also pause or turn location " +
+                                    "and screen-time sharing off there at any time."
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

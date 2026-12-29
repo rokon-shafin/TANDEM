@@ -102,6 +102,7 @@ internal fun LocationMapScreen(state: AppState, vm: AppViewModel) {
     LaunchedEffect(resumed) {
         if (resumed) {
             vm.refreshSharingMe()
+            vm.refreshSharingMembers()
             while (true) {
                 vm.pollLiveLocations()
                 delay(10_000L)
@@ -151,10 +152,23 @@ internal fun LocationMapScreen(state: AppState, vm: AppViewModel) {
         }
     }
 
+    // Selector from the unified member list: blocked members stay visible
+    // with their reason instead of silently missing from the map screen.
+    val chipPeople = remember(state.sharingMembers, state.role, me?.masterAdmin) {
+        buildPeople(
+            state.sharingMembers,
+            viewerIsMasterAdmin = state.role == "MASTER_ADMIN" ||
+                me?.masterAdmin == true
+        )
+    }
+    val selectedPerson = chipPeople.firstOrNull { it.userId == selectedUserId }
     val liveById = state.liveLocations.associateBy { it.userId }
     val selected: LiveLocationDto? = selectedUserId?.let { liveById[it] }
-    LaunchedEffect(selectedUserId, trailHours) {
-        selectedUserId?.let { vm.loadLocationHistory(it, trailHours) }
+    LaunchedEffect(selectedUserId, trailHours, selectedPerson?.viewableTypes) {
+        val person = selectedPerson
+        if (person != null && person.canRead("LOCATION")) {
+            vm.loadLocationHistory(person.userId, trailHours)
+        }
     }
 
     // Animate markers between polled fixes over ~600 ms at ~30fps. Each
@@ -220,14 +234,6 @@ internal fun LocationMapScreen(state: AppState, vm: AppViewModel) {
         ActivityResultContracts.RequestPermission()
     ) { permissionTick++ }
 
-    val chipPeople = remember(state.liveLocations, me) {
-        val people = linkedMapOf<Long, String>()
-        state.liveLocations.forEach { people[it.userId] = it.safeName() }
-        me?.safeCanView()
-            ?.filter { "LOCATION" in it.safeTypes() }
-            ?.forEach { people.putIfAbsent(it.userId, it.safeName()) }
-        people.entries.map { it.key to it.value }
-    }
     val liveCount = state.liveLocations.count {
         !isLocationStale(parseRecordedAtMillis(it.recordedAt), nowMillis)
     }
@@ -454,14 +460,21 @@ internal fun LocationMapScreen(state: AppState, vm: AppViewModel) {
                 selectedUserId = null
                 follow = false
             }
-            chipPeople.forEach { (userId, name) ->
+            chipPeople.forEach { person ->
+                val userId = person.userId
                 val point = liveById[userId]
                 val recordedAt = point?.let { parseRecordedAtMillis(it.recordedAt) }
                 val stale = point == null || isLocationStale(recordedAt, nowMillis)
                 MemberChipCard(
-                    name = if (userId == state.accountId) "You" else name,
+                    name = if (person.isSelf) "You" else person.displayName,
                     detail = when {
-                        point == null -> "Not shared yet"
+                        person.accessFor("LOCATION") ==
+                            CategoryAccess.NOT_ONBOARDED -> "Setup not finished"
+                        person.accessFor("LOCATION") ==
+                            CategoryAccess.CONSENT_OFF -> "Paused by member"
+                        person.accessFor("LOCATION") ==
+                            CategoryAccess.LOCKED -> "Not shared with you"
+                        point == null -> "No point yet"
                         stale -> "Not live · ${lastSeenLabel(recordedAt, nowMillis).lowercase()}"
                         userId == state.accountId && point.batteryPercent != null ->
                             "Live · ${point.batteryPercent}% battery"
@@ -476,6 +489,7 @@ internal fun LocationMapScreen(state: AppState, vm: AppViewModel) {
             }
         }
 
+        OnboardingVisibilityNote(state)
         // Sharing card: one switch, who can see me, the quiet-notification
         // note, and pause/permissions kept visible.
         TandemPanel(Modifier.fillMaxWidth()) {
@@ -607,8 +621,14 @@ internal fun LocationMapScreen(state: AppState, vm: AppViewModel) {
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        "${state.liveLocations.size} member(s) on the map · " +
-                            "tap a name or marker for details, trail and directions.",
+                        if (selectedUserId != null && selectedPerson != null &&
+                            !selectedPerson.canRead("LOCATION")
+                        ) {
+                            peopleBlockedMessage(selectedPerson, "LOCATION")
+                        } else {
+                            "${state.liveLocations.size} member(s) on the map · " +
+                                "tap a name or marker for details, trail and directions."
+                        },
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

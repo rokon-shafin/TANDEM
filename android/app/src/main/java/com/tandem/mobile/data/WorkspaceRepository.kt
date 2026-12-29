@@ -255,6 +255,13 @@ class WorkspaceRepository(private val api: TandemApi, private val vault: Session
             UUID.randomUUID().toString(),
             SharingConsentRequest(locationEnabled, screenTimeEnabled)
         )
+    suspend fun adminDeleteUserData(userId: Long, category: String): AdminDataDeleteResultDto =
+        api.adminDeleteUserData(UUID.randomUUID().toString(), userId, category)
+    suspend fun adminDeleteUserDataItem(userId: Long, category: String, itemId: String): AdminDataDeleteResultDto =
+        api.adminDeleteUserDataItem(UUID.randomUUID().toString(), userId, category, itemId)
+    suspend fun sharingMembers(): List<SharingMemberDto> = api.sharingMembers()
+    suspend fun sharingMemberData(subjectId: Long, types: String? = null, date: String? = null, days: Int? = null): SharingMemberDataDto =
+        api.sharingMemberData(subjectId, types, date, days)
     suspend fun sharingPermissions(): SharingPermissionsDto = api.sharingPermissions()
     suspend fun updateSharingPermission(viewerId: Long, subjectId: Long, type: String, allowed: Boolean): SharingPermissionDto =
         api.updateSharingPermission(
@@ -271,16 +278,8 @@ class WorkspaceRepository(private val api: TandemApi, private val vault: Session
     suspend fun screenTime(subjectId: Long?, days: Int): List<ScreenTimeDayDto> =
         api.screenTime(subjectId, days)
 
-    // People (read-only, another member): direct reads that never overwrite
-    // this account's own module cache. The server is the permission gate;
-    // the view model additionally filters every row to the subject, so an
-    // endpoint that ignores ownerId can never show the viewer's own data
-    // labelled as the subject's.
-    suspend fun peopleTasks(): List<TaskDto> = api.tasks("", null, 0, 100).items
-    suspend fun peoplePlanner(date: String, ownerId: Long): List<PlannerDto> =
-        api.planner(date, ownerId)
-    suspend fun peoplePlannerRange(from: String, to: String, ownerId: Long): List<PlannerDto> =
-        api.plannerRange(from, to, ownerId)
-    suspend fun peopleHabits(): List<HabitDto> = api.habits()
-    suspend fun peopleFocus(ownerId: Long): FocusSummary = api.focus(ownerId)
+    // People / member selectors read only through the unified sharing
+    // contract above (members + members/{id}/data): the server decides
+    // viewable vs denied per category, so no per-module ownerId reads and
+    // no client-side owner filtering are involved.
 }

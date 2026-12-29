@@ -37,11 +37,12 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 
 /**
- * Unified People view: pick a member, read the categories the Master Admin
- * granted you (viewer -> subject), with locked and consent-off categories
- * shown honestly instead of hidden. Read-only. The admin sees every
- * consented member; location/screen time stay blocked while that member's
- * own switch is off. Admin share-my-data controls live in User Management.
+ * Unified People view on the sharing contract: the member selector comes
+ * from GET sharing/members and the detail from members/{id}/data, so
+ * viewable vs denied is exactly what the server decided. Blocked members
+ * stay selectable with the reason shown (not onboarded / no grant /
+ * consent off) instead of disappearing. Read-only for members; the Master
+ * Admin additionally gets per-item and clear-category delete controls.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -49,24 +50,14 @@ internal fun PeopleScreen(state: AppState, vm: AppViewModel) {
     val spacing = LocalTandemSpacing.current
     val me = state.sharingMe
     val isAdmin = state.role == "MASTER_ADMIN" || me?.masterAdmin == true
-    val people = remember(
-        state.accountId, state.displayName, isAdmin, me,
-        state.liveLocations, state.sharingPermissions
-    ) {
-        buildPeople(
-            selfId = state.accountId,
-            selfName = state.displayName,
-            viewerIsMasterAdmin = isAdmin,
-            canView = me?.safeCanView().orEmpty(),
-            liveUserIds = state.liveLocations.associate { it.userId to it.safeName() },
-            adminUsers = state.sharingPermissions?.safeUsers().orEmpty()
-        )
+    val people = remember(state.sharingMembers, isAdmin) {
+        buildPeople(state.sharingMembers, viewerIsMasterAdmin = isAdmin)
     }
     var selectedId by remember(state.accountId) { mutableStateOf<Long?>(null) }
     val selected = people.firstOrNull { it.userId == selectedId }
         ?: people.firstOrNull { !it.isSelf }
         ?: people.firstOrNull()
-    LaunchedEffect(selected?.userId, selected?.grantedTypes, state.accountId) {
+    LaunchedEffect(selected?.userId, selected?.viewableTypes, state.accountId) {
         selected?.let { vm.loadPeople(it) }
     }
     var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -76,6 +67,7 @@ internal fun PeopleScreen(state: AppState, vm: AppViewModel) {
             nowMillis = System.currentTimeMillis()
         }
     }
+    var pendingDelete by remember { mutableStateOf<AdminDeleteRequest?>(null) }
 
     Column(
         Modifier.fillMaxSize().statusBarsPadding()
@@ -102,9 +94,10 @@ internal fun PeopleScreen(state: AppState, vm: AppViewModel) {
                 )
                 Text(
                     if (isAdmin) {
-                        "As Master Admin you can view members who completed sharing " +
-                            "setup. Location and screen time stay blocked while a " +
-                            "member's own switch is off."
+                        "As Master Admin you can view every member who completed " +
+                            "sharing setup. Location and screen time stay blocked " +
+                            "while a member's own switch is off, and members who " +
+                            "have not finished setup are invisible until they do."
                     } else {
                         "Only what the Master Admin shared with you, category by " +
                             "category. Locked categories are not shared with you."
@@ -130,14 +123,14 @@ internal fun PeopleScreen(state: AppState, vm: AppViewModel) {
             }
         }
 
-        if (me == null) {
+        if (me == null || people.isEmpty()) {
             TandemPanel(Modifier.fillMaxWidth()) {
                 Column(
                     Modifier.fillMaxWidth().padding(spacing.cardPadding),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
-                        "Sharing choices could not be loaded yet, so nobody can be " +
+                        "Members could not be loaded yet, so nobody can be " +
                             "shown. This does not mean nobody is sharing with you.",
                         style = MaterialTheme.typography.bodyMedium
                     )
@@ -157,19 +150,17 @@ internal fun PeopleScreen(state: AppState, vm: AppViewModel) {
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
-                        "Nobody is shared with you yet",
+                        "No other members yet",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
                         if (isAdmin) {
-                            "No member accounts were returned. Add a member, ask them to " +
-                                "finish sharing setup on their phone, then reload."
+                            "Add a member with an invitation from User " +
+                                "Management, ask them to finish sharing setup " +
+                                "on their phone, then reload."
                         } else {
-                            "The Master Admin has not granted you any member's data yet. " +
-                                "Ask the admin to open User Management, Sharing access, " +
-                                "pick you as viewer, and turn on the categories for the " +
-                                "member you should see."
+                            "There are no other member accounts to show yet."
                         },
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -203,13 +194,53 @@ internal fun PeopleScreen(state: AppState, vm: AppViewModel) {
         }
 
         val person = selected ?: return@Column
-        val detailLoaded = state.peopleSubjectId == person.userId
-        if (state.peopleLoading && detailLoaded) {
+        val detailLoaded = state.peopleSubjectId == person.userId &&
+            state.peopleData?.subject?.userId == person.userId
+        if (!person.isSelf && person.viewableTypes.isEmpty()) {
+            TandemPanel(Modifier.fillMaxWidth()) {
+                Column(
+                    Modifier.fillMaxWidth().padding(spacing.cardPadding),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        "Why ${person.displayName} is not visible",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        peopleBlockedMessage(person),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+        if (state.peopleLoading && state.peopleSubjectId == person.userId) {
             Text(
                 "Loading ${person.displayName}'s shared data…",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+        }
+        state.peopleError?.takeIf {
+            state.peopleSubjectId == person.userId
+        }?.let { error ->
+            TandemPanel(Modifier.fillMaxWidth()) {
+                Column(
+                    Modifier.fillMaxWidth().padding(spacing.cardPadding),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        "Could not load shared data: $error",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                    OutlinedButton(
+                        onClick = { vm.loadPeople(person) },
+                        modifier = Modifier.heightIn(min = spacing.minTouchTarget)
+                    ) { Text("Try again") }
+                }
+            }
         }
 
         sharingTypeKeys.forEach { type ->
@@ -217,21 +248,35 @@ internal fun PeopleScreen(state: AppState, vm: AppViewModel) {
                 person = person,
                 type = type,
                 state = state,
+                isAdmin = isAdmin,
                 detailLoaded = detailLoaded,
                 nowMillis = nowMillis,
-                onRetry = { vm.loadPeople(person) }
+                onRetry = { vm.loadPeople(person) },
+                onDelete = { pendingDelete = it }
             )
         }
 
         WhoCanSeeMe(state, null)
         if (isAdmin) {
             Text(
-                "Share your own data with selected members in User Management, " +
-                    "Sharing access, Share my data.",
+                "Share your own data with selected members, and clear any " +
+                    "member's data by category, in User Management.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
+    }
+
+    AdminDeleteConfirmation(
+        request = pendingDelete,
+        loading = state.loading,
+        onDismiss = { pendingDelete = null }
+    ) { request ->
+        pendingDelete = null
+        vm.adminDeleteMemberData(
+            request.subjectId, request.subjectName, request.category,
+            request.itemId, request.itemLabel
+        )
     }
 }
 
@@ -240,12 +285,19 @@ private fun PeopleCategoryCard(
     person: PeoplePerson,
     type: String,
     state: AppState,
+    isAdmin: Boolean,
     detailLoaded: Boolean,
     nowMillis: Long,
-    onRetry: () -> Unit
+    onRetry: () -> Unit,
+    onDelete: (AdminDeleteRequest) -> Unit
 ) {
     val spacing = LocalTandemSpacing.current
     val access = person.accessFor(type)
+    val data = state.peopleData?.takeIf { detailLoaded }
+    // Calendar has no clear of its own (entries belong to tasks/planner);
+    // every other category can be cleared by the admin, including
+    // consent-off location/screen-time stored history.
+    val canClear = canAdminModerate(isAdmin) && type != "CALENDAR"
     TandemPanel(Modifier.fillMaxWidth()) {
         Column(
             Modifier.fillMaxWidth().padding(spacing.cardPadding),
@@ -278,6 +330,7 @@ private fun PeopleCategoryCard(
                     when (access) {
                         CategoryAccess.SELF -> "Yours"
                         CategoryAccess.ALLOWED -> "Shared with you"
+                        CategoryAccess.NOT_ONBOARDED -> "Setup not finished"
                         CategoryAccess.LOCKED -> "Locked"
                         CategoryAccess.CONSENT_OFF -> "Paused by member"
                     },
@@ -287,38 +340,76 @@ private fun PeopleCategoryCard(
                 )
             }
             when (access) {
-                CategoryAccess.LOCKED -> Text(
-                    "Not shared with you. The Master Admin can grant this in " +
-                        "User Management, Sharing access.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                CategoryAccess.NOT_ONBOARDED,
+                CategoryAccess.LOCKED,
                 CategoryAccess.CONSENT_OFF -> Text(
-                    "${person.displayName} has turned ${sharingTypeLabel(type).lowercase()} " +
-                        "sharing off on their phone, so it is blocked even for the admin.",
+                    peopleBlockedMessage(person, type),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 else -> {
-                    val error = if (detailLoaded) state.peopleErrors[type] else null
-                    if (error != null) {
-                        Text(
-                            "Could not load: $error",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.error
-                        )
-                        OutlinedButton(
-                            onClick = onRetry,
-                            modifier = Modifier.heightIn(min = spacing.minTouchTarget)
-                        ) { Text("Try again") }
-                    } else if (!detailLoaded || state.peopleLoading) {
+                    if (!detailLoaded || state.peopleLoading) {
                         Text(
                             "Loading…",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                    } else if (data == null || type in data.safeDeniedTypes()) {
+                        // Server denied it after the selector loaded: explain
+                        // from the freshest blocked reason, never show empty.
+                        Text(
+                            peopleBlockedMessage(person, type),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        OutlinedButton(
+                            onClick = onRetry,
+                            modifier = Modifier.heightIn(min = spacing.minTouchTarget)
+                        ) { Text("Reload") }
                     } else {
-                        PeopleCategoryBody(person, type, state, nowMillis)
+                        PeopleCategoryBody(
+                            person, type, state, nowMillis, isAdmin, onDelete
+                        )
+                    }
+                }
+            }
+            if (canClear) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        if (access == CategoryAccess.CONSENT_OFF ||
+                            access == CategoryAccess.NOT_ONBOARDED
+                        ) {
+                            "Admin: stored ${sharingTypeLabel(type).lowercase()} " +
+                                "history can still be deleted."
+                        } else {
+                            "Admin moderation"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            onDelete(
+                                AdminDeleteRequest(
+                                    subjectId = person.userId,
+                                    subjectName = person.displayName,
+                                    category = type,
+                                    knownCount = knownCategoryCount(data, type)
+                                )
+                            )
+                        },
+                        enabled = !state.loading,
+                        modifier = Modifier.heightIn(min = spacing.minTouchTarget)
+                    ) {
+                        Text(
+                            "Delete all",
+                            color = MaterialTheme.colorScheme.error
+                        )
                     }
                 }
             }
@@ -326,22 +417,52 @@ private fun PeopleCategoryCard(
     }
 }
 
+/** Visible item count for the confirmation, when data is loaded. */
+private fun knownCategoryCount(
+    data: com.tandem.mobile.data.SharingMemberDataDto?,
+    type: String
+): Int? = when (type) {
+    "LOCATION" -> if (data?.hasLocationData == true) 1 else null
+    "SCREEN_TIME" -> data?.screenTime?.size
+    "TASKS" -> data?.tasks?.size
+    "PLANNER" -> data?.planner?.size
+    "CALENDAR" -> data?.calendar?.size
+    "FOCUS" -> data?.focus?.safeRecent()?.size
+    "HABITS" -> data?.habits?.size
+    else -> null
+}
+
 @Composable
 private fun PeopleCategoryBody(
     person: PeoplePerson,
     type: String,
     state: AppState,
-    nowMillis: Long
+    nowMillis: Long,
+    isAdmin: Boolean,
+    onDelete: (AdminDeleteRequest) -> Unit
 ) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val data = state.peopleData ?: return
+    val canDeleteItems = canAdminModerate(isAdmin)
+    fun itemDelete(category: String, itemId: String, label: String) {
+        onDelete(
+            AdminDeleteRequest(
+                subjectId = person.userId,
+                subjectName = person.displayName,
+                category = category,
+                itemId = itemId,
+                itemLabel = label
+            )
+        )
+    }
     when (type) {
         "LOCATION" -> {
-            val point = state.liveLocations.firstOrNull { it.userId == person.userId }
+            val point = data.location
             if (point == null) {
                 Text(
-                    "No location shared yet. ${person.displayName} may not have finished " +
-                        "setup, may have paused, or their phone has not uploaded a fix. " +
-                        "Open Location for the live map.",
+                    "No location shared yet. ${person.displayName}'s phone may " +
+                        "not have uploaded a fix, or location permission is " +
+                        "still missing. Open Location for the live map.",
                     style = MaterialTheme.typography.bodyMedium, color = muted
                 )
             } else {
@@ -365,77 +486,135 @@ private fun PeopleCategoryBody(
             }
         }
         "SCREEN_TIME" -> {
-            val days = state.peopleScreenTime.sortedBy { it.date.orEmpty() }
-            val today = days.lastOrNull()
-            if (today == null) {
+            val days = data.screenTime.orEmpty().sortedBy { it.date.orEmpty() }
+            if (days.isEmpty()) {
                 Text(
-                    "No screen time shared yet. It appears after ${person.displayName} " +
-                        "finishes setup, grants Usage Access and their phone uploads.",
+                    "No screen time shared yet. It appears after " +
+                        "${person.displayName} grants Usage Access and their " +
+                        "phone uploads.",
                     style = MaterialTheme.typography.bodyMedium, color = muted
                 )
             } else {
-                Text(
-                    "Latest day ${today.date ?: ""}: ${screenTimeLabel(today.totalMinutes)}" +
-                        " · ${today.unlocks} unlocks",
-                    style = MaterialTheme.typography.bodyMedium
+                days.takeLast(7).forEach { day ->
+                    PeopleItemRow(
+                        text = "${day.date ?: "Day"}: " +
+                            "${screenTimeLabel(day.totalMinutes)}" +
+                            " · ${day.unlocks} unlocks",
+                        canDelete = canDeleteItems && day.date != null,
+                        loading = state.loading
+                    ) {
+                        itemDelete(
+                            "SCREEN_TIME", day.date!!,
+                            "screen time for ${day.date}"
+                        )
+                    }
+                }
+                days.lastOrNull()?.safeApps()
+                    ?.sortedByDescending { it.minutes }?.take(5)?.forEach { app ->
+                        Text(
+                            "${app.safeName()} · ${screenTimeLabel(app.minutes)}",
+                            style = MaterialTheme.typography.bodySmall, color = muted
+                        )
+                    }
+            }
+        }
+        "TASKS" -> PeopleItems(
+            items = data.tasks.orEmpty().map { task ->
+                Triple(
+                    "${task.title} · ${task.status.lowercase().replace('_', ' ')}" +
+                        (task.deadline?.let { " · due $it" } ?: ""),
+                    task.id.toString(),
+                    task.title
                 )
-                today.safeApps().sortedByDescending { it.minutes }.take(5).forEach { app ->
+            },
+            emptyText = "No tasks shared yet.",
+            canDelete = canDeleteItems,
+            loading = state.loading
+        ) { itemId, label -> itemDelete("TASKS", itemId, label) }
+        "PLANNER" -> PeopleItems(
+            items = data.planner.orEmpty().map { item ->
+                Triple(
+                    "${item.title} · ${item.date}" +
+                        (item.start?.let { " $it" } ?: "") +
+                        (item.end?.let { "–$it" } ?: ""),
+                    item.id.toString(),
+                    item.title
+                )
+            },
+            emptyText = "Nothing in today's planner.",
+            canDelete = canDeleteItems,
+            loading = state.loading
+        ) { itemId, label -> itemDelete("PLANNER", itemId, label) }
+        "CALENDAR" -> {
+            val entries = data.calendar.orEmpty()
+            if (entries.isEmpty()) {
+                Text(
+                    "Nothing in the next 7 days.",
+                    style = MaterialTheme.typography.bodyMedium, color = muted
+                )
+            } else {
+                entries.take(8).forEach { entry ->
+                    val category = adminDeleteCategoryForCalendarEntry(entry.type)
+                    PeopleItemRow(
+                        text = "${entry.date ?: ""} · ${entry.safeTitle()}" +
+                            (entry.start?.let { " $it" } ?: "") +
+                            if (entry.allDay) " · all day" else "",
+                        canDelete = canDeleteItems && category != null,
+                        loading = state.loading
+                    ) {
+                        itemDelete(category!!, entry.id.toString(), entry.safeTitle())
+                    }
+                }
+                if (entries.size > 8) {
                     Text(
-                        "${app.safeName()} · ${screenTimeLabel(app.minutes)}",
+                        "…and ${entries.size - 8} more",
                         style = MaterialTheme.typography.bodySmall, color = muted
                     )
                 }
             }
         }
-        "TASKS" -> PeopleLines(
-            state.peopleTasks.map {
-                "${it.title} · ${it.status.lowercase().replace('_', ' ')}" +
-                    (it.deadline?.let { deadline -> " · due $deadline" } ?: "")
-            },
-            "No tasks shared yet."
-        )
-        "PLANNER" -> PeopleLines(
-            state.peoplePlanner.map {
-                "${it.title} · ${it.date}" +
-                    (it.start?.let { start -> " $start" } ?: "") +
-                    (it.end?.let { end -> "–$end" } ?: "")
-            },
-            "Nothing in today's planner."
-        )
-        "CALENDAR" -> PeopleLines(
-            state.peopleCalendar.map {
-                "${it.date} · ${it.title}" +
-                    (it.start?.let { start -> " $start" } ?: "")
-            },
-            "Nothing in the next 7 days."
-        )
         "FOCUS" -> {
-            val focus = state.peopleFocus
+            val focus = data.focus
             val current = focus?.current
             when {
-                current != null -> Text(
-                    "Focusing now · ${current.type.lowercase()} · " +
-                        "${current.plannedSeconds / 60} min planned",
-                    style = MaterialTheme.typography.bodyMedium
-                )
-                focus == null || focus.recent.isEmpty() -> Text(
+                focus == null -> Text(
                     "No focus sessions shared yet.",
                     style = MaterialTheme.typography.bodyMedium, color = muted
                 )
-                else -> PeopleLines(
-                    focus.recent.take(5).map {
-                        "${it.taskTitle ?: it.type} · ${it.elapsedSeconds / 60} min"
-                    },
-                    "No focus sessions shared yet."
+                current != null -> {
+                    PeopleItemRow(
+                        text = "Focusing now · ${current.type.lowercase()} · " +
+                            "${current.plannedSeconds / 60} min planned",
+                        canDelete = canDeleteItems,
+                        loading = state.loading
+                    ) {
+                        itemDelete(
+                            "FOCUS", current.id.toString(),
+                            current.taskTitle ?: "current focus session"
+                        )
+                    }
+                    PeopleFocusRecent(person, state, canDeleteItems, onDelete)
+                }
+                focus.safeRecent().isEmpty() -> Text(
+                    "No focus sessions shared yet.",
+                    style = MaterialTheme.typography.bodyMedium, color = muted
                 )
+                else -> PeopleFocusRecent(person, state, canDeleteItems, onDelete)
             }
         }
-        "HABITS" -> PeopleLines(
-            state.peopleHabits.map {
-                "${it.name} · ${it.currentStreak} day streak · ${it.weekCount}/${it.weeklyTarget} this week"
+        "HABITS" -> PeopleItems(
+            items = data.habits.orEmpty().map { habit ->
+                Triple(
+                    "${habit.name} · ${habit.currentStreak} day streak · " +
+                        "${habit.weekCount}/${habit.weeklyTarget} this week",
+                    habit.id.toString(),
+                    habit.name
+                )
             },
-            "No habits shared yet."
-        )
+            emptyText = "No habits shared yet.",
+            canDelete = canDeleteItems,
+            loading = state.loading
+        ) { itemId, label -> itemDelete("HABITS", itemId, label) }
         else -> Text(
             "Shared with you.",
             style = MaterialTheme.typography.bodyMedium, color = muted
@@ -444,23 +623,79 @@ private fun PeopleCategoryBody(
 }
 
 @Composable
-private fun PeopleLines(lines: List<String>, emptyText: String) {
-    if (lines.isEmpty()) {
+private fun PeopleFocusRecent(
+    person: PeoplePerson,
+    state: AppState,
+    canDelete: Boolean,
+    onDelete: (AdminDeleteRequest) -> Unit
+) {
+    state.peopleData?.focus?.safeRecent()?.take(5)?.forEach { session ->
+        PeopleItemRow(
+            text = "${session.taskTitle ?: session.type} · " +
+                "${session.elapsedSeconds / 60} min",
+            canDelete = canDelete,
+            loading = state.loading
+        ) {
+            onDelete(
+                AdminDeleteRequest(
+                    subjectId = person.userId,
+                    subjectName = person.displayName,
+                    category = "FOCUS",
+                    itemId = session.id.toString(),
+                    itemLabel = session.taskTitle ?: "focus session"
+                )
+            )
+        }
+    }
+}
+
+@Composable
+private fun PeopleItems(
+    items: List<Triple<String, String, String>>,
+    emptyText: String,
+    canDelete: Boolean,
+    loading: Boolean,
+    onDeleteItem: (String, String) -> Unit
+) {
+    if (items.isEmpty()) {
         Text(
             emptyText,
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-    } else {
-        lines.take(8).forEach { line ->
-            Text(line, style = MaterialTheme.typography.bodyMedium)
-        }
-        if (lines.size > 8) {
-            Text(
-                "…and ${lines.size - 8} more",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+        return
+    }
+    items.take(8).forEach { (text, itemId, label) ->
+        PeopleItemRow(text, canDelete, loading) { onDeleteItem(itemId, label) }
+    }
+    if (items.size > 8) {
+        Text(
+            "…and ${items.size - 8} more",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+@Composable
+private fun PeopleItemRow(
+    text: String,
+    canDelete: Boolean,
+    loading: Boolean,
+    onDelete: () -> Unit
+) {
+    Row(
+        Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Text(
+            text,
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.weight(1f)
+        )
+        if (canDelete) {
+            AdminDeleteItemButton(enabled = !loading, onClick = onDelete)
         }
     }
 }
