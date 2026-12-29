@@ -1,10 +1,12 @@
 package com.tandem.api;
 
 import com.tandem.model.Habit;
+import com.tandem.model.SharingType;
 import com.tandem.model.UserAccount;
 import com.tandem.repository.HabitRepository;
 import com.tandem.repository.UserAccountRepository;
 import com.tandem.service.HabitService;
+import com.tandem.service.SharingService;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -23,31 +25,52 @@ public class HabitApiController extends ApiController {
     private final HabitService habitService;
     private final HabitRepository habits;
     private final UserAccountRepository userRepository;
+    private final SharingService sharing;
 
     public HabitApiController(UserAccountRepository users, HabitService habitService, HabitRepository habits,
-                              UserAccountRepository userRepository) {
+                              UserAccountRepository userRepository, SharingService sharing) {
         super(users);
         this.habitService = habitService;
         this.habits = habits;
         this.userRepository = userRepository;
+        this.sharing = sharing;
     }
 
     @GetMapping
-    List<ApiDtos.HabitDto> list(HttpServletRequest request) {
+    List<ApiDtos.HabitDto> list(@RequestParam(required = false) Long ownerId,
+                                HttpServletRequest request) {
         UserAccount viewer = actor(request);
-        LocalDate today = LocalDate.now(zone(viewer));
-        return habitService.list(viewer).stream().map(view -> dto(view, viewer, today)).toList();
+        if (ownerId == null || ownerId.equals(viewer.getId())) {
+            LocalDate today = LocalDate.now(zone(viewer));
+            return habitService.list(viewer).stream().map(view -> dto(view, viewer, today)).toList();
+        }
+        UserAccount subject = userRepository.findById(ownerId)
+                .filter(UserAccount::isActive)
+                .orElseThrow(() -> ApiException.notFound("That account could not be found."));
+        if (!sharing.canView(viewer, subject, SharingType.HABITS)) {
+            throw ApiException.forbidden("You do not have permission to view that member's habits.");
+        }
+        LocalDate today = LocalDate.now(zone(subject));
+        return habitService.list(subject).stream()
+                .filter(view -> view.habit().getOwner() != null
+                        && view.habit().getOwner().getId().equals(subject.getId()))
+                .map(view -> dto(view, viewer, today)).toList();
     }
 
     @GetMapping("/owners")
     List<ApiDtos.PlannerOwnerOption> owners(HttpServletRequest request) {
         UserAccount viewer = actor(request);
+        // Themselves plus every member whose habits they may view under
+        // the sharing rules; the old filter only ever matched the viewer.
         Set<UserAccount> owners = new LinkedHashSet<>();
         owners.add(viewer);
-        habits.findAllByOrderByArchivedAscCreatedAtDesc().stream()
-                .map(Habit::getOwner)
-                .filter(owner -> owner != null && owner.getId().equals(viewer.getId()))
-                .forEach(owners::add);
+        for (UserAccount candidate : userRepository.findAll()) {
+            if (candidate.isActive() && !candidate.getId().equals(viewer.getId())
+                    && (viewer.getRole() == UserAccount.Role.MASTER_ADMIN
+                        || sharing.canView(viewer, candidate, SharingType.HABITS))) {
+                owners.add(candidate);
+            }
+        }
         return owners.stream()
                 .map(user -> new ApiDtos.PlannerOwnerOption(user.getId(), user.getDisplayName()))
                 .toList();

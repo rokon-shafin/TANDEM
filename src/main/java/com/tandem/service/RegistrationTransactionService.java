@@ -47,7 +47,11 @@ public class RegistrationTransactionService {
         user.setPasswordHash(encoder.encode(rawPassword));
         user.setRole(UserAccount.Role.USER);
         if (appTimeZone != null) user.setTimezone(appTimeZone);
-        user.setFeatureAccess(invitation.getAllowedFeatures());
+        // A blank invitation feature list means no selection was made, not
+        // "no modules", and an explicit list chosen before sharing existed
+        // must not silently block the new member's location/screen-time
+        // uploads after they consent. See FeatureAccessService.
+        user.setFeatureAccess(FeatureAccessService.ensureSharingModules(invitation.getAllowedFeatures()));
         users.saveAndFlush(user);
 
         invitation.setUsedCount(invitation.getUsedCount() + 1);

@@ -37,8 +37,8 @@ public class FeatureAccessService {
         // User management is an administrator-only area regardless of the grant list.
         if (feature == Feature.USER_MANAGEMENT) return user.getRole() == UserAccount.Role.MASTER_ADMIN;
         if (user.getRole() == UserAccount.Role.MASTER_ADMIN) return true;
-        String value = user.getFeatureAccess();
-        return "ALL".equalsIgnoreCase(value == null ? "" : value.trim())
+        String value = user.getFeatureAccess() == null ? "" : user.getFeatureAccess().trim();
+        return "ALL".equalsIgnoreCase(value)
                 || Arrays.stream(value.split(",")).map(String::trim).anyMatch(feature.name()::equalsIgnoreCase);
     }
 
@@ -46,6 +46,38 @@ public class FeatureAccessService {
         Set<String> result = new LinkedHashSet<>();
         for (Feature feature : Feature.values()) if (enabled(user, feature)) result.add(feature.id());
         return Collections.unmodifiableSet(result);
+    }
+
+    /**
+     * Modules a member needs before sharing can work at all: without them
+     * the member's own location / screen-time uploads are rejected and the
+     * account looks permanently invisible, even after consent and grants.
+     */
+    public static final List<Feature> SHARING_MODULES = List.of(Feature.LOCATION, Feature.SCREEN_TIME);
+
+    /**
+     * Normalises a stored feature list for a newly registered member.
+     * Blank (an invitation created with no feature selection) and ALL mean
+     * every module; an explicit list — typically chosen before the sharing
+     * modules existed — gains LOCATION and SCREEN_TIME so consenting to
+     * sharing is never silently blocked by module access. The Master Admin
+     * can still revoke either module afterwards per member; that explicit
+     * later choice is stored as-is and not re-added here.
+     */
+    public static String ensureSharingModules(String encoded) {
+        if (encoded == null || encoded.isBlank() || "ALL".equalsIgnoreCase(encoded.trim())) {
+            return "ALL";
+        }
+        EnumSet<Feature> parsed = EnumSet.noneOf(Feature.class);
+        for (String value : encoded.split(",")) {
+            try {
+                parsed.add(Feature.valueOf(value.trim().toUpperCase(Locale.ROOT)));
+            } catch (RuntimeException ignored) {
+                // Drop unknown names rather than failing registration.
+            }
+        }
+        parsed.addAll(SHARING_MODULES);
+        return String.join(",", parsed.stream().map(Feature::name).toList());
     }
 
     public String encode(Collection<String> selected) {
@@ -96,6 +128,9 @@ public class FeatureAccessService {
      * reachable for every signed-in account so a member whose module was
      * revoked can still pause/stop sharing, and the admin can still manage
      * grants. Consent off blocks reads and uploads immediately, admin included.
+     * The member picker and unified member-data reads are likewise gated by
+     * consent + admin grant (SharingService), not by module access, so a
+     * granted category is never hidden behind a second, invisible switch.
      */
     private Optional<Feature> requiredForSharingPath(String rest) {
         String[] segments = rest.split("/");
