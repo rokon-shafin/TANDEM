@@ -55,6 +55,10 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.compose.currentBackStackEntryAsState
 import com.tandem.mobile.data.*
+import com.tandem.mobile.notifications.WorkAlarmPlaybackService
+import com.tandem.mobile.notifications.WorkReminderPhase
+import com.tandem.mobile.notifications.WorkReminderReceiver
+import com.tandem.mobile.notifications.workReminderNotificationId
 import com.tandem.mobile.ui.*
 import java.time.LocalDate
 import java.time.LocalTime
@@ -72,11 +76,21 @@ import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
     private val vm by viewModels<AppViewModel> { AppViewModelFactory((application as TandemApplication).repository, (application as TandemApplication).tokens) }
-    override fun onCreate(savedInstanceState: Bundle?) { super.onCreate(savedInstanceState); enableEdgeToEdge(); setContent { TandemApp(vm, intent?.getBooleanExtra(EXTRA_OPEN_NOTIFICATIONS, false) == true, intent?.getBooleanExtra(EXTRA_OPEN_LOCATION, false) == true) } }
-    override fun onNewIntent(intent: android.content.Intent) { super.onNewIntent(intent); setIntent(intent); if (intent.getBooleanExtra(EXTRA_OPEN_NOTIFICATIONS, false)) vm.select("Notifications"); if (intent.getBooleanExtra(EXTRA_OPEN_LOCATION, false)) vm.select("Location") }
+    override fun onCreate(savedInstanceState: Bundle?) { super.onCreate(savedInstanceState); handleWorkReminderOpen(intent); enableEdgeToEdge(); setContent { TandemApp(vm, intent?.getBooleanExtra(EXTRA_OPEN_NOTIFICATIONS, false) == true, intent?.getBooleanExtra(EXTRA_OPEN_LOCATION, false) == true) } }
+    override fun onNewIntent(intent: android.content.Intent) { super.onNewIntent(intent); setIntent(intent); handleWorkReminderOpen(intent); if (intent.getBooleanExtra(EXTRA_OPEN_NOTIFICATIONS, false)) vm.select("Notifications"); if (intent.getBooleanExtra(EXTRA_OPEN_LOCATION, false)) vm.select("Location") }
+    private fun handleWorkReminderOpen(intent: android.content.Intent?) {
+        if (intent?.getBooleanExtra(EXTRA_STOP_WORK_ALARM, false) != true) return
+        WorkAlarmPlaybackService.stop(this)
+        val itemKey = intent.getStringExtra(WorkReminderReceiver.EXTRA_ITEM_KEY)
+        val phase = runCatching { WorkReminderPhase.valueOf(intent.getStringExtra(WorkReminderReceiver.EXTRA_PHASE) ?: "") }.getOrNull()
+        if (itemKey != null && phase != null) {
+            NotificationManagerCompat.from(this).cancel(workReminderNotificationId(itemKey, phase))
+        }
+    }
     companion object {
         const val EXTRA_OPEN_NOTIFICATIONS = "tandem_open_notifications"
         const val EXTRA_OPEN_LOCATION = "tandem_open_location"
+        const val EXTRA_STOP_WORK_ALARM = "tandem_stop_work_alarm"
     }
 }
 
