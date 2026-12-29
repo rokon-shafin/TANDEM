@@ -29,25 +29,51 @@ class ReminderCompletionWorker(context: Context, params: WorkerParameters) : Cor
         val id = inputData.getString("operation") ?: run {
             // Work queued by an older app version can still be delivered after an update.
             val account = inputData.getLong("account", 0L)
-            if (!reminderBelongsTo(account, app.tokens.read()?.accountId)) return Result.failure()
             val target = CompletionTarget.create(account, inputData.getString("key") ?: return Result.failure(),
                 inputData.getString("date")) ?: return Result.failure()
             // Legacy work for an operation the user has since superseded by
             // rescheduling/reopening must not start a new completion cycle.
             if (ledger.findByTarget(target)?.state == CompletionState.SUPERSEDED) return Result.success()
+            if (!reminderBelongsTo(account, app.tokens.read()?.accountId)) {
+                // Session ended or switched before legacy work ran: park it
+                // for bounded same-account recovery, never submit it under
+                // the current session.
+                val parked = ledger.begin(target)
+                ledger.park(parked.operationId)
+                CompletionRetryNotification.cancel(applicationContext, parked.operationId)
+                return Result.success()
+            }
             ledger.begin(target).also { WorkReminderScheduler.cancelOccurrence(applicationContext, target) }.operationId
         }
         val record = ledger.find(id) ?: return Result.success()
         val target = record.target
-        if (!reminderBelongsTo(target.account, app.tokens.read()?.accountId)) return Result.failure()
+        if (!reminderBelongsTo(target.account, app.tokens.read()?.accountId)) {
+            // Logout/expiry/account switch while work was queued (or its
+            // cancellation raced this run): park, never submit under the
+            // current session, and do not retry under it either.
+            ledger.park(id)
+            CompletionRetryNotification.cancel(applicationContext, id)
+            return Result.success()
+        }
         if (record.state == CompletionState.FAILED) return Result.failure()
         if (record.state == CompletionState.SYNCED) return Result.success()
         // Superseded by an explicit reschedule/reopen: never submit, and do
         // not cancel the rescheduled item's new alert.
         if (record.state == CompletionState.SUPERSEDED) return Result.success()
+        // Parked at a session boundary: only the owning account signing in
+        // again unparks it; a stray run must not submit it.
+        if (record.state == CompletionState.PARKED) {
+            CompletionRetryNotification.cancel(applicationContext, id)
+            return Result.success()
+        }
         val source = reminderSource(target.key) ?: return Result.failure()
         var status: Int? = null
-        val outcome = completionAttempt(ledger, id) {
+        // Recheck the account identity immediately before submitting (and
+        // again after the call): credentials can change while work runs,
+        // and this completion must never be sent as another account.
+        val outcome = completionAttempt(ledger, id, accountStillCurrent = {
+            reminderBelongsTo(target.account, app.tokens.read()?.accountId)
+        }) {
             val response = when (source.first) {
                 "task" -> app.repository.completeReminderTask(id, source.second)
                 "planner" -> app.repository.completeReminderPlanner(id, source.second, requireNotNull(target.date))
@@ -69,6 +95,12 @@ class ReminderCompletionWorker(context: Context, params: WorkerParameters) : Cor
                 CompletionRetryNotification.cancel(applicationContext, id)
                 Result.success()
             }
+            CompletionResult.PARKED -> {
+                // Session changed around the attempt: parked for bounded
+                // same-account recovery, no retry under this session.
+                CompletionRetryNotification.cancel(applicationContext, id)
+                Result.success()
+            }
             CompletionResult.FAILED -> {
                 CompletionRetryNotification.show(applicationContext, id)
                 Result.failure()
@@ -85,13 +117,19 @@ class ReminderCompletionWorker(context: Context, params: WorkerParameters) : Cor
             WorkManager.getInstance(context).enqueueUniqueWork("reminder-complete:$id", if (replace) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP, request)
         }
 
-        /** Repairs the gap between the ledger commit and WorkManager enqueue after a crash. */
+        /**
+         * Repairs the gap between the ledger commit and WorkManager enqueue
+         * after a crash, and applies the session boundary on startup and
+         * sign-in: expired records are pruned, every other account's unsent
+         * completion is parked and its work cancelled (an account switch
+         * cannot resurrect or submit it), and only the signed-in account's
+         * parked completions unpark for recovery.
+         */
         fun recover(context: Context) {
             val account = WorkReminderScheduler.currentAccountId(context)
-            ReminderCompletionStore.ledger(context).pruneSynced()
-            val records = ReminderCompletionStore.ledger(context).all().filter {
-                reminderBelongsTo(it.target.account, account)
-            }
+            val ledger = ReminderCompletionStore.ledger(context)
+            parkCompletions(ledger, account.takeIf { it > 0 }) { id -> cancelWork(context, id) }
+            val records = ledger.unparkForAccount(account)
             recoverCompletionRecords(records,
                 pending = { record ->
                     WorkReminderScheduler.cancelOccurrence(context, record.target)
@@ -146,10 +184,32 @@ class ReminderCompletionWorker(context: Context, params: WorkerParameters) : Cor
                 failed = { CompletionRetryNotification.show(context, it) })
         }
 
+        /**
+         * Logout / session expiry: cancel every queued completion work and
+         * retry notification, expire old records, and park unsent
+         * completions for bounded same-account recovery. Nothing is left
+         * queued to run under the next session.
+         */
+        fun parkForSessionEnd(context: Context) {
+            parkCompletions(ReminderCompletionStore.ledger(context), null) { id ->
+                cancelWork(context, id)
+            }
+        }
+
         fun retry(context: Context, id: String) {
             val ledger = ReminderCompletionStore.ledger(context)
-            val record = ledger.find(id) ?: return
-            if (!reminderBelongsTo(record.target.account, WorkReminderScheduler.currentAccountId(context))) return
+            ledger.pruneExpired()
+            val record = ledger.find(id) ?: run {
+                CompletionRetryNotification.cancel(context, id)
+                return
+            }
+            if (!reminderBelongsTo(record.target.account, WorkReminderScheduler.currentAccountId(context))) {
+                // A retry tapped under another/no session parks the record
+                // instead of submitting it as the wrong account.
+                ledger.park(id)
+                CompletionRetryNotification.cancel(context, id)
+                return
+            }
             if (record.state != CompletionState.FAILED) return
             ledger.transition(id, CompletionState.PENDING)
             CompletionRetryNotification.cancel(context, id)

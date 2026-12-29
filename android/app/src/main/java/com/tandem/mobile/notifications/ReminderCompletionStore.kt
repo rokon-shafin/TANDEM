@@ -15,8 +15,18 @@ import java.util.UUID
  * It is kept (briefly) so a worker that is already running, queued legacy
  * work, or a duplicate Done tap can tell the old operation apart from a new
  * completion cycle instead of resurrecting it.
+ *
+ * PARKED is a session boundary: logout, session expiry or an account switch
+ * cancelled the queued work and parked the unsent completion. Decision
+ * (privacy-safe, bounded): the record is retained for at most
+ * [CompletionLedger.UNSENT_RETENTION_MILLIS] from when it was recorded, and
+ * only the same account signing in again unparks and resubmits it (same
+ * operation ID, so the server dedupes). It is never submitted under a
+ * different account, and it expires instead of being kept indefinitely.
+ * The failure code is preserved while parked, so a parked failure returns
+ * as FAILED (retry offered), not as a fresh pending submission.
  */
-enum class CompletionState { PENDING, FAILED, SYNCED, SUPERSEDED }
+enum class CompletionState { PENDING, FAILED, SYNCED, SUPERSEDED, PARKED }
 
 data class CompletionTarget(val account: Long, val key: String, val date: String?) {
     companion object {
@@ -198,7 +208,10 @@ class CompletionLedger(
         val old = records.firstOrNull { it.operationId == id } ?: return null
         // A superseded operation is final: a worker that was already in
         // flight when the user rescheduled/reopened must not resurrect it.
-        if (old.state == CompletionState.SUPERSEDED) return old
+        // A parked operation is likewise frozen until its own account
+        // signs in again: a worker in flight across logout/expiry must not
+        // mark it synced/failed under whatever session followed.
+        if (old.state == CompletionState.SUPERSEDED || old.state == CompletionState.PARKED) return old
         val updated = old.copy(state = state, failureCode = code, updatedAtMillis = System.currentTimeMillis())
         save(records.map { if (it.operationId == id) updated else it })
         return updated
@@ -211,29 +224,123 @@ class CompletionLedger(
         if (kept.size != records.size) save(kept)
     }
 
+    /**
+     * Park every unsent completion that does not belong to [keepAccount]
+     * (null/0 = session ended, park all). The original timestamp and
+     * failure code are preserved, so parking never extends the bounded
+     * retention and a parked failure unparks back to FAILED. Returns the
+     * records that changed, so callers can cancel their queued work.
+     */
+    @Synchronized
+    fun parkNotForAccount(keepAccount: Long?): List<ReminderCompletion> {
+        val records = all()
+        val changed = records.filter {
+            (it.state == CompletionState.PENDING || it.state == CompletionState.FAILED) &&
+                it.target.account != keepAccount
+        }.map { it.copy(state = CompletionState.PARKED) }
+        if (changed.isEmpty()) return emptyList()
+        val byId = changed.associateBy { it.operationId }
+        save(records.map { byId[it.operationId] ?: it })
+        return changed
+    }
+
+    /** Park one unsent completion (worker found a different/no account). */
+    @Synchronized
+    fun park(id: String): ReminderCompletion? {
+        val records = all()
+        val old = records.firstOrNull { it.operationId == id } ?: return null
+        if (old.state != CompletionState.PENDING && old.state != CompletionState.FAILED) return old
+        val parked = old.copy(state = CompletionState.PARKED)
+        save(records.map { if (it.operationId == id) parked else it })
+        return parked
+    }
+
+    /**
+     * Same-account recovery: unpark only [account]'s parked completions —
+     * back to FAILED when a failure code was preserved, else PENDING —
+     * preserving the original timestamp so recovery cannot extend the
+     * bounded retention. Other accounts' records are never touched.
+     * Returns all of [account]'s records after unparking.
+     */
+    @Synchronized
+    fun unparkForAccount(account: Long): List<ReminderCompletion> {
+        if (account <= 0) return emptyList()
+        val records = all()
+        val updated = records.map { record ->
+            if (record.target.account == account && record.state == CompletionState.PARKED) {
+                record.copy(
+                    state = if (record.failureCode != null) CompletionState.FAILED else CompletionState.PENDING
+                )
+            } else {
+                record
+            }
+        }
+        if (updated != records) save(updated)
+        return updated.filter { it.target.account == account }
+    }
+
+    /** Unpark one record for its signed-in owner (e.g. Done tapped again). */
+    @Synchronized
+    fun unpark(id: String): ReminderCompletion? {
+        val records = all()
+        val old = records.firstOrNull { it.operationId == id } ?: return null
+        if (old.state != CompletionState.PARKED) return old
+        val restored = old.copy(
+            state = if (old.failureCode != null) CompletionState.FAILED else CompletionState.PENDING
+        )
+        save(records.map { if (it.operationId == id) restored else it })
+        return restored
+    }
+
     /** Only an unsent completion suppresses alerts; synced/superseded never do. */
     @Synchronized
     fun suppresses(target: CompletionTarget): Boolean =
         all().any {
             it.target == target &&
-                (it.state == CompletionState.PENDING || it.state == CompletionState.FAILED)
+                (it.state == CompletionState.PENDING || it.state == CompletionState.FAILED ||
+                    it.state == CompletionState.PARKED)
         }
 
-    /** Retain short receipts/tombstones, then discard synchronized and superseded records. */
+    /**
+     * Bounded retention for every state: synced receipts and superseded
+     * tombstones are kept a day; unsent completions (pending, failed or
+     * parked) expire after [UNSENT_RETENTION_MILLIS] from when they were
+     * recorded, so no account/item/date/operation record is kept
+     * indefinitely. Returns the removed records so callers can cancel
+     * their queued work and retry notifications.
+     */
+    @Synchronized
+    fun pruneExpired(now: Long = System.currentTimeMillis()): List<ReminderCompletion> {
+        val records = all()
+        val removed = records.filter { record ->
+            val retention = when (record.state) {
+                CompletionState.SYNCED, CompletionState.SUPERSEDED -> RECEIPT_RETENTION_MILLIS
+                CompletionState.PENDING, CompletionState.FAILED, CompletionState.PARKED ->
+                    UNSENT_RETENTION_MILLIS
+            }
+            now - record.updatedAtMillis > retention
+        }
+        if (removed.isNotEmpty()) {
+            val removedIds = removed.map { it.operationId }.toSet()
+            save(records.filterNot { it.operationId in removedIds })
+        }
+        return removed
+    }
+
+    /** Retain short receipts/tombstones, then discard expired records. */
     @Synchronized
     fun pruneSynced(now: Long = System.currentTimeMillis()) {
-        val records = all()
-        val kept = records.filterNot {
-            (it.state == CompletionState.SYNCED || it.state == CompletionState.SUPERSEDED) &&
-                now - it.updatedAtMillis > 86_400_000L
-        }
-        if (kept.size != records.size) save(kept)
+        pruneExpired(now)
     }
 
     private fun save(records: List<ReminderCompletion>) = write(gson.toJson(records))
 
-    private companion object {
-        const val MAX_PAYLOAD_CHARS = 262_144
+    companion object {
+        /** Unsent (pending/failed/parked) completions expire after 7 days. */
+        const val UNSENT_RETENTION_MILLIS = 7L * 86_400_000L
+        /** Synced receipts and superseded tombstones are kept for a day. */
+        const val RECEIPT_RETENTION_MILLIS = 86_400_000L
+        private const val MAX_PAYLOAD_CHARS = 262_144
         const val MAX_QUARANTINE_CHARS = 8_192
         const val MAX_RECORDS = 1_000
         const val MAX_KEY_CHARS = 128
@@ -275,7 +382,7 @@ object ReminderCompletionStore {
     }
 }
 
-internal enum class CompletionResult { SUCCESS, RETRY, FAILED, SUPERSEDED }
+internal enum class CompletionResult { SUCCESS, RETRY, FAILED, SUPERSEDED, PARKED }
 
 /** The caller supplies the persisted operation ID on every attempt, including after process death. */
 internal suspend fun submitCompletion(send: suspend () -> Int): CompletionResult = try {
@@ -301,48 +408,105 @@ internal fun queueCompletion(
     ledger: CompletionLedger, target: CompletionTarget,
     cancel: (CompletionTarget) -> Unit, enqueue: (String) -> Unit, failed: (String) -> Unit
 ) {
-    ledger.pruneSynced()
-    val record = ledger.begin(target)
+    ledger.pruneExpired()
+    val begun = ledger.begin(target)
+    // Done tapped again by the signed-in owner after a park (logout, then
+    // same-account sign-in before recovery ran): unpark the same operation
+    // instead of leaving it frozen or starting a duplicate.
+    val record = if (begun.state == CompletionState.PARKED) {
+        ledger.unpark(begun.operationId) ?: begun
+    } else {
+        begun
+    }
     if (record.state != CompletionState.SYNCED) cancel(target)
     when (record.state) {
         CompletionState.PENDING -> enqueue(record.operationId)
         CompletionState.FAILED -> failed(record.operationId)
         // begin() replaces a superseded tombstone, so this is unreachable;
         // kept so the state machine stays exhaustive.
-        CompletionState.SYNCED, CompletionState.SUPERSEDED -> Unit
+        CompletionState.SYNCED, CompletionState.SUPERSEDED, CompletionState.PARKED -> Unit
     }
 }
 
 /**
  * Apply a delivery result to the durable record before reporting it to the worker.
  *
- * The record is rechecked immediately before submitting: if the user
- * explicitly rescheduled or reopened the item after this attempt was queued
- * (the record is superseded, gone, or no longer pending), nothing is sent, so
- * the old operation cannot complete the new occurrence. If it is superseded
- * while a submission is in flight, the result is SUPERSEDED rather than
- * SUCCESS/FAILED, so the worker does not cancel the new alert or offer a
- * retry for the old operation.
+ * The record and the signed-in account are rechecked immediately before
+ * submitting: if the user explicitly rescheduled or reopened the item
+ * after this attempt was queued (the record is superseded, gone, or no
+ * longer pending), nothing is sent, so the old operation cannot complete
+ * the new occurrence. If the session ended or a different account signed
+ * in (logout, expiry or account switch while work was queued), nothing is
+ * sent under the new session either: the record is parked for bounded
+ * same-account recovery instead. The account is rechecked again after the
+ * call, because credentials can change while it is in flight; a result
+ * that raced a session change parks rather than marking the record
+ * synced/failed, and the same operation ID makes the same-account
+ * resubmission idempotent. If it is superseded while a submission is in
+ * flight, the result is SUPERSEDED rather than SUCCESS/FAILED, so the
+ * worker does not cancel the new alert or offer a retry for the old
+ * operation.
  */
 internal suspend fun completionAttempt(
-    ledger: CompletionLedger, id: String, send: suspend () -> Int
+    ledger: CompletionLedger, id: String,
+    accountStillCurrent: () -> Boolean = { true },
+    send: suspend () -> Int
 ): CompletionResult {
     val current = ledger.find(id)
     if (current == null || current.state != CompletionState.PENDING) {
-        return CompletionResult.SUPERSEDED
+        return if (current?.state == CompletionState.PARKED) {
+            CompletionResult.PARKED
+        } else {
+            CompletionResult.SUPERSEDED
+        }
+    }
+    if (!accountStillCurrent()) {
+        ledger.park(id)
+        return CompletionResult.PARKED
     }
     var code: Int? = null
     val result = submitCompletion { send().also { code = it } }
+    if (!accountStillCurrent()) {
+        ledger.park(id)
+        return CompletionResult.PARKED
+    }
     val after = when (result) {
         CompletionResult.SUCCESS -> ledger.transition(id, CompletionState.SYNCED)
         CompletionResult.FAILED -> ledger.transition(id, CompletionState.FAILED, code)
-        CompletionResult.RETRY, CompletionResult.SUPERSEDED -> ledger.find(id)
+        CompletionResult.RETRY, CompletionResult.SUPERSEDED, CompletionResult.PARKED ->
+            ledger.find(id)
     }
-    return if (after == null || after.state == CompletionState.SUPERSEDED) {
-        CompletionResult.SUPERSEDED
-    } else {
-        result
+    return when {
+        after == null || after.state == CompletionState.SUPERSEDED ->
+            CompletionResult.SUPERSEDED
+        after.state == CompletionState.PARKED -> CompletionResult.PARKED
+        else -> result
     }
+}
+
+/**
+ * Session boundary (logout, expiry, or a different account now signed in):
+ * expire old records, park every unsent completion that does not belong
+ * to [keepAccount] (null = no account, park all), and cancel the queued
+ * WorkManager work and retry notification of everything parked, already
+ * parked for another account, or expired — so no completion work survives
+ * into the next session and an account switch cannot resurrect or submit
+ * the previous account's completion. Parked records are retained only
+ * within the bounded retention, for same-account recovery.
+ */
+internal fun parkCompletions(
+    ledger: CompletionLedger, keepAccount: Long?,
+    cancelWork: (String) -> Unit,
+    now: Long = System.currentTimeMillis()
+): List<ReminderCompletion> {
+    val expired = ledger.pruneExpired(now)
+    val parked = ledger.parkNotForAccount(keepAccount)
+    val alreadyParked = ledger.all().filter {
+        it.state == CompletionState.PARKED && it.target.account != keepAccount
+    }
+    (expired + parked + alreadyParked).distinctBy { it.operationId }
+        .forEach { cancelWork(it.operationId) }
+    return parked
 }
 
 /**
@@ -384,8 +548,11 @@ internal fun recoverCompletionRecords(
                 CompletionState.PENDING -> pending(record)
                 CompletionState.FAILED -> failed(record)
                 // Superseded work is never requeued; like a synced receipt it
-                // only needs its retry notification cleared.
-                CompletionState.SYNCED, CompletionState.SUPERSEDED -> synced(record)
+                // only needs its retry notification cleared. Parked work is
+                // likewise never requeued here: only its own account
+                // signing in unparks it (see unparkForAccount).
+                CompletionState.SYNCED, CompletionState.SUPERSEDED,
+                CompletionState.PARKED -> synced(record)
             }
         } catch (_: Exception) {
             // Isolated per record; see above.

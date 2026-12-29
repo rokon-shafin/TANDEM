@@ -266,10 +266,17 @@ object WorkReminderScheduler {
     /**
      * Logout / session expiry: cancel every alarm and posted notification,
      * stop any ringing sound, and delete all stored reminders so nothing of
-     * the previous account can surface for the next one.
+     * the previous account can surface for the next one. Queued reminder
+     * completion work is cancelled and its unsent records parked for
+     * bounded same-account recovery, so no completion can be submitted
+     * under the next session.
      */
     @Synchronized
     fun cancelAll(context: Context) {
+        // Isolated: a ledger failure must not block alarm cancellation, and
+        // the worker's own account recheck still prevents a wrong-account
+        // submission if parking failed.
+        runCatching { ReminderCompletionWorker.parkForSessionEnd(context) }
         val existing = load(context)
         existing.forEach { reminder ->
             cancelAlarm(context, reminder)

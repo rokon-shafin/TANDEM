@@ -119,7 +119,7 @@ class ReminderCompletionLedgerTest {
                 CompletionState.PENDING -> Unit
                 CompletionState.FAILED -> completionAttempt(ledger, id) { 422 }
                 CompletionState.SYNCED -> completionAttempt(ledger, id) { 200 }
-                CompletionState.SUPERSEDED -> fail("unreachable")
+                CompletionState.SUPERSEDED, CompletionState.PARKED -> fail("unreachable")
             }
             assertEquals(state, reopen().find(id)!!.state)
             val cancelledWork = mutableListOf<String>()
@@ -224,6 +224,151 @@ class ReminderCompletionLedgerTest {
         assertTrue(reopen().all().isEmpty())
     }
 
+    // --- Logout / expiry / account switch parks completion work (issue 5) ---
+
+    @Test fun sessionEndCancelsWorkAndParksPendingAndFailed() = runBlocking {
+        val ledger = reopen()
+        val pendingId = ledger.begin(target).operationId
+        val failedTarget = CompletionTarget.create(1, "task:9", null)!!
+        val failedId = ledger.begin(failedTarget).operationId
+        completionAttempt(ledger, failedId) { 422 }
+        val syncedTarget = CompletionTarget.create(1, "task:10", null)!!
+        val syncedId = ledger.begin(syncedTarget).operationId
+        completionAttempt(ledger, syncedId) { 200 }
+        val recordedAt = reopen().find(pendingId)!!.updatedAtMillis
+
+        val cancelledWork = mutableListOf<String>()
+        val parked = parkCompletions(reopen(), null, { cancelledWork += it })
+        assertEquals(setOf(pendingId, failedId), parked.map { it.operationId }.toSet())
+        assertEquals(setOf(pendingId, failedId), cancelledWork.toSet())
+        assertEquals(CompletionState.PARKED, reopen().find(pendingId)!!.state)
+        val parkedFailed = reopen().find(failedId)!!
+        assertEquals(CompletionState.PARKED, parkedFailed.state)
+        assertEquals(422, parkedFailed.failureCode)
+        // Parking preserves the recorded time: it cannot extend retention.
+        assertEquals(recordedAt, reopen().find(pendingId)!!.updatedAtMillis)
+        assertEquals(CompletionState.SYNCED, reopen().find(syncedId)!!.state)
+        // A parked completion still suppresses its own account's alert and
+        // a stray worker run never submits it.
+        assertTrue(reopen().suppresses(target))
+        var sends = 0
+        assertEquals(CompletionResult.PARKED, completionAttempt(reopen(), pendingId) { sends++; 200 })
+        assertEquals(0, sends)
+        // A late worker transition cannot unfreeze a parked record.
+        assertEquals(CompletionState.PARKED, reopen().transition(pendingId, CompletionState.SYNCED)!!.state)
+    }
+
+    @Test fun unsentRecordsExpireAfterSevenDaysAndReceiptsAfterOne() {
+        val now = 1_800_000_000_000L
+        val day = 86_400_000L
+        val records = listOf(
+            ReminderCompletion(target, "op-pending-old", CompletionState.PENDING, null, now - 7 * day - 1),
+            ReminderCompletion(CompletionTarget.create(1, "task:9", null)!!, "op-failed-old", CompletionState.FAILED, 422, now - 7 * day - 1),
+            ReminderCompletion(CompletionTarget.create(1, "task:10", null)!!, "op-parked-old", CompletionState.PARKED, null, now - 7 * day - 1),
+            ReminderCompletion(CompletionTarget.create(1, "task:11", null)!!, "op-parked-fresh", CompletionState.PARKED, 500, now - 7 * day + 1_000),
+            ReminderCompletion(CompletionTarget.create(1, "task:12", null)!!, "op-pending-fresh", CompletionState.PENDING, null, now - day),
+            ReminderCompletion(CompletionTarget.create(1, "task:13", null)!!, "op-synced-old", CompletionState.SYNCED, null, now - day - 1),
+            ReminderCompletion(CompletionTarget.create(1, "task:14", null)!!, "op-superseded-old", CompletionState.SUPERSEDED, null, now - day - 1)
+        )
+        val (ledger, _) = ledgerOver(com.google.gson.Gson().toJson(records))
+        val cancelledWork = mutableListOf<String>()
+        // Session-end parking also prunes expired records and cancels work.
+        parkCompletions(ledger, null, { cancelledWork += it }, now)
+        assertEquals(
+            setOf("op-pending-old", "op-failed-old", "op-parked-old", "op-synced-old", "op-superseded-old"),
+            cancelledWork.toSet() - setOf("op-parked-fresh", "op-pending-fresh")
+        )
+        assertEquals(setOf("op-parked-fresh", "op-pending-fresh"), ledger.all().map { it.operationId }.toSet())
+        assertTrue(ledger.all().all { it.state == CompletionState.PARKED })
+    }
+
+    @Test fun differentAccountCannotUnparkResurrectOrSubmit() = runBlocking {
+        val ledger = reopen()
+        val id = ledger.begin(target).operationId
+        parkCompletions(reopen(), null) { }
+        // Account 2 signs in: recovery parks/cancels account 1's work again
+        // and unparks only account 2's records.
+        val cancelledWork = mutableListOf<String>()
+        parkCompletions(reopen(), 2, { cancelledWork += it })
+        assertEquals(listOf(id), cancelledWork)
+        assertTrue(reopen().unparkForAccount(2).isEmpty())
+        assertEquals(CompletionState.PARKED, reopen().find(id)!!.state)
+        val queued = mutableListOf<String>()
+        recoverCompletionRecords(reopen().unparkForAccount(2),
+            { queued += it.operationId }, { queued += it.operationId }, { })
+        assertTrue(queued.isEmpty())
+        var sends = 0
+        assertEquals(
+            CompletionResult.PARKED,
+            completionAttempt(reopen(), id, accountStillCurrent = { false }) { sends++; 200 }
+        )
+        assertEquals(0, sends)
+        assertEquals(CompletionState.PARKED, reopen().find(id)!!.state)
+    }
+
+    @Test fun sameAccountReloginRecoversParkedCompletionWithSameOperation() = runBlocking {
+        val ledger = reopen()
+        val pendingId = ledger.begin(target).operationId
+        val failedTarget = CompletionTarget.create(1, "task:9", null)!!
+        val failedId = ledger.begin(failedTarget).operationId
+        completionAttempt(ledger, failedId) { 422 }
+        parkCompletions(reopen(), null) { }
+
+        // Same account signs in again within retention: pending requeues,
+        // the parked failure returns as FAILED (retry offered), same IDs.
+        val recovered = reopen().unparkForAccount(1)
+        val queued = mutableListOf<String>()
+        val retryOffered = mutableListOf<String>()
+        recoverCompletionRecords(recovered,
+            { queued += it.operationId }, { retryOffered += it.operationId },
+            { fail("no receipt expected") })
+        assertEquals(listOf(pendingId), queued)
+        assertEquals(listOf(failedId), retryOffered)
+        assertEquals(CompletionResult.SUCCESS, completionAttempt(reopen(), pendingId) { 200 })
+        assertEquals(CompletionState.SYNCED, reopen().find(pendingId)!!.state)
+        assertEquals(pendingId, reopen().begin(target).operationId)
+    }
+
+    @Test fun credentialChangeBeforeSubmitParksWithoutSending() = runBlocking {
+        val ledger = reopen()
+        val id = ledger.begin(target).operationId
+        var sends = 0
+        // Account switched after the worker started but before it submits.
+        val result = completionAttempt(reopen(), id, accountStillCurrent = { false }) { sends++; 200 }
+        assertEquals(CompletionResult.PARKED, result)
+        assertEquals(0, sends)
+        assertEquals(CompletionState.PARKED, reopen().find(id)!!.state)
+    }
+
+    @Test fun credentialChangeDuringSubmitParksInsteadOfMarkingSynced() = runBlocking {
+        val ledger = reopen()
+        val id = ledger.begin(target).operationId
+        var accountCurrent = true
+        val result = completionAttempt(reopen(), id, accountStillCurrent = { accountCurrent }) {
+            // Logout / account switch lands while the call is in flight.
+            accountCurrent = false
+            200
+        }
+        assertEquals(CompletionResult.PARKED, result)
+        assertEquals(CompletionState.PARKED, reopen().find(id)!!.state)
+        // Same account returns: resubmission reuses the operation ID, so a
+        // completion that did land server-side dedupes instead of doubling.
+        reopen().unparkForAccount(1)
+        assertEquals(CompletionResult.SUCCESS, completionAttempt(reopen(), id) { 200 })
+        assertEquals(id, reopen().find(id)!!.operationId)
+        assertEquals(CompletionState.SYNCED, reopen().find(id)!!.state)
+    }
+
+    @Test fun doneTappedAgainAfterParkUnparksSameOperation() {
+        val ledger = reopen()
+        val id = ledger.begin(target).operationId
+        parkCompletions(reopen(), null) { }
+        val queued = mutableListOf<String>()
+        queueCompletion(reopen(), target, { }, { queued += it }, { fail("Unexpected failure") })
+        assertEquals(listOf(id), queued)
+        assertEquals(CompletionState.PENDING, reopen().find(id)!!.state)
+    }
+
     // --- Corrupt / incompatible payload recovery (issue 3) ---
 
     private fun ledgerOver(initial: String?, quarantined: MutableList<String> = mutableListOf()): Pair<CompletionLedger, () -> String?> {
@@ -299,7 +444,8 @@ class ReminderCompletionLedgerTest {
             ReminderCompletion(target, "op-1", CompletionState.PENDING, null, 1_700_000_000_000L),
             ReminderCompletion(taskTarget, "op-2", CompletionState.FAILED, 422, 1_700_000_100_000L),
             ReminderCompletion(CompletionTarget.create(3, "planner:8", "2026-12-30")!!, "op-3", CompletionState.SYNCED, null, 0L),
-            ReminderCompletion(CompletionTarget.create(3, "task:10", "2026-12-30")!!, "op-4", CompletionState.SUPERSEDED, null, 5L)
+            ReminderCompletion(CompletionTarget.create(3, "task:10", "2026-12-30")!!, "op-4", CompletionState.SUPERSEDED, null, 5L),
+            ReminderCompletion(CompletionTarget.create(3, "task:11", null)!!, "op-5", CompletionState.PARKED, 422, 6L)
         )
         val (writer, stored) = ledgerOver(null)
         records.forEach { writer.begin(it.target) }
