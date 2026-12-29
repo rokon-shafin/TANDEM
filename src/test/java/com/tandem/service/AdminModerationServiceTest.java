@@ -165,9 +165,9 @@ class AdminModerationServiceTest {
 
         assertEquals(1, service.deleteItem(admin, member, "study-notebooks", notebookId)
                 .deletedCount());
-        verify(jdbc).update(contains("DELETE FROM study_completion_events"), any());
-        verify(jdbc).update(contains("DELETE FROM study_topics"), any());
-        verify(jdbc).update(contains("DELETE FROM study_pages"), any());
+        verify(jdbc).update(contains("DELETE FROM study_completion_events"), any(Object[].class));
+        verify(jdbc).update(contains("DELETE FROM study_topics"), any(Object[].class));
+        verify(jdbc).update(contains("DELETE FROM study_pages"), any(Object[].class));
         assertThrows(IllegalArgumentException.class,
                 () -> service.deleteItem(admin, member, "study-notebooks", "not-a-uuid"));
     }
