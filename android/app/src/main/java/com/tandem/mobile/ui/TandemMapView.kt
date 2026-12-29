@@ -32,7 +32,7 @@ import org.osmdroid.views.overlay.Marker
 import org.osmdroid.views.overlay.Polygon
 import org.osmdroid.views.overlay.Polyline
 import org.osmdroid.views.overlay.CopyrightOverlay
-import org.osmdroid.views.overlay.zoombuttons.CustomZoomButtonsController
+import org.osmdroid.views.CustomZoomButtonsController
 import org.osmdroid.util.GeoPoint as OsmGeoPoint
 
 /** One member drawn on the map. Positions arrive already animated by the screen. */
