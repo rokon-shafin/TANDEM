@@ -55,15 +55,36 @@ public class AccountabilityService {
         return block;
     }
 
-    /** Materialize one planner occurrence without duplicating an existing commitment. */
+    /**
+     * Materialize one planner occurrence without duplicating an existing commitment.
+     *
+     * <p>The existence check below is only a fast path. Creation itself is a conflict-safe
+     * insert against the V37 partial unique index, so if a concurrent planner mutation or
+     * the hourly materializer creates the same occurrence between the check and the insert,
+     * this call simply finds it already present instead of raising a unique violation that
+     * would roll back the caller's whole transaction. The SCHEDULED event is recorded only
+     * by the call that actually inserted the block.
+     */
     @Transactional
     public void scheduleForActivity(ScheduledActivity activity, LocalDate date) {
         if (activity.getId() == null || !activity.occursOn(date)) return;
         if (blocks.findBySourceActivityIdAndBlockDate(activity.getId(), date).isPresent()) return;
-        AccountabilityBlock block = schedule(activity.getOwner(), date, activity.getStartTime(),
-                activity.getEndTime(), activity.getTitle(), activity.getCategory());
-        block.setSourceActivityId(activity.getId());
-        blocks.save(block);
+        String title = activity.getTitle();
+        if (title == null || title.isBlank()) throw new IllegalArgumentException("Enter a title.");
+        LocalTime start = activity.getStartTime();
+        LocalTime end = activity.getEndTime();
+        if (start != null && end != null && !end.isAfter(start)) {
+            throw new IllegalArgumentException("The end time must be after the start time.");
+        }
+        String category = activity.getCategory();
+        int inserted = blocks.insertOccurrenceIfAbsent(UUID.randomUUID().toString(),
+                activity.getOwner().getId(), activity.getId(), date, start, end, title.trim(),
+                category == null || category.isBlank() ? "Personal" : category.trim(), Instant.now());
+        if (inserted == 0) return;
+        AccountabilityBlock block = blocks.findBySourceActivityIdAndBlockDate(activity.getId(), date)
+                .orElseThrow(() -> new IllegalStateException(
+                        "The accountability block could not be loaded after it was created."));
+        record(block, "SCHEDULED", activity.getOwner().getDisplayName(), null, block.getState().name());
     }
 
     /** Update future pending commitments after a series edit, preserving recorded outcomes. */
