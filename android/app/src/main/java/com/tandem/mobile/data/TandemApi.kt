@@ -170,4 +170,10 @@ interface TandemApi {
     @GET("api/v1/sharing/location/history") suspend fun locationHistory(@Query("subjectId") subjectId: Long?, @Query("hours") hours: Int): List<LiveLocationDto>
     @POST("api/v1/sharing/screen-time") suspend fun uploadScreenTime(@Header("X-Service-Operation-ID") operationId: String, @Body request: ScreenTimeUploadRequest): ScreenTimeDayDto
     @GET("api/v1/sharing/screen-time") suspend fun screenTime(@Query("subjectId") subjectId: Long?, @Query("days") days: Int): List<ScreenTimeDayDto>
+
+    // ---- staged app updates: members only ever receive the approved build --
+    @GET("api/v1/app-update/check") suspend fun appUpdateCheck(@Query("currentVersionCode") currentVersionCode: Long): MemberUpdateCheckDto
+    @GET("api/v1/admin/app-update") suspend fun adminAppUpdate(@Query("refresh") refresh: Boolean): AdminUpdateStatusDto
+    @POST("api/v1/admin/app-update/approve") suspend fun approveAppUpdate(@Body request: AppUpdateVersionRequest): AdminUpdateStatusDto
+    @POST("api/v1/admin/app-update/hold") suspend fun holdAppUpdate(@Body request: AppUpdateVersionRequest): AdminUpdateStatusDto
 }

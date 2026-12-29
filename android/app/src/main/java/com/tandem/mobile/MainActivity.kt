@@ -79,6 +79,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
+    // Bumped when an update notification is tapped while the app is running.
+    private var openUpdatesRequest by androidx.compose.runtime.mutableIntStateOf(0)
     private val vm by viewModels<AppViewModel> {
         AppViewModelFactory(
             (application as TandemApplication).repository,
@@ -95,8 +97,8 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
-    override fun onCreate(savedInstanceState: Bundle?) { super.onCreate(savedInstanceState); handleWorkReminderOpen(intent); enableEdgeToEdge(); setContent { TandemApp(vm, intent?.getBooleanExtra(EXTRA_OPEN_NOTIFICATIONS, false) == true, intent?.getBooleanExtra(EXTRA_OPEN_LOCATION, false) == true) } }
-    override fun onNewIntent(intent: android.content.Intent) { super.onNewIntent(intent); setIntent(intent); handleWorkReminderOpen(intent); if (intent.getBooleanExtra(EXTRA_OPEN_NOTIFICATIONS, false)) vm.select("Notifications"); if (intent.getBooleanExtra(EXTRA_OPEN_LOCATION, false)) vm.select("Location") }
+    override fun onCreate(savedInstanceState: Bundle?) { super.onCreate(savedInstanceState); handleWorkReminderOpen(intent); enableEdgeToEdge(); setContent { TandemApp(vm, intent?.getBooleanExtra(EXTRA_OPEN_NOTIFICATIONS, false) == true, intent?.getBooleanExtra(EXTRA_OPEN_LOCATION, false) == true, intent?.getBooleanExtra(EXTRA_OPEN_UPDATES, false) == true, openUpdatesRequest) } }
+    override fun onNewIntent(intent: android.content.Intent) { super.onNewIntent(intent); setIntent(intent); handleWorkReminderOpen(intent); if (intent.getBooleanExtra(EXTRA_OPEN_NOTIFICATIONS, false)) vm.select("Notifications"); if (intent.getBooleanExtra(EXTRA_OPEN_LOCATION, false)) vm.select("Location"); if (intent.getBooleanExtra(EXTRA_OPEN_UPDATES, false)) { vm.select("Settings"); openUpdatesRequest++ } }
     private fun handleWorkReminderOpen(intent: android.content.Intent?) {
         if (intent?.getBooleanExtra(EXTRA_STOP_WORK_ALARM, false) != true) return
         WorkAlarmPlaybackService.stop(this)
@@ -109,11 +111,12 @@ class MainActivity : ComponentActivity() {
     companion object {
         const val EXTRA_OPEN_NOTIFICATIONS = "tandem_open_notifications"
         const val EXTRA_OPEN_LOCATION = "tandem_open_location"
+        const val EXTRA_OPEN_UPDATES = "tandem_open_updates"
         const val EXTRA_STOP_WORK_ALARM = "tandem_stop_work_alarm"
     }
 }
 
-@Composable private fun TandemApp(vm: AppViewModel, openNotifications: Boolean = false, openLocation: Boolean = false) {
+@Composable private fun TandemApp(vm: AppViewModel, openNotifications: Boolean = false, openLocation: Boolean = false, openUpdates: Boolean = false, openUpdatesRequest: Int = 0) {
     val state by vm.state.collectAsStateWithLifecycle()
     val appContext = LocalContext.current
     LaunchedEffect(state.signedIn, state.accountId) {
@@ -124,6 +127,7 @@ class MainActivity : ComponentActivity() {
     val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     LaunchedEffect(openNotifications, state.signedIn, state.accessLoaded) { if (openNotifications && state.signedIn && state.accessLoaded) vm.select("Notifications") }
     LaunchedEffect(openLocation, state.signedIn, state.accessLoaded) { if (openLocation && state.signedIn && state.accessLoaded) vm.select("Location") }
+    LaunchedEffect(openUpdates, state.signedIn, state.accessLoaded) { if (openUpdates && state.signedIn && state.accessLoaded) vm.select("Settings") }
     // Device-side sharing follows server consent; sign-out stops and clears it.
     SharingConsentSync(state)
     var lastNotificationAccount by remember { mutableStateOf<Long?>(null) }
@@ -179,7 +183,7 @@ class MainActivity : ComponentActivity() {
                             onboardingDismissedFor = state.accountId
                         }
                     }
-                    else -> WorkspaceScreen(state, vm) { if (android.os.Build.VERSION.SDK_INT >= 33) notificationPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS) else appContext.startActivity(android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, appContext.packageName)) }
+                    else -> WorkspaceScreen(state, vm, openUpdates || openUpdatesRequest > 0, openUpdatesRequest) { if (android.os.Build.VERSION.SDK_INT >= 33) notificationPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS) else appContext.startActivity(android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, appContext.packageName)) }
                 }
                 // Toasts float above everything, including the navigation bar.
                 ToastHost(
@@ -212,8 +216,24 @@ class MainActivity : ComponentActivity() {
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
-@Composable private fun WorkspaceScreen(state: AppState, vm: AppViewModel, requestNotificationPermission: () -> Unit) {
+@Composable private fun WorkspaceScreen(state: AppState, vm: AppViewModel, openUpdates: Boolean = false, openUpdatesRequest: Int = 0, requestNotificationPermission: () -> Unit) {
     val context = LocalContext.current
+    // Staged auto-update: one controller per signed-in account. Members only
+    // ever hold an approved offer; the Master Admin also sees pending builds.
+    val updateScope = rememberCoroutineScope()
+    val updateController = remember(state.accountId, state.role) {
+        AppUpdateController(
+            context,
+            (context.applicationContext as TandemApplication).repository,
+            updateScope,
+            state.accountId ?: 0L,
+            state.role
+        )
+    }
+    LaunchedEffect(updateController) { updateController.checkOnOpen() }
+    LaunchedEffect(openUpdates, openUpdatesRequest, updateController) {
+        if (openUpdates) updateController.checkAndShow()
+    }
     val lifecycleOwner = LocalLifecycleOwner.current
     var distractionFree by rememberSaveable { mutableStateOf(false) }
     BackHandler(enabled = distractionFree) { distractionFree = false }
@@ -396,11 +416,14 @@ class MainActivity : ComponentActivity() {
                         navController.navigate(MORE_DESTINATION_ROUTE) { launchSingleTop = true }
                     },
                     icon = {
-                        Icon(
-                            Icons.Default.MoreHoriz,
-                            contentDescription = mobileBottomNavigationLabels.last(),
-                            modifier = Modifier.size(22.dp)
-                        )
+                        BadgedBox(badge = { if (updateController.badge) Badge() }) {
+                            Icon(
+                                Icons.Default.MoreHoriz,
+                                contentDescription = mobileBottomNavigationLabels.last() +
+                                    if (updateController.badge) " (update ready)" else "",
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
                     },
                     label = {
                         Text(mobileBottomNavigationLabels.last(), maxLines = 1, style = MaterialTheme.typography.labelSmall)
@@ -489,7 +512,7 @@ class MainActivity : ComponentActivity() {
                 composable("insights") { if (canOpenWorkspaceModule("Insights", state.role, state.moduleAccess)) InsightsScreen(state, vm) else ModuleUnavailableScreen() }
                 composable("notifications") { if (canOpenWorkspaceModule("Notifications", state.role, state.moduleAccess)) NotificationsScreen(state, vm, requestNotificationPermission, ::openNotification) else ModuleUnavailableScreen() }
                 composable("users") { if (canOpenWorkspaceModule("User Management", state.role, state.moduleAccess)) AdminScreen(state, vm) else ModuleUnavailableScreen() }
-                composable("settings") { if (canOpenWorkspaceModule("Settings", state.role, state.moduleAccess)) SettingsScreen(state, vm, requestNotificationPermission) { passwordDialog = true } else ModuleUnavailableScreen() }
+                composable("settings") { if (canOpenWorkspaceModule("Settings", state.role, state.moduleAccess)) SettingsScreen(state, vm, requestNotificationPermission, updateController) { passwordDialog = true } else ModuleUnavailableScreen() }
                 composable("journal") { if (canOpenWorkspaceModule("Journal", state.role, state.moduleAccess)) JournalScreen(state, vm, { journalDialog = true }) else ModuleUnavailableScreen() }
                 composable("knowledge") { if (canOpenWorkspaceModule("Knowledge", state.role, state.moduleAccess)) KnowledgeScreen(state, vm, { knowledgeDialog = true }) else ModuleUnavailableScreen() }
                 composable("time-tracking") { if (canOpenWorkspaceModule("Time Tracking", state.role, state.moduleAccess)) TimeTrackingScreen(state, vm) else ModuleUnavailableScreen() }
@@ -502,7 +525,7 @@ class MainActivity : ComponentActivity() {
                 composable("location") { if (canOpenWorkspaceModule("Location", state.role, state.moduleAccess)) LocationMapScreen(state, vm) else ModuleUnavailableScreen() }
                 composable("screen-time") { if (canOpenWorkspaceModule("Screen Time", state.role, state.moduleAccess)) ScreenTimeScreen(state, vm) else ModuleUnavailableScreen() }
                 composable("people") { if (canOpenWorkspaceModule("People", state.role, state.moduleAccess)) PeopleScreen(state, vm) else ModuleUnavailableScreen() }
-                composable(MORE_DESTINATION_ROUTE) { MoreModulesScreen(moreWorkspaceModules(visibleModules), state.navigationModule) { module ->
+                composable(MORE_DESTINATION_ROUTE) { MoreModulesScreen(moreWorkspaceModules(visibleModules), state.navigationModule, updateController.badge) { module ->
                     if (canOpenWorkspaceModule(module.label, state.role, state.moduleAccess)) {
                         moreOpen = false
                         vm.select(module.label)
@@ -584,6 +607,7 @@ class MainActivity : ComponentActivity() {
         } ?: vm.createRoutine(request, ownerId, onSaved)
         routineDialog = false; routineToEdit = null
     }
+    AppUpdateDialog(updateController)
     if (passwordDialog) ChangePasswordDialog({ passwordDialog = false }) { current, next -> vm.changePassword(current, next); passwordDialog = false }
     if (state.signedIn && state.mustChangePassword) ChangePasswordDialog({ }) { current, next -> vm.changePassword(current, next) }
     if (journalDialog) JournalEditorDialog(onDismiss = { journalDialog = false }) { date, title, content, mood ->
@@ -736,7 +760,7 @@ class MainActivity : ComponentActivity() {
 }
 
 
-@Composable private fun MoreModulesScreen(modules: List<WorkspaceModule>, currentModule: String, onOpen: (WorkspaceModule) -> Unit) = PageColumn {
+@Composable private fun MoreModulesScreen(modules: List<WorkspaceModule>, currentModule: String, updateBadge: Boolean = false, onOpen: (WorkspaceModule) -> Unit) = PageColumn {
     ModuleHeading("More", "Every TANDEM module, plus appearance and motion.")
     PreviewSectionHead("All modules", count = "${modules.size} available")
     if (modules.isEmpty()) EmptyCard("No modules are currently available. Refresh access or contact your administrator.")
@@ -776,7 +800,12 @@ class MainActivity : ComponentActivity() {
                         Modifier.fillMaxWidth().padding(14.dp),
                         verticalArrangement = Arrangement.spacedBy(9.dp)
                     ) {
-                        PreviewTileIcon(iconFor(module.label), index)
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            PreviewTileIcon(iconFor(module.label), index)
+                            if (updateBadge && module.label == "Settings") {
+                                Text("Update ready", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                            }
+                        }
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(module.label, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                             Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
@@ -3898,7 +3927,7 @@ visibleUsers.forEach { user ->
 
 @Composable private fun PermissionSwitch(label: String, checked: Boolean, onChecked: (Boolean) -> Unit) { Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) { Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium); Switch(checked, onChecked) } }
 
-@Composable private fun SettingsScreen(state: AppState, vm: AppViewModel, onRequestNotificationPermission: () -> Unit, onPassword: () -> Unit) = PageColumn {
+@Composable private fun SettingsScreen(state: AppState, vm: AppViewModel, onRequestNotificationPermission: () -> Unit, updateController: AppUpdateController, onPassword: () -> Unit) = PageColumn {
     ModuleHeading("Settings", "Appearance, motion, sounds and privacy.")
     val settings = state.settings
     if (settings == null) {
@@ -4003,6 +4032,8 @@ visibleUsers.forEach { user ->
             Text("Md. Rokon Yeamony Shafin", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         }
     }
+    PreviewSectionHead("App updates")
+    AppUpdateSettingsSection(updateController)
     PreviewSectionHead("Device sessions", count = "${state.sessions.size} active")
     if (state.sessions.isEmpty()) EmptyCard("No active devices found.")
     else state.sessions.forEachIndexed { index, session ->
