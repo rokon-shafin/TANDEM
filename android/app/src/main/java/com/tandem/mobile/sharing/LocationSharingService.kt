@@ -95,25 +95,29 @@ class LocationSharingService : Service() {
             sessionAccount != null &&
             snapshot.accountId == sessionAccount &&
             (requestedAccount == null || requestedAccount == sessionAccount)
-        if (!stillConsented || !SharingPermissions.hasForegroundLocation(this)) {
-            // Consent withdrawn, account changed, or permission revoked:
-            // respect it immediately and do not linger as a foreground service.
+        // Foreground FIRST, eligibility second. This service is started with
+        // startForegroundService(), so Android requires startForeground()
+        // within a few seconds; stopping before that call crashes the whole
+        // app with ForegroundServiceDidNotStartInTimeException. That was the
+        // toggle-on crash: the screen started the service before the async
+        // consent save had mirrored into SharingStore, the service saw
+        // consent still off, and stopSelf() ran with no foreground call.
+        // Going foreground first (notification removed again immediately
+        // below when ineligible) makes every start path crash-proof.
+        createChannel()
+        if (!tryStartForeground()) {
             stopSelf()
             return START_NOT_STICKY
         }
-        createChannel()
-        try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                startForeground(
-                    NOTIFICATION_ID,
-                    notification(),
-                    ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
-                )
-            } else {
-                startForeground(NOTIFICATION_ID, notification())
-            }
-        } catch (denied: SecurityException) {
-            // Permission was revoked between the check and the typed start.
+        if (!stillConsented || !SharingPermissions.hasForegroundLocation(this)) {
+            // Consent withdrawn, account changed, or permission revoked:
+            // respect it immediately and do not linger as a foreground service.
+            android.util.Log.w(
+                LOG_TAG,
+                "location_start_ineligible consented=$stillConsented " +
+                    "permission=${SharingPermissions.hasForegroundLocation(this)}"
+            )
+            stopForegroundCompat()
             stopSelf()
             return START_NOT_STICKY
         }
@@ -193,6 +197,41 @@ class LocationSharingService : Service() {
             return
         }
         updatesRequested = true
+    }
+
+    /**
+     * Typed foreground start, never throwing: on Android 14+ a missing
+     * location permission (or a revoked one) makes startForeground throw
+     * SecurityException, and an uncaught throw here crashes the app.
+     */
+    private fun tryStartForeground(): Boolean = try {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            startForeground(
+                NOTIFICATION_ID,
+                notification(),
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
+            )
+        } else {
+            startForeground(NOTIFICATION_ID, notification())
+        }
+        true
+    } catch (failure: Exception) {
+        android.util.Log.w(
+            LOG_TAG,
+            "location_start_foreground_failed type=${failure.javaClass.simpleName}"
+        )
+        false
+    }
+
+    private fun stopForegroundCompat() {
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                stopForeground(STOP_FOREGROUND_REMOVE)
+            } else {
+                @Suppress("DEPRECATION")
+                stopForeground(true)
+            }
+        }
     }
 
     private fun stopLocationUpdates() {
@@ -295,8 +334,9 @@ class LocationSharingService : Service() {
     }
 
     private fun batteryPercent(): Int? {
-        val status = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
-            ?: return null
+        val status = runCatching {
+            registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        }.getOrNull() ?: return null
         val level = status.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
         val scale = status.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
         if (level < 0 || scale <= 0) return null
@@ -396,11 +436,43 @@ class LocationSharingService : Service() {
          * hold. Callers must have recorded consent in [SharingStore] first;
          * the service re-checks everything before going foreground.
          */
-        fun start(context: Context, accountId: Long) {
-            if (!SharingPermissions.hasForegroundLocation(context)) return
+        /**
+         * Starts only when every eligibility condition already holds:
+         * consent recorded in [SharingStore] for this account and Android
+         * location permission granted. Starting earlier (for example before
+         * the async consent save lands) is what crashed the app, so callers
+         * must save consent first and let the consent sync start the
+         * service. Returns false instead of throwing when not eligible or
+         * when Android refuses a background foreground-service start, so
+         * callers can tell the user sharing could not start.
+         */
+        fun start(context: Context, accountId: Long): Boolean {
+            val snapshot = SharingStore(context).snapshot()
+            if (!snapshot.locationEnabled || snapshot.accountId != accountId) {
+                android.util.Log.w(
+                    LOG_TAG,
+                    "location_start_skipped consent_not_recorded"
+                )
+                return false
+            }
+            if (!SharingPermissions.hasForegroundLocation(context)) {
+                android.util.Log.w(LOG_TAG, "location_start_skipped no_permission")
+                return false
+            }
             val intent = Intent(context, LocationSharingService::class.java)
                 .putExtra(EXTRA_ACCOUNT_ID, accountId)
-            runCatching { ContextCompat.startForegroundService(context, intent) }
+            return runCatching {
+                ContextCompat.startForegroundService(context, intent)
+                true
+            }.getOrElse { failure ->
+                // ForegroundServiceStartNotAllowedException and friends:
+                // sharing stays off, the app must not crash.
+                android.util.Log.w(
+                    LOG_TAG,
+                    "location_start_refused type=${failure.javaClass.simpleName}"
+                )
+                false
+            }
         }
 
         fun stop(context: Context) {

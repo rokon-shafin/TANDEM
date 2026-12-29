@@ -39,9 +39,22 @@ class FocusAlarmPlaybackService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         sessionId = intent?.getLongExtra(FocusAlarmReceiver.EXTRA_SESSION_ID, -1L)
             ?.takeIf { it >= 0 } ?: FocusAlarmScheduler.pending(this)?.first ?: -1L
-        if (sessionId < 0) { stopSelf(); return START_NOT_STICKY }
         createChannel()
-        startForeground(NOTIFICATION_ID, notification(sessionId, "Checking your focus session…"))
+        // Foreground first: started via startForegroundService, so stopping
+        // before startForeground() crashes with
+        // ForegroundServiceDidNotStartInTimeException.
+        val foreground = runCatching {
+            startForeground(NOTIFICATION_ID, notification(sessionId, "Checking your focus session…"))
+            true
+        }.getOrElse { failure ->
+            android.util.Log.w(
+                "TandemFocusAlarm",
+                "start_foreground_failed type=${failure.javaClass.simpleName}"
+            )
+            false
+        }
+        if (!foreground) { stopSelf(); return START_NOT_STICKY }
+        if (sessionId < 0) { stopSelf(); return START_NOT_STICKY }
         if (player?.isPlaying == true) return START_NOT_STICKY
         acquireVerificationWakeLock()
         verification?.cancel()

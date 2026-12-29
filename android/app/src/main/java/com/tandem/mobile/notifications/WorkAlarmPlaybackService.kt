@@ -55,7 +55,17 @@ class WorkAlarmPlaybackService : Service() {
         usage = if (intent?.getBooleanExtra(EXTRA_RING_EVEN_ON_SILENT, true) == true)
             AudioAttributes.USAGE_ALARM else AudioAttributes.USAGE_NOTIFICATION
         createChannel()
-        startForeground(NOTIFICATION_ID, notification(title, durationSeconds))
+        val foreground = runCatching {
+            startForeground(NOTIFICATION_ID, notification(title, durationSeconds))
+            true
+        }.getOrElse { failure ->
+            android.util.Log.w(
+                "TandemWorkAlarm",
+                "start_foreground_failed type=${failure.javaClass.simpleName}"
+            )
+            false
+        }
+        if (!foreground) { stopSelf(); return START_NOT_STICKY }
         handler.removeCallbacks(timeout)
         handler.postDelayed(timeout, durationSeconds * 1000L)
         if (intent?.getBooleanExtra(EXTRA_VIBRATION, true) == true) startVibration()
