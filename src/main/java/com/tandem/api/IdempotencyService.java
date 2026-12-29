@@ -2,6 +2,7 @@ package com.tandem.api;
 
 import com.tandem.model.ApiIdempotencyRecord;
 import com.tandem.repository.ApiIdempotencyRecordRepository;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -44,6 +45,7 @@ public class IdempotencyService {
     private final TransactionTemplate transactions;
     private final Clock clock;
 
+    @Autowired
     public IdempotencyService(ApiIdempotencyRecordRepository records,
                               PlatformTransactionManager transactionManager) {
         this(records, transactionManager, Clock.systemUTC());
