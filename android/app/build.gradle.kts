@@ -117,8 +117,11 @@ dependencies {
     implementation("androidx.datastore:datastore-preferences:1.1.3")
     implementation("androidx.work:work-runtime-ktx:2.10.0")
     implementation("com.google.firebase:firebase-messaging:24.1.1")
-    // Opt-in live location (Fused) + OpenStreetMap rendering; no Google Maps key needed.
-    implementation("com.google.android.gms:play-services-location:21.4.0")
+    // Opt-in live location uses Android LocationManager (no Play Services
+    // dependency: play-services-location 21.4.0 ships Kotlin 2.3 metadata,
+    // incompatible with this project's Kotlin 2.0 compiler). OpenStreetMap
+    // rendering via osmdroid (Java library, no Kotlin metadata); no Google
+    // Maps key needed.
     implementation("org.osmdroid:osmdroid-android:6.1.20")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.9.0")
