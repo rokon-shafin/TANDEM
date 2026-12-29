@@ -100,9 +100,15 @@ public class AdminModerationService {
 
     public record ModerationResult(String category, long deletedCount) { }
 
-    /** Normalises a category id, or throws when it is not supported. */
+    /**
+     * Normalises a category id, or throws when it is not supported. The
+     * canonical ids are kebab-case; upper-case underscore spellings such as
+     * {@code SCREEN_TIME} (as sent by the Android client) are accepted as
+     * aliases and normalised to the canonical id.
+     */
     public static String requireCategory(String category) {
-        String normalised = category == null ? "" : category.trim().toLowerCase(Locale.ROOT);
+        String normalised = category == null ? ""
+                : category.trim().toLowerCase(Locale.ROOT).replace('_', '-');
         if (!CATEGORIES.contains(normalised)) {
             throw new IllegalArgumentException("Unsupported data category: " + category);
         }

@@ -66,6 +66,14 @@ class AdminModerationServiceTest {
     }
 
     @Test
+    void androidUppercaseUnderscoreCategoriesAreAcceptedAsAliases() {
+        assertEquals("screen-time", AdminModerationService.requireCategory("SCREEN_TIME"));
+        assertEquals("time-tracking", AdminModerationService.requireCategory("TIME_TRACKING"));
+        assertEquals("tasks", AdminModerationService.requireCategory("TASKS"));
+        assertEquals("tasks", AdminModerationService.requireCategory(" tasks "));
+    }
+
+    @Test
     void countsCoverEveryCategoryWithNumbersOnly() {
         when(jdbc.queryForObject(anyString(), eq(Long.class), eq(2L))).thenReturn(4L);
 
