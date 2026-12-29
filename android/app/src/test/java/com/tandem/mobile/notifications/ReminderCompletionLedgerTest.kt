@@ -108,6 +108,122 @@ class ReminderCompletionLedgerTest {
         assertTrue(ledger.all().isEmpty())
     }
 
+    // --- Explicit reschedule/reopen supersedes old completion (issue 4) ---
+
+    @Test fun explicitRescheduleSupersedesPendingFailedAndSynced() = runBlocking {
+        for (state in listOf(CompletionState.PENDING, CompletionState.FAILED, CompletionState.SYNCED)) {
+            disk = null; ids = 0
+            val ledger = reopen()
+            val id = ledger.begin(target).operationId
+            when (state) {
+                CompletionState.PENDING -> Unit
+                CompletionState.FAILED -> completionAttempt(ledger, id) { 422 }
+                CompletionState.SYNCED -> completionAttempt(ledger, id) { 200 }
+                CompletionState.SUPERSEDED -> fail("unreachable")
+            }
+            assertEquals(state, reopen().find(id)!!.state)
+            val cancelledWork = mutableListOf<String>()
+            val changed = supersedeCompletionForItem(reopen(), 1, "planner:7") { cancelledWork += it }
+            assertEquals(listOf(id), changed.map { it.operationId })
+            assertEquals(listOf(id), cancelledWork)
+            assertEquals(CompletionState.SUPERSEDED, reopen().find(id)!!.state)
+            // The rescheduled item's new alert is not suppressed, in any state.
+            assertFalse(reopen().suppresses(target))
+            // A later Done is a new cycle with a fresh operation, then reuses it.
+            val next = reopen().begin(target)
+            assertNotEquals(id, next.operationId)
+            assertEquals(CompletionState.PENDING, next.state)
+            assertEquals(next.operationId, reopen().begin(target).operationId)
+            assertTrue(reopen().suppresses(target))
+        }
+    }
+
+    @Test fun rescheduleToNewDateSupersedesCompletionRecordedUnderOldDate() {
+        val ledger = reopen()
+        val oldId = ledger.begin(target).operationId
+        val newTarget = CompletionTarget.create(1, "planner:7", "2027-01-05")!!
+        // Moving the date changes the occurrence identity; whole-item
+        // supersede still catches the old record and frees the new alert.
+        supersedeCompletionForItem(ledger, 1, "planner:7") { }
+        assertEquals(CompletionState.SUPERSEDED, reopen().find(oldId)!!.state)
+        assertFalse(reopen().suppresses(newTarget))
+        assertFalse(reopen().suppresses(target))
+        // Other accounts/items are untouched.
+        val other = CompletionTarget.create(2, "planner:7", "2026-12-29")!!
+        val otherId = ledger.begin(other).operationId
+        supersedeCompletionForItem(ledger, 1, "planner:7") { }
+        assertEquals(CompletionState.PENDING, reopen().find(otherId)!!.state)
+    }
+
+    @Test fun plannerReopenSupersedesOnlyThatOccurrence() {
+        val ledger = reopen()
+        val reopenedId = ledger.begin(target).operationId
+        val otherDate = CompletionTarget.create(1, "planner:7", "2026-12-30")!!
+        val otherId = ledger.begin(otherDate).operationId
+        val cancelledWork = mutableListOf<String>()
+        supersedeCompletionForOccurrence(ledger, target) { cancelledWork += it }
+        assertEquals(listOf(reopenedId), cancelledWork)
+        assertEquals(CompletionState.SUPERSEDED, reopen().find(reopenedId)!!.state)
+        assertEquals(CompletionState.PENDING, reopen().find(otherId)!!.state)
+        assertTrue(reopen().suppresses(otherDate))
+    }
+
+    @Test fun supersededWorkerRechecksAndNeverSubmits() = runBlocking {
+        val ledger = reopen()
+        val id = ledger.begin(target).operationId
+        supersedeCompletionForItem(ledger, 1, "planner:7") { }
+        var sends = 0
+        assertEquals(CompletionResult.SUPERSEDED, completionAttempt(reopen(), id) { sends++; 200 })
+        assertEquals(0, sends)
+        assertEquals(CompletionState.SUPERSEDED, reopen().find(id)!!.state)
+        // A late transition from the old worker cannot resurrect it.
+        assertEquals(CompletionState.SUPERSEDED, reopen().transition(id, CompletionState.SYNCED)!!.state)
+        assertEquals(CompletionState.SUPERSEDED, reopen().find(id)!!.state)
+    }
+
+    @Test fun supersedeDuringSubmitReportsSupersededNotSuccess() = runBlocking {
+        val ledger = reopen()
+        val id = ledger.begin(target).operationId
+        // User reschedules while the old worker's submission is in flight:
+        // the worker must not treat it as success (which cancels the new
+        // alert) or failure (which offers a retry of the old operation).
+        val result = completionAttempt(ledger, id) {
+            supersedeCompletionForItem(reopen(), 1, "planner:7") { }
+            200
+        }
+        assertEquals(CompletionResult.SUPERSEDED, result)
+        assertEquals(CompletionState.SUPERSEDED, reopen().find(id)!!.state)
+        assertFalse(reopen().suppresses(target))
+    }
+
+    @Test fun normalDoneRetryAndIdempotencyPreservedWithoutReschedule() = runBlocking {
+        val ledger = reopen()
+        val id = ledger.begin(target).operationId
+        assertEquals(id, reopen().begin(target).operationId)
+        assertEquals(CompletionResult.RETRY, completionAttempt(reopen(), id) { 503 })
+        assertEquals(CompletionState.PENDING, reopen().find(id)!!.state)
+        assertTrue(reopen().suppresses(target))
+        assertEquals(CompletionResult.FAILED, completionAttempt(reopen(), id) { 422 })
+        assertEquals(id, reopen().begin(target).operationId)
+        reopen().transition(id, CompletionState.PENDING)
+        assertEquals(CompletionResult.SUCCESS, completionAttempt(reopen(), id) { 200 })
+        assertEquals(id, reopen().begin(target).operationId)
+    }
+
+    @Test fun supersededRecordsAreNotRecoveredAsWorkAndArePruned() {
+        val ledger = reopen()
+        val id = ledger.begin(target).operationId
+        supersedeCompletionForItem(ledger, 1, "planner:7") { }
+        val cleared = mutableListOf<String>()
+        recoverCompletionRecords(reopen().all(),
+            { fail("superseded must not requeue") },
+            { fail("superseded must not offer retry") },
+            { cleared += it.operationId })
+        assertEquals(listOf(id), cleared)
+        reopen().pruneSynced(Long.MAX_VALUE)
+        assertTrue(reopen().all().isEmpty())
+    }
+
     // --- Corrupt / incompatible payload recovery (issue 3) ---
 
     private fun ledgerOver(initial: String?, quarantined: MutableList<String> = mutableListOf()): Pair<CompletionLedger, () -> String?> {
@@ -182,7 +298,8 @@ class ReminderCompletionLedgerTest {
         val records = listOf(
             ReminderCompletion(target, "op-1", CompletionState.PENDING, null, 1_700_000_000_000L),
             ReminderCompletion(taskTarget, "op-2", CompletionState.FAILED, 422, 1_700_000_100_000L),
-            ReminderCompletion(CompletionTarget.create(3, "planner:8", "2026-12-30")!!, "op-3", CompletionState.SYNCED, null, 0L)
+            ReminderCompletion(CompletionTarget.create(3, "planner:8", "2026-12-30")!!, "op-3", CompletionState.SYNCED, null, 0L),
+            ReminderCompletion(CompletionTarget.create(3, "task:10", "2026-12-30")!!, "op-4", CompletionState.SUPERSEDED, null, 5L)
         )
         val (writer, stored) = ledgerOver(null)
         records.forEach { writer.begin(it.target) }

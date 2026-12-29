@@ -208,7 +208,17 @@ private data class PlannerWindowData(
     val suggestions: List<PlannerSuggestionDto>
 )
 
-internal class AppViewModel(private val repository: WorkspaceRepository, private val tokens: SessionTokenStore) : ViewModel() {
+internal class AppViewModel(
+    private val repository: WorkspaceRepository,
+    private val tokens: SessionTokenStore,
+    /**
+     * Explicit reopen hook (item key, planner occurrence date or null for a
+     * task): supersedes any old Done completion for the item before the
+     * reopen request, so its queued worker cannot complete the reopened
+     * item. Supplied by the activity, which owns the Android context.
+     */
+    private val onItemReopened: (String, String?) -> Unit = { _, _ -> }
+) : ViewModel() {
     private val mutable = MutableStateFlow(AppState())
     private val plannerRequests = WindowRequests()
     private val calendarRequests = WindowRequests()
@@ -379,7 +389,11 @@ internal class AppViewModel(private val repository: WorkspaceRepository, private
     }
     fun createTask(title: String, category: String, priority: String, deadline: String?, refreshModule: String = "Tasks & Projects", onSaved: (Long) -> Unit = {}) = work { val saved = repository.createTask(TaskCreate(title, null, category, priority, deadline, null)); onSaved(saved.id); mutable.value = mutable.value.copy(taskPage = 0); load(refreshModule); notify("Task added", ToastTone.Success) }
     fun updateTask(id: Long, value: TaskUpdate, onSaved: (Long) -> Unit = {}) = work { val saved = repository.updateTask(id, value); onSaved(saved.id); load(if (mutable.value.navigationModule == "Today") "Today" else "Tasks & Projects"); notify("Task updated", ToastTone.Success) }
-    fun updateTaskStatus(id: Long, status: String) = work { repository.setTaskStatus(id, status); load(if (mutable.value.navigationModule == "Today") "Today" else "Tasks & Projects"); notify(if (status == "COMPLETED") "Task completed" else "Task reopened", ToastTone.Success) }
+    fun updateTaskStatus(id: Long, status: String) {
+        if (status != "COMPLETED") runCatching { onItemReopened("task:$id", null) }
+            .onFailure { Log.w("TandemReminder", "reopen_supersede_failed type=${it.javaClass.simpleName}") }
+        work { repository.setTaskStatus(id, status); load(if (mutable.value.navigationModule == "Today") "Today" else "Tasks & Projects"); notify(if (status == "COMPLETED") "Task completed" else "Task reopened", ToastTone.Success) }
+    }
     fun deleteTask(id: Long) = work { repository.removeTask(id); load(if (mutable.value.navigationModule == "Today") "Today" else "Tasks & Projects"); notify("Task deleted", ToastTone.Info) }
     fun createGoal(value: GoalCreate) = work { repository.createGoal(value); load("Goals"); notify("Goal created", ToastTone.Success) }
     fun updateGoalProgress(id: Long, value: Int) = work { repository.updateGoalProgress(id, value); load("Goals") }
@@ -402,7 +416,11 @@ internal class AppViewModel(private val repository: WorkspaceRepository, private
         if (refreshModule == "Today") load("Today")
         refreshPlannerViews(if (refreshModule == "Planner") request.date else null)
     }
-    fun updatePlannerStatus(id: Long, date: String, status: String) = work { repository.setPlannerStatus(id, date, status); refreshPlannerViews(); if (mutable.value.navigationModule == "Today") load("Today") }
+    fun updatePlannerStatus(id: Long, date: String, status: String) {
+        if (status != "COMPLETED") runCatching { onItemReopened("planner:$id", date) }
+            .onFailure { Log.w("TandemReminder", "reopen_supersede_failed type=${it.javaClass.simpleName}") }
+        work { repository.setPlannerStatus(id, date, status); refreshPlannerViews(); if (mutable.value.navigationModule == "Today") load("Today") }
+    }
     fun deletePlanner(id: Long) = work { repository.deletePlanner(id); refreshPlannerViews(); if (mutable.value.navigationModule == "Today") load("Today") }
     fun updateRoutineFromPlanner(id: Long, value: RoutineWrite, onSaved: (Long) -> Unit = {}) = work {
         val response = repository.updateRoutine(id, value)
@@ -1519,6 +1537,10 @@ internal class AppViewModel(private val repository: WorkspaceRepository, private
     private companion object { const val AUTH_LOG_TAG = "TandemAuth" }
 }
 
-class AppViewModelFactory(private val repository: WorkspaceRepository, private val tokens: SessionTokenStore) : androidx.lifecycle.ViewModelProvider.Factory {
-    @Suppress("UNCHECKED_CAST") override fun <T : ViewModel> create(modelClass: Class<T>): T = AppViewModel(repository, tokens) as T
+class AppViewModelFactory(
+    private val repository: WorkspaceRepository,
+    private val tokens: SessionTokenStore,
+    private val onItemReopened: (String, String?) -> Unit = { _, _ -> }
+) : androidx.lifecycle.ViewModelProvider.Factory {
+    @Suppress("UNCHECKED_CAST") override fun <T : ViewModel> create(modelClass: Class<T>): T = AppViewModel(repository, tokens, onItemReopened) as T
 }

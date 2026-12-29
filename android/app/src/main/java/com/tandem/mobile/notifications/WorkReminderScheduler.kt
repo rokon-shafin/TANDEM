@@ -110,6 +110,14 @@ object WorkReminderScheduler {
     /**
      * Replaces every alert for [itemKey] with the phases the user enabled.
      * Returns the alerts actually scheduled (past phases are dropped).
+     *
+     * [explicitReschedule] is an edit that moved the item's date/time (or a
+     * newly created item): it supersedes any old Done completion for the
+     * item in every state — pending, failed or synced — cancelling its
+     * queued completion work, so the new alert is not suppressed and the old
+     * worker cannot complete the rescheduled occurrence. A non-reschedule
+     * edit (e.g. title only) keeps the old semantics: an unsent completion
+     * still suppresses the alert, a synced receipt is cleared.
      */
     @Synchronized
     fun scheduleItem(
@@ -122,15 +130,20 @@ object WorkReminderScheduler {
         soundChoice: NotificationSoundChoice,
         zone: ZoneId = ZoneId.systemDefault(),
         weeklyRule: WeeklyReminderRule? = null,
-        occurrenceDate: String? = null
+        occurrenceDate: String? = null,
+        explicitReschedule: Boolean = true
     ): List<StoredWorkReminder> {
         val target = CompletionTarget.create(currentAccountId(context), itemKey, occurrenceDate)
-        if (target != null && ReminderCompletionStore.ledger(context).suppresses(target)) {
+        if (explicitReschedule) {
+            // Whole item, any recorded date: moving the date/time changes the
+            // occurrence identity, so an exact-target check would miss it.
+            ReminderCompletionWorker.supersedeItem(context, itemKey)
+        } else if (target != null && ReminderCompletionStore.ledger(context).suppresses(target)) {
             cancelOccurrence(context, target)
             return emptyList()
+        } else if (target != null) {
+            ReminderCompletionStore.ledger(context).forgetSynced(target)
         }
-        // A new explicit schedule for a reopened item starts a new completion cycle.
-        if (target != null) ReminderCompletionStore.ledger(context).forgetSynced(target)
         cancelItem(context, itemKey)
         val defaults = readDefaults(context)
         val now = System.currentTimeMillis()

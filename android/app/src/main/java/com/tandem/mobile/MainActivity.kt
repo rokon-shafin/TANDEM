@@ -79,7 +79,22 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
-    private val vm by viewModels<AppViewModel> { AppViewModelFactory((application as TandemApplication).repository, (application as TandemApplication).tokens) }
+    private val vm by viewModels<AppViewModel> {
+        AppViewModelFactory(
+            (application as TandemApplication).repository,
+            (application as TandemApplication).tokens
+        ) { itemKey, occurrenceDate ->
+            // Explicit reopen supersedes the old Done completion (pending,
+            // failed or synced) and cancels its queued work, so it cannot
+            // complete the reopened item. Tasks supersede as a whole item;
+            // planner reopens only that occurrence.
+            if (occurrenceDate == null) {
+                com.tandem.mobile.notifications.ReminderCompletionWorker.supersedeItem(applicationContext, itemKey)
+            } else {
+                com.tandem.mobile.notifications.ReminderCompletionWorker.supersedeOccurrence(applicationContext, itemKey, occurrenceDate)
+            }
+        }
+    }
     override fun onCreate(savedInstanceState: Bundle?) { super.onCreate(savedInstanceState); handleWorkReminderOpen(intent); enableEdgeToEdge(); setContent { TandemApp(vm, intent?.getBooleanExtra(EXTRA_OPEN_NOTIFICATIONS, false) == true, intent?.getBooleanExtra(EXTRA_OPEN_LOCATION, false) == true) } }
     override fun onNewIntent(intent: android.content.Intent) { super.onNewIntent(intent); setIntent(intent); handleWorkReminderOpen(intent); if (intent.getBooleanExtra(EXTRA_OPEN_NOTIFICATIONS, false)) vm.select("Notifications"); if (intent.getBooleanExtra(EXTRA_OPEN_LOCATION, false)) vm.select("Location") }
     private fun handleWorkReminderOpen(intent: android.content.Intent?) {
@@ -4690,7 +4705,9 @@ private fun displayTime(value: String?): String = runCatching {
             val normalizedDays = if (recurrence == "CUSTOM") selectedDays.sorted().joinToString(",") else null
             onSave(initial?.id, if (initial == null) selectedOwner else null, PlannerCreate(title.trim(), description.trim().ifBlank { null }, date, if (allDay) null else start, if (allDay) null else end, allDay, category.trim(), priority, notes.trim().ifBlank { null }, taskId.toLongOrNull(), goalId.toLongOrNull(), recurrence, normalizedDays, recurrenceUntil.ifBlank { null }, if (alertSettings.beforeEnabled) alertSettings.beforeMinutes else -1)) { savedId ->
                 if (selectedOwner == accountId) scheduleWorkAlerts(context.applicationContext, "planner:$savedId",
-                    title, date, if (allDay) null else start, if (allDay) null else end, alertSettings, alertSound, timezone)
+                    title, date, if (allDay) null else start, if (allDay) null else end, alertSettings, alertSound, timezone,
+                    explicitReschedule = initial == null || initial.date != date || initial.allDay != allDay ||
+                        (!allDay && (initial.start?.take(5) != start || initial.end?.take(5) != end)))
             }
         }, enabled = valid) { Text(if (initial == null) "Add activity" else "Save series") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } })
@@ -4828,8 +4845,10 @@ private fun displayTime(value: String?): String = runCatching {
             }
         } },
         confirmButton = { Button(onClick = {
-            onSave(TaskUpdate(title.trim(), description.ifBlank { null }, category.trim(), priority, if (deadline.isBlank()) null else if (setTime) "$deadline" + "T" + dueTime else deadline, task.estimatedMinutes)) { id ->
-                scheduleWorkAlerts(context.applicationContext, "task:$id", title, deadline.ifBlank { null }, if (setTime) dueTime else null, null, alertSettings, alertSound, timezone)
+            val newDeadline = if (deadline.isBlank()) null else if (setTime) "$deadline" + "T" + dueTime else deadline
+            onSave(TaskUpdate(title.trim(), description.ifBlank { null }, category.trim(), priority, newDeadline, task.estimatedMinutes)) { id ->
+                scheduleWorkAlerts(context.applicationContext, "task:$id", title, deadline.ifBlank { null }, if (setTime) dueTime else null, null, alertSettings, alertSound, timezone,
+                    explicitReschedule = task.deadline?.take(16) != newDeadline?.take(16))
             } }, enabled = title.isNotBlank() && category.isNotBlank()) { Icon(Icons.Default.Check, null); Text("Save changes") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } })
 }

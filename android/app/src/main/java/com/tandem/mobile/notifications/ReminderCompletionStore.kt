@@ -9,7 +9,14 @@ import kotlinx.coroutines.CancellationException
 import java.io.IOException
 import java.util.UUID
 
-enum class CompletionState { PENDING, FAILED, SYNCED }
+/**
+ * SUPERSEDED is a tombstone: the user explicitly rescheduled or reopened the
+ * item after tapping Done, so this operation must never be submitted again.
+ * It is kept (briefly) so a worker that is already running, queued legacy
+ * work, or a duplicate Done tap can tell the old operation apart from a new
+ * completion cycle instead of resurrecting it.
+ */
+enum class CompletionState { PENDING, FAILED, SYNCED, SUPERSEDED }
 
 data class CompletionTarget(val account: Long, val key: String, val date: String?) {
     companion object {
@@ -139,8 +146,47 @@ class CompletionLedger(
     @Synchronized
     fun begin(target: CompletionTarget): ReminderCompletion {
         val records = all()
-        records.firstOrNull { it.target == target }?.let { return it }
-        return ReminderCompletion(target, newId()).also { save(records + it) }
+        val existing = records.firstOrNull { it.target == target }
+        // A superseded tombstone starts a new completion cycle with a fresh
+        // operation ID; pending/failed/synced records are reused so normal
+        // Done retries stay idempotent when nothing was rescheduled.
+        if (existing != null && existing.state != CompletionState.SUPERSEDED) return existing
+        val fresh = ReminderCompletion(target, newId())
+        save(records.filterNot { it.target == target } + fresh)
+        return fresh
+    }
+
+    @Synchronized
+    fun findByTarget(target: CompletionTarget): ReminderCompletion? =
+        all().firstOrNull { it.target == target }
+
+    /**
+     * Explicit reschedule/reopen of one occurrence: tombstone its completion
+     * in every state (pending, failed or synced) so the old operation can
+     * neither suppress a new alert nor complete the new occurrence.
+     * Returns the records that changed, so callers can cancel their work.
+     */
+    @Synchronized
+    fun supersede(target: CompletionTarget): List<ReminderCompletion> =
+        supersedeMatching { it.target == target }
+
+    /**
+     * Explicit reschedule of a whole item (its date/time moved, so the old
+     * occurrence date no longer identifies it): tombstone every completion
+     * for this account and item key, whatever date it was recorded under.
+     */
+    @Synchronized
+    fun supersedeItem(account: Long, key: String): List<ReminderCompletion> =
+        supersedeMatching { it.target.account == account && it.target.key == key }
+
+    private fun supersedeMatching(matches: (ReminderCompletion) -> Boolean): List<ReminderCompletion> {
+        val records = all()
+        val changed = records.filter { matches(it) && it.state != CompletionState.SUPERSEDED }
+            .map { it.copy(state = CompletionState.SUPERSEDED, failureCode = null, updatedAtMillis = System.currentTimeMillis()) }
+        if (changed.isEmpty()) return emptyList()
+        val byId = changed.associateBy { it.operationId }
+        save(records.map { byId[it.operationId] ?: it })
+        return changed
     }
 
     @Synchronized
@@ -150,6 +196,9 @@ class CompletionLedger(
     fun transition(id: String, state: CompletionState, code: Int? = null): ReminderCompletion? {
         val records = all()
         val old = records.firstOrNull { it.operationId == id } ?: return null
+        // A superseded operation is final: a worker that was already in
+        // flight when the user rescheduled/reopened must not resurrect it.
+        if (old.state == CompletionState.SUPERSEDED) return old
         val updated = old.copy(state = state, failureCode = code, updatedAtMillis = System.currentTimeMillis())
         save(records.map { if (it.operationId == id) updated else it })
         return updated
@@ -162,15 +211,22 @@ class CompletionLedger(
         if (kept.size != records.size) save(kept)
     }
 
+    /** Only an unsent completion suppresses alerts; synced/superseded never do. */
     @Synchronized
     fun suppresses(target: CompletionTarget): Boolean =
-        all().any { it.target == target && it.state != CompletionState.SYNCED }
+        all().any {
+            it.target == target &&
+                (it.state == CompletionState.PENDING || it.state == CompletionState.FAILED)
+        }
 
-    /** Retain a short receipt for duplicate taps, then discard synchronized records. */
+    /** Retain short receipts/tombstones, then discard synchronized and superseded records. */
     @Synchronized
     fun pruneSynced(now: Long = System.currentTimeMillis()) {
         val records = all()
-        val kept = records.filterNot { it.state == CompletionState.SYNCED && now - it.updatedAtMillis > 86_400_000L }
+        val kept = records.filterNot {
+            (it.state == CompletionState.SYNCED || it.state == CompletionState.SUPERSEDED) &&
+                now - it.updatedAtMillis > 86_400_000L
+        }
         if (kept.size != records.size) save(kept)
     }
 
@@ -219,7 +275,7 @@ object ReminderCompletionStore {
     }
 }
 
-internal enum class CompletionResult { SUCCESS, RETRY, FAILED }
+internal enum class CompletionResult { SUCCESS, RETRY, FAILED, SUPERSEDED }
 
 /** The caller supplies the persisted operation ID on every attempt, including after process death. */
 internal suspend fun submitCompletion(send: suspend () -> Int): CompletionResult = try {
@@ -251,23 +307,66 @@ internal fun queueCompletion(
     when (record.state) {
         CompletionState.PENDING -> enqueue(record.operationId)
         CompletionState.FAILED -> failed(record.operationId)
-        CompletionState.SYNCED -> Unit
+        // begin() replaces a superseded tombstone, so this is unreachable;
+        // kept so the state machine stays exhaustive.
+        CompletionState.SYNCED, CompletionState.SUPERSEDED -> Unit
     }
 }
 
-/** Apply a delivery result to the durable record before reporting it to the worker. */
+/**
+ * Apply a delivery result to the durable record before reporting it to the worker.
+ *
+ * The record is rechecked immediately before submitting: if the user
+ * explicitly rescheduled or reopened the item after this attempt was queued
+ * (the record is superseded, gone, or no longer pending), nothing is sent, so
+ * the old operation cannot complete the new occurrence. If it is superseded
+ * while a submission is in flight, the result is SUPERSEDED rather than
+ * SUCCESS/FAILED, so the worker does not cancel the new alert or offer a
+ * retry for the old operation.
+ */
 internal suspend fun completionAttempt(
     ledger: CompletionLedger, id: String, send: suspend () -> Int
 ): CompletionResult {
+    val current = ledger.find(id)
+    if (current == null || current.state != CompletionState.PENDING) {
+        return CompletionResult.SUPERSEDED
+    }
     var code: Int? = null
     val result = submitCompletion { send().also { code = it } }
-    when (result) {
+    val after = when (result) {
         CompletionResult.SUCCESS -> ledger.transition(id, CompletionState.SYNCED)
         CompletionResult.FAILED -> ledger.transition(id, CompletionState.FAILED, code)
-        CompletionResult.RETRY -> Unit
+        CompletionResult.RETRY, CompletionResult.SUPERSEDED -> ledger.find(id)
     }
-    return result
+    return if (after == null || after.state == CompletionState.SUPERSEDED) {
+        CompletionResult.SUPERSEDED
+    } else {
+        result
+    }
 }
+
+/**
+ * Explicit reschedule/reopen of a whole item: tombstone its old completion in
+ * every state and cancel each affected operation's queued work, so a new
+ * alert for the rescheduled item is not suppressed and the old worker cannot
+ * complete it. Returns the superseded records.
+ */
+internal fun supersedeCompletionForItem(
+    ledger: CompletionLedger, account: Long, key: String,
+    cancelWork: (String) -> Unit
+): List<ReminderCompletion> =
+    ledger.supersedeItem(account, key).also { changed ->
+        changed.forEach { cancelWork(it.operationId) }
+    }
+
+/** Explicit reopen of one planner occurrence; other occurrences are untouched. */
+internal fun supersedeCompletionForOccurrence(
+    ledger: CompletionLedger, target: CompletionTarget,
+    cancelWork: (String) -> Unit
+): List<ReminderCompletion> =
+    ledger.supersede(target).also { changed ->
+        changed.forEach { cancelWork(it.operationId) }
+    }
 
 
 /** Reconstruct work after startup or boot, including a crash before enqueue. */
@@ -284,7 +383,9 @@ internal fun recoverCompletionRecords(
             when (record.state) {
                 CompletionState.PENDING -> pending(record)
                 CompletionState.FAILED -> failed(record)
-                CompletionState.SYNCED -> synced(record)
+                // Superseded work is never requeued; like a synced receipt it
+                // only needs its retry notification cleared.
+                CompletionState.SYNCED, CompletionState.SUPERSEDED -> synced(record)
             }
         } catch (_: Exception) {
             // Isolated per record; see above.

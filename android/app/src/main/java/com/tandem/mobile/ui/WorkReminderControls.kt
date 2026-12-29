@@ -411,11 +411,16 @@ internal fun scheduleWorkAlerts(
     endTime: String?,
     settings: WorkReminderSettings,
     soundChoice: NotificationSoundChoice,
-    timezone: String? = null
+    timezone: String? = null,
+    explicitReschedule: Boolean = true
 ) {
     val zone = runCatching { ZoneId.of(timezone ?: "Asia/Dhaka") }.getOrDefault(ZoneId.of("Asia/Dhaka"))
     val times = workAlertTimes(date, startTime, endTime, zone)
     if (times == null || title.isBlank()) {
+        // Explicitly removing the date/time (or making a planner item
+        // all-day) is a reschedule too: the old Done completion must not
+        // complete the item afterwards.
+        if (explicitReschedule) ReminderCompletionWorker.supersedeItem(context, itemKey)
         WorkReminderScheduler.cancelItem(context, itemKey)
         return
     }
@@ -429,7 +434,8 @@ internal fun scheduleWorkAlerts(
         settings = settings,
         soundChoice = soundChoice,
         zone = zone,
-        occurrenceDate = date
+        occurrenceDate = date,
+        explicitReschedule = explicitReschedule
     )
 }
 
