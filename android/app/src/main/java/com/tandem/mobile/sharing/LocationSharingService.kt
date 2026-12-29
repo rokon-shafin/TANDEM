@@ -321,36 +321,30 @@ class LocationSharingService : Service() {
         )
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle("Sharing your location")
-            .setContentText("People you chose can see where you are. Tap to manage or pause.")
+            .setContentTitle("Sharing location")
+            .setContentText("Tap to pause or manage.")
             .setContentIntent(open)
-            .addAction(0, "Stop sharing", stop)
+            .addAction(0, "Stop", stop)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
+            .setSilent(true)
+            .setDefaults(0)
+            .setShowWhen(false)
+            .setLocalOnly(true)
+            .setVisibility(NotificationCompat.VISIBILITY_SECRET)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .build()
     }
 
     private fun createChannel() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
-        val manager = getSystemService(NotificationManager::class.java) ?: return
-        if (manager.getNotificationChannel(CHANNEL_ID) != null) return
-        manager.createNotificationChannel(
-            NotificationChannel(
-                CHANNEL_ID,
-                "Location sharing",
-                NotificationManager.IMPORTANCE_LOW
-            ).apply {
-                description = "Shown while you share your live location with people you chose."
-                setShowBadge(false)
-            }
-        )
+        ensureQuietChannel(this)
     }
 
     companion object {
         private const val LOG_TAG = "TandemSharing"
-        private const val CHANNEL_ID = "tandem-location-sharing"
+        private const val CHANNEL_ID = "tandem-location-sharing-quiet"
+        private const val LEGACY_CHANNEL_ID = "tandem-location-sharing"
         private const val NOTIFICATION_ID = 4711
         private const val ACTION_STOP = "com.tandem.mobile.sharing.STOP_LOCATION"
         private const val EXTRA_ACCOUNT_ID = "account_id"
@@ -358,6 +352,44 @@ class LocationSharingService : Service() {
         private const val LAST_KNOWN_MAX_AGE_MILLIS = 120_000L
         private const val MIN_DISTANCE_METERS = 10f
         private const val RETRY_MILLIS = 60_000L
+
+        /**
+         * Creates the quietest channel Android allows for a foreground
+         * service and migrates existing users onto it.
+         *
+         * IMPORTANCE_LOW is the floor here: IMPORTANCE_MIN makes Android
+         * post an extra, more prominent system notification about the app
+         * running in the background, which is the opposite of quiet. So
+         * the channel is LOW with sound, vibration, lights and badge all
+         * explicitly off. A new channel id is required because a channel's
+         * importance/settings cannot be lowered after creation; the legacy
+         * channel is deleted once the quiet one exists.
+         */
+        internal fun ensureQuietChannel(context: Context) {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+            val manager = context.getSystemService(NotificationManager::class.java) ?: return
+            if (manager.getNotificationChannel(CHANNEL_ID) == null) {
+                manager.createNotificationChannel(
+                    NotificationChannel(
+                        CHANNEL_ID,
+                        "Location sharing",
+                        NotificationManager.IMPORTANCE_LOW
+                    ).apply {
+                        description =
+                            "Quiet notice shown while you share your live location."
+                        setShowBadge(false)
+                        enableLights(false)
+                        enableVibration(false)
+                        setSound(null, null)
+                        setBypassDnd(false)
+                        lockscreenVisibility = Notification.VISIBILITY_SECRET
+                    }
+                )
+            }
+            if (manager.getNotificationChannel(LEGACY_CHANNEL_ID) != null) {
+                manager.deleteNotificationChannel(LEGACY_CHANNEL_ID)
+            }
+        }
 
         /**
          * Starts sharing for [accountId] when consent and permission already
