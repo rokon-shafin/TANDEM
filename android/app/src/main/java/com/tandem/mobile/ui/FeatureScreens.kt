@@ -1606,23 +1606,102 @@ internal data class CalendarDisplayEntry(
     val title: String,
     val startTime: String?,
     val endTime: String?,
-    val ownerName: String?
+    val ownerName: String?,
+    val ownerId: Long? = null,
+    /** True when the entry came from the viewer's own side of the day. */
+    val mine: Boolean = false
 )
+
+/** A member who has at least one visible entry, identified for dots/legend/grouping. */
+internal data class CalendarMember(
+    val key: String,
+    val ownerId: Long?,
+    val name: String,
+    val isViewer: Boolean
+)
+
+/** Month cells show at most this many member dots; the rest collapse into "+N". */
+internal const val CALENDAR_MEMBER_DOT_CAP = 4
+
+/** Fixed member palette size; index 0 is always the signed-in member. */
+internal const val CALENDAR_MEMBER_PALETTE_SIZE = 8
+
+/**
+ * Stable identity for an entry's owner. The backend owner id wins (two members
+ * may share a display name); older payloads without it fall back to the
+ * mine/shared side plus the display name, which is all they carry.
+ */
+internal fun calendarMemberOf(entry: CalendarDisplayEntry, viewerId: Long?): CalendarMember {
+    val isViewer = entry.mine || (viewerId != null && entry.ownerId == viewerId)
+    val key = when {
+        entry.ownerId != null -> "id:${entry.ownerId}"
+        isViewer -> "viewer"
+        else -> "name:${entry.ownerName?.trim()?.lowercase(Locale.getDefault()).orEmpty()}"
+    }
+    return CalendarMember(
+        key = key,
+        ownerId = entry.ownerId,
+        name = entry.ownerName?.takeIf { it.isNotBlank() } ?: if (isViewer) "You" else "Member",
+        isViewer = isViewer
+    )
+}
+
+/**
+ * One member per person in [entries], however many entries each has: the
+ * viewer first, then by owner id (then name) so dot order is stable from day
+ * to day and month to month.
+ */
+internal fun calendarMembersOf(
+    entries: List<CalendarDisplayEntry>,
+    viewerId: Long?
+): List<CalendarMember> =
+    entries.map { calendarMemberOf(it, viewerId) }
+        .distinctBy { it.key }
+        .sortedWith(
+            compareByDescending<CalendarMember> { it.isViewer }
+                .thenBy { it.ownerId ?: Long.MAX_VALUE }
+                .thenBy { it.name.lowercase(Locale.getDefault()) }
+        )
+
+/** Members hidden behind the "+N" overflow on a month cell. */
+internal fun calendarDotOverflow(memberCount: Int, cap: Int = CALENDAR_MEMBER_DOT_CAP): Int =
+    (memberCount - cap).coerceAtLeast(0)
+
+/**
+ * Palette slot for a member: the viewer is always slot 0 (violet, as in the
+ * approved preview); everyone else derives from their owner id, so the same
+ * member keeps the same colour on every day and in every month. Name-hash
+ * fallback only for payloads without an owner id.
+ */
+internal fun calendarMemberColorIndex(member: CalendarMember): Int {
+    if (member.isViewer) return 0
+    val seed = member.ownerId ?: member.name.lowercase(Locale.getDefault()).hashCode().toLong()
+    return 1 + Math.floorMod(seed, (CALENDAR_MEMBER_PALETTE_SIZE - 1).toLong()).toInt()
+}
+
+/** Selected-day entries grouped by member, viewer first, entry order kept inside each group. */
+internal fun groupCalendarEntriesByMember(
+    entries: List<CalendarDisplayEntry>,
+    viewerId: Long?
+): List<Pair<CalendarMember, List<CalendarDisplayEntry>>> {
+    val byKey = entries.groupBy { calendarMemberOf(it, viewerId).key }
+    return calendarMembersOf(entries, viewerId).map { member -> member to byKey[member.key].orEmpty() }
+}
 
 internal fun calendarEntries(day: CalendarDayDto): List<CalendarDisplayEntry> {
     val entries = mutableListOf<CalendarDisplayEntry>()
-    listOf(day.mine, day.shared).forEach { summary ->
+    listOf(true to day.mine, false to day.shared).forEach { (mine, summary) ->
         summary?.classes.orEmpty().forEach {
-            entries += CalendarDisplayEntry("Class", it.id, it.title, it.startTime, it.endTime, it.ownerName)
+            entries += CalendarDisplayEntry("Class", it.id, it.title, it.startTime, it.endTime, it.ownerName, it.ownerId, mine)
         }
         summary?.activities.orEmpty().forEach {
-            entries += CalendarDisplayEntry("Activity", it.id, it.title, it.startTime, it.endTime, it.ownerName)
+            entries += CalendarDisplayEntry("Activity", it.id, it.title, it.startTime, it.endTime, it.ownerName, it.ownerId, mine)
         }
         summary?.tasks.orEmpty().forEach {
-            entries += CalendarDisplayEntry("Task", it.id, it.title, it.startTime, it.endTime, it.ownerName)
+            entries += CalendarDisplayEntry("Task", it.id, it.title, it.startTime, it.endTime, it.ownerName, it.ownerId, mine)
         }
         summary?.goals.orEmpty().forEach {
-            entries += CalendarDisplayEntry("Goal", it.id, it.title, it.startTime, it.endTime, it.ownerName)
+            entries += CalendarDisplayEntry("Goal", it.id, it.title, it.startTime, it.endTime, it.ownerName, it.ownerId, mine)
         }
     }
     // Belt-and-braces: the backend partitions mine/shared, but never render the
@@ -1642,6 +1721,19 @@ private fun rememberCalendarEntriesByDate(
     month.days.associate { day -> day.date.take(10) to calendarEntries(day) }
 }
 
+/**
+ * Member dot colours (preview palette first: violet, teal, amber, rose).
+ * Mid-tone hues stay readable on every theme's light and dark surfaces, so
+ * member identity does not change when the user switches themes.
+ */
+private val CalendarMemberPalette = listOf(
+    Color(0xFF7C6CF0), Color(0xFF0E9F8A), Color(0xFFD97706), Color(0xFFE11D63),
+    Color(0xFF0284C7), Color(0xFF4D9F0C), Color(0xFFEA580C), Color(0xFFC026D3)
+)
+
+private fun calendarMemberColor(member: CalendarMember): Color =
+    CalendarMemberPalette[calendarMemberColorIndex(member)]
+
 @Composable
 private fun calendarKindColor(kind: String): Color = when (kind) {
     "Class" -> PreviewSky
@@ -1659,14 +1751,15 @@ private fun entryMinutes(value: String?): Int? = runCatching {
  * The calendar workspace: Month, Week and Agenda over the same month data.
  *
  * <p>Layout follows the approved preview: gradient hero with a Today pill, a
- * segmented Month/Week/Agenda control, pill legend, month grid with type dots
- * and a selected-day list, a real hour-timeline week (06:00–22:00, time
+ * segmented Month/Week/Agenda control, member pill legend, month grid with one
+ * dot per member who has anything that day (cap four, then "+N") and a
+ * selected-day list grouped by member, a real hour-timeline week (06:00–22:00, time
  * gutter, positioned entry blocks, now-line) and an agenda with date tiles.
  * Entry types are colour-graded (class sky, activity indigo, task mint, goal
  * ember), today carries a ring, the selected day a gradient, and tapping a
  * day or an entry springs its entries up in the existing bottom sheet.
- * Adding an event reuses the existing planner editor callbacks, so no API
- * surface changes.
+ * Week/Agenda keep entry-type colours. Adding an event reuses the existing
+ * planner editor callbacks.
  */
 @Composable
 internal fun CalendarWorkspaceScreen(
@@ -1696,7 +1789,7 @@ internal fun CalendarWorkspaceScreen(
             subtitle = when (view) {
                 "Week" -> "Your week on a timeline, with the now-line where you actually are."
                 "Agenda" -> "What is coming, in order. Tap any day."
-                else -> "Dots by type. Tap any day."
+                else -> "One dot per member. Tap any day."
             },
             trailingLabel = "Today",
             onTrailing = {
@@ -1744,11 +1837,11 @@ internal fun CalendarWorkspaceScreen(
                             vm.calendarMonth(target.toString())
                         }
                     )
-                    CalendarMonthGrid(month, selectedDate) { day ->
+                    CalendarMonthGrid(month, selectedDate, state.accountId) { day ->
                         selectedDate = day.date.take(10)
                         sheetDate = day.date.take(10)
                     }
-                    CalendarLegend()
+                    CalendarMemberLegend(month, state.accountId)
                     val selectedDay = month.days.firstOrNull { it.date.take(10) == selectedDate }
                     val selectedEntries = remember(month, selectedDate) {
                         selectedDay?.let { calendarEntries(it) }.orEmpty()
@@ -1761,13 +1854,18 @@ internal fun CalendarWorkspaceScreen(
                     if (selectedEntries.isEmpty()) {
                         PreviewEmpty("A clear day", "Nothing scheduled. Guard it or use it.")
                     } else if (selectedDay != null) {
-                        selectedEntries.forEachIndexed { index, entry ->
-                            StaggeredReveal(index) {
-                                CalendarEventRow(entry) {
-                                    sheetDate = selectedDay.date.take(10)
+                        var revealIndex = 0
+                        groupCalendarEntriesByMember(selectedEntries, state.accountId)
+                            .forEach { (member, memberEntries) ->
+                                CalendarMemberGroupHeader(member, memberEntries.size)
+                                memberEntries.forEach { entry ->
+                                    StaggeredReveal(revealIndex++) {
+                                        CalendarEventRow(entry, memberColor = calendarMemberColor(member)) {
+                                            sheetDate = selectedDay.date.take(10)
+                                        }
+                                    }
                                 }
                             }
-                        }
                     }
                 }
             }
@@ -1786,6 +1884,7 @@ internal fun CalendarWorkspaceScreen(
     if (sheetDay != null) {
         CalendarDaySheet(
             day = sheetDay,
+            viewerId = state.accountId,
             canCreate = canCreate,
             onDismiss = { sheetDate = null },
             onAdd = {
@@ -1927,10 +2026,82 @@ private fun CalendarLegend() {
     }
 }
 
+/** Pill legend for the month dots: one chip per member visible this month, viewer first. */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun CalendarMemberLegend(month: CalendarMonthDto, viewerId: Long?) {
+    val members = remember(month, viewerId) {
+        calendarMembersOf(month.days.flatMap { calendarEntries(it) }, viewerId)
+    }
+    if (members.isEmpty()) return
+    androidx.compose.foundation.layout.FlowRow(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        members.forEach { member ->
+            Row(
+                Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(MaterialTheme.colorScheme.surface)
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(999.dp))
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    Modifier
+                        .size(8.dp)
+                        .clip(CircleShape)
+                        .background(calendarMemberColor(member))
+                )
+                Text(
+                    member.name + if (member.isViewer) " (you)" else "",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+/** Group heading over one member's selected-day entries, in their dot colour. */
+@Composable
+private fun CalendarMemberGroupHeader(member: CalendarMember, count: Int) {
+    Row(
+        Modifier.fillMaxWidth().padding(top = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(7.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            Modifier
+                .size(9.dp)
+                .clip(CircleShape)
+                .background(calendarMemberColor(member))
+        )
+        Text(
+            member.name + if (member.isViewer) " (you)" else "",
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.ExtraBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Text(
+            "· $count ${if (count == 1) "item" else "items"}",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
 @Composable
 private fun CalendarMonthGrid(
     month: CalendarMonthDto,
     selectedDate: String,
+    viewerId: Long?,
     onSelectDay: (CalendarDayDto) -> Unit
 ) {
     val entriesByDate = rememberCalendarEntriesByDate(month)
@@ -1963,6 +2134,7 @@ private fun CalendarMonthGrid(
                             cell,
                             cell?.let { entriesByDate[it.date.take(10)] }.orEmpty(),
                             selectedDate,
+                            viewerId,
                             Modifier.weight(1f)
                         ) {
                             if (cell != null) onSelectDay(cell)
@@ -2356,6 +2528,7 @@ private fun AgendaNowLine() {
 private fun CalendarEventRow(
     entry: CalendarDisplayEntry,
     dayLabel: String? = null,
+    memberColor: Color? = null,
     onClick: () -> Unit
 ) {
     val color = calendarKindColor(entry.kind)
@@ -2386,7 +2559,7 @@ private fun CalendarEventRow(
             }
             Box(
                 Modifier.width(4.dp).height(38.dp).clip(RoundedCornerShape(999.dp))
-                    .background(color)
+                    .background(memberColor ?: color)
             )
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
@@ -2411,7 +2584,7 @@ private fun CalendarEventRow(
 }
 
 @Composable
-private fun CalendarEntryLine(entry: CalendarDisplayEntry) {
+private fun CalendarEntryLine(entry: CalendarDisplayEntry, memberColor: Color? = null) {
     Row(
         Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -2421,7 +2594,7 @@ private fun CalendarEntryLine(entry: CalendarDisplayEntry) {
             Modifier
                 .size(width = 4.dp, height = 22.dp)
                 .clip(RoundedCornerShape(2.dp))
-                .background(calendarKindColor(entry.kind))
+                .background(memberColor ?: calendarKindColor(entry.kind))
         )
         Column(Modifier.weight(1f)) {
             Text(entry.title, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -2442,6 +2615,7 @@ private fun CalendarEntryLine(entry: CalendarDisplayEntry) {
 @Composable
 private fun CalendarDaySheet(
     day: CalendarDayDto,
+    viewerId: Long?,
     canCreate: Boolean,
     onDismiss: () -> Unit,
     onAdd: () -> Unit
@@ -2459,7 +2633,12 @@ private fun CalendarDaySheet(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 } else {
-                    entries.forEach { entry -> CalendarEntryLine(entry) }
+                    groupCalendarEntriesByMember(entries, viewerId).forEach { (member, memberEntries) ->
+                        CalendarMemberGroupHeader(member, memberEntries.size)
+                        memberEntries.forEach { entry ->
+                            CalendarEntryLine(entry, memberColor = calendarMemberColor(member))
+                        }
+                    }
                 }
             }
         },
@@ -2486,8 +2665,8 @@ internal fun CalendarMonthScreen(state: AppState, vm: AppViewModel) = FeaturePag
         PreviewEmpty("Loading the calendar…", "Your schedule is on its way.")
         return@FeaturePage
     }
-    CalendarLegend()
-    CalendarMonthGrid(month, state.calendarDate) { day -> vm.calendarMonth(day.date.take(10)) }
+    CalendarMemberLegend(month, state.accountId)
+    CalendarMonthGrid(month, state.calendarDate, state.accountId) { day -> vm.calendarMonth(day.date.take(10)) }
     val entriesByDate = rememberCalendarEntriesByDate(month)
     month.days.filter { it.today || entriesByDate[it.date.take(10)].orEmpty().isNotEmpty() }
         .take(40).forEach { day ->
@@ -2500,6 +2679,7 @@ private fun CalendarCell(
     day: CalendarDayDto?,
     entries: List<CalendarDisplayEntry>,
     selectedDate: String,
+    viewerId: Long?,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
@@ -2541,23 +2721,32 @@ private fun CalendarCell(
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                if (entries.isEmpty()) {
-                    Spacer(Modifier.size(6.dp))
+                // One dot per member with anything that day (class, activity,
+                // task or goal), in that member's stable colour; dots count
+                // people, not items, and cap at four plus "+N" more members.
+                val members = calendarMembersOf(entries, viewerId)
+                if (members.isEmpty()) {
+                    Spacer(Modifier.size(7.dp))
                 } else {
-                    entries.map { it.kind }.distinct().take(3).forEach { kind ->
+                    members.take(CALENDAR_MEMBER_DOT_CAP).forEach { member ->
                         Box(
                             Modifier
-                                .size(6.dp)
+                                .size(7.dp)
                                 .clip(CircleShape)
-                                .background(if (selected) Color.White else calendarKindColor(kind))
+                                .background(calendarMemberColor(member))
+                                .then(
+                                    if (selected) Modifier.border(1.dp, Color.White, CircleShape)
+                                    else Modifier
+                                )
                         )
                     }
-                    if (entries.size > 3) {
+                    val overflow = calendarDotOverflow(members.size)
+                    if (overflow > 0) {
                         Text(
-                            "+${entries.size - 3}",
+                            "+$overflow",
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.ExtraBold,
-                            color = if (selected) Color.White.copy(alpha = 0.85f)
+                            color = if (selected) Color.White
                             else MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }

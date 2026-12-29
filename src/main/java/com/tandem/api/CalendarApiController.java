@@ -126,7 +126,7 @@ public class CalendarApiController extends ApiController {
      * the filter {@code mine == owner.equals(null)} was true for every entry, duplicating the
      * viewer's own items across both sides.)
      */
-    private static ApiDtos.CalendarDaySummary summarise(List<TaskRecord> tasks, List<Goal> goals,
+    static ApiDtos.CalendarDaySummary summarise(List<TaskRecord> tasks, List<Goal> goals,
                                                          List<ScheduledActivity> activities,
                                                          List<ClassRoutine> routines, Long viewerId,
                                                          boolean mine) {
@@ -135,20 +135,20 @@ public class CalendarApiController extends ApiController {
                         .filter(task -> mine == task.getOwner().getId().equals(viewerId))
                         .map(task -> new ApiDtos.CalendarEntryDto(
                                 "TASK", task.getId(), task.getTitle(),
-                                task.getOwner().getDisplayName(),
+                                task.getOwner().getId(), task.getOwner().getDisplayName(),
                                 isoTime(task.getDeadlineTime()), null, null))
                         .toList(),
                 goals.stream()
                         .filter(goal -> mine == goal.getOwner().getId().equals(viewerId))
                         .map(goal -> new ApiDtos.CalendarEntryDto(
                                 "GOAL", goal.getId(), goal.getTitle(),
-                                goal.getOwner().getDisplayName(), null, null, goal.getProgress()))
+                                goal.getOwner().getId(), goal.getOwner().getDisplayName(), null, null, goal.getProgress()))
                         .toList(),
                 activities.stream()
                         .filter(activity -> mine == activity.getOwner().getId().equals(viewerId))
                         .map(activity -> new ApiDtos.CalendarEntryDto(
                                 "ACTIVITY", activity.getId(), activity.getTitle(),
-                                activity.getOwner().getDisplayName(),
+                                activity.getOwner().getId(), activity.getOwner().getDisplayName(),
                                 activity.isAllDay() ? null : isoTime(activity.getStartTime()),
                                 activity.isAllDay() ? null : isoTime(activity.getEndTime()), null))
                         .toList(),
@@ -156,7 +156,7 @@ public class CalendarApiController extends ApiController {
                         .filter(routine -> mine == routine.getOwner().getId().equals(viewerId))
                         .map(routine -> new ApiDtos.CalendarEntryDto(
                                 "CLASS", routine.getId(), routine.getSubject(),
-                                routine.getOwner().getDisplayName(),
+                                routine.getOwner().getId(), routine.getOwner().getDisplayName(),
                                 isoTime(routine.getStartTime()), isoTime(routine.getEndTime()), null))
                         .toList());
     }

@@ -159,7 +159,9 @@ data class AttachmentDto(
 // ---- calendar -----------------------------------------------------------------
 data class CalendarEntryDto(
     val type: String, val id: Long, val title: String, val ownerName: String?,
-    val startTime: String?, val endTime: String?, val progress: Int? = null
+    val startTime: String?, val endTime: String?, val progress: Int? = null,
+    // Stable member identity for the month dots; null on payloads from older backends.
+    val ownerId: Long? = null
 )
 data class CalendarDaySummary(
     val tasks: List<CalendarEntryDto> = emptyList(), val goals: List<CalendarEntryDto> = emptyList(),
