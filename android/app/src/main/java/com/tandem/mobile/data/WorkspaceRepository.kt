@@ -24,7 +24,7 @@ private const val CACHE_TASKS = "cache:tasks"
 private const val CACHE_PLANNER = "cache:planner"
 private const val CACHE_HABITS = "cache:habits"
 
-class WorkspaceRepository(private val api: TandemApi, private val vault: SessionTokenStore, private val cache: AccountCache) {
+class WorkspaceRepository(private val api: TandemApi, private val vault: SessionTokenStore, private val cache: AccountCache, private val onSessionEnded: () -> Unit = {}) {
     private val gson = Gson()
     private val pendingOperations = PendingOperations()
 
@@ -112,6 +112,9 @@ class WorkspaceRepository(private val api: TandemApi, private val vault: Session
         }
         try { api.logout() } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled } catch (_: Exception) { }
         saved?.accountId?.let { cache.clearAccount(it) }
+        // Cancel alarms/notifications/sounds and delete stored reminders so
+        // nothing of this account surfaces after logout.
+        runCatching { onSessionEnded() }
         vault.clear()
     }
     suspend fun me(): ApiUser = api.me()

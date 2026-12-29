@@ -58,7 +58,7 @@ internal fun isAllowedApiBaseUrl(baseUrl: String): Boolean {
 }
 
 object ApiClient {
-    fun create(baseUrl: String, vault: SessionTokenStore): TandemApi {
+    fun create(baseUrl: String, vault: SessionTokenStore, onSessionExpired: () -> Unit = {}): TandemApi {
         require(isAllowedApiBaseUrl(baseUrl)) {
             "Use HTTPS for any API host outside the Android emulator, localhost, or the local network."
         }
@@ -114,6 +114,8 @@ object ApiClient {
                                 if (!result.isSuccessful) {
                                     if (invalidRefreshStatus(result.code)) {
                                         vault.clear()
+                                        // Background expiry: cancel reminders too.
+                                        runCatching { onSessionExpired() }
                                         throw InvalidSessionException()
                                     }
                                     throw IOException("Session refresh failed with HTTP ${result.code}.")
