@@ -1,6 +1,7 @@
 package com.tandem.mobile.data
 
 import com.google.gson.Gson
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withContext
@@ -25,6 +26,41 @@ private const val CACHE_HABITS = "cache:habits"
 
 class WorkspaceRepository(private val api: TandemApi, private val vault: SessionTokenStore, private val cache: AccountCache) {
     private val gson = Gson()
+    private val pendingOperations = PendingOperations()
+
+    /**
+     * Runs one user action under a stable operation id: retries of the same
+     * action (timeout, lost response, re-tap, 401-refresh resend) reuse the
+     * id so the server replays the original result instead of writing twice.
+     * The entry is cleared only when the outcome is definite; see
+     * [PendingOperations]. Writes the server deliberately does not dedupe
+     * (invitation creation, password reset/change, location/screen-time
+     * telemetry) keep a fresh id per call.
+     */
+    private suspend fun <T> idempotent(key: String, block: suspend (String) -> T): T =
+        idempotentAt(key) { operationId, _ -> block(operationId) }
+
+    private suspend fun <T> idempotentAt(key: String, block: suspend (String, Long) -> T): T {
+        val fullKey = "${vault.read()?.accountId ?: 0L}:$key"
+        val entry = pendingOperations.begin(fullKey)
+        try {
+            val result = block(entry.operationId, entry.startedAtMillis)
+            val ambiguous = result is retrofit2.Response<*> && !result.isSuccessful &&
+                (result.code() == 409 || result.code() >= 500)
+            if (!ambiguous) pendingOperations.finish(fullKey, entry)
+            return result
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: retrofit2.HttpException) {
+            if (failure.code() != 409 && failure.code() < 500) pendingOperations.finish(fullKey, entry)
+            throw failure
+        } catch (failure: ApiCallException) {
+            if (failure.code != 409 && failure.code < 500) pendingOperations.finish(fullKey, entry)
+            throw failure
+        }
+        // IOException and anything else: the write may have committed, so the
+        // pending id is kept for the retry.
+    }
     suspend fun login(email: String, password: String): TokenResponse {
         val span = AuthDiagnostics.start("login_response_parse")
         val tokens = try {
@@ -98,73 +134,81 @@ class WorkspaceRepository(private val api: TandemApi, private val vault: Session
     suspend fun plannerRange(from: String, to: String): List<PlannerDto> = api.plannerRange(from, to).also { rows -> vault.read()?.accountId?.let { account -> cache.replaceModule(account, CACHE_PLANNER, rows, { it.ownerId }, { "${it.id}:${it.date}" }) } }
     suspend fun accountability(from: String, to: String): List<AccountabilityDto> = api.accountability(from, to)
     suspend fun accountabilityEvents(id: String): List<AccountabilityEventDto> = api.accountabilityEvents(id)
-    suspend fun respondAccountability(id: String, outcome: String) = api.accountabilityResponse(id, AccountabilityResponse(outcome))
-    suspend fun cancelAccountability(id: String) = api.accountabilityCancel(id)
+    suspend fun respondAccountability(id: String, outcome: String) =
+        idempotent("respondAccountability:$id:$outcome") { op -> api.accountabilityResponse(op, id, AccountabilityResponse(outcome)) }
+    suspend fun cancelAccountability(id: String) =
+        idempotent("cancelAccountability:$id") { op -> api.accountabilityCancel(op, id) }
     suspend fun plannerOwners(): List<PlannerOwnerOption> = api.plannerOwners()
     suspend fun plannerSuggestions(date: String): List<PlannerSuggestionDto> = api.plannerSuggestions(date)
     suspend fun habits(): List<HabitDto> = api.habits().also { rows -> vault.read()?.accountId?.let { account -> cache.replaceModule(account, CACHE_HABITS, rows, { it.ownerId }, { it.id }) } }
     suspend fun habitOwners(): List<PlannerOwnerOption> = api.habitOwners()
     suspend fun routines(): List<RoutineDto> = api.routines()
     suspend fun apiFocus(): FocusSummary = api.focus()
-    suspend fun createTask(request: TaskCreate) = api.createTask(UUID.randomUUID().toString(), request)
-    suspend fun updateTask(id: Long, request: TaskUpdate) = api.updateTask(UUID.randomUUID().toString(), id, request)
-    suspend fun setTaskStatus(id: Long, status: String) = api.updateTaskStatus(UUID.randomUUID().toString(), id, StatusChange(status))
-    suspend fun removeTask(id: Long) = api.deleteTask(UUID.randomUUID().toString(), id)
+    suspend fun createTask(request: TaskCreate) = idempotent("createTask:$request") { op -> api.createTask(op, request) }
+    suspend fun updateTask(id: Long, request: TaskUpdate) = idempotent("updateTask:$id:$request") { op -> api.updateTask(op, id, request) }
+    suspend fun setTaskStatus(id: Long, status: String) = idempotent("setTaskStatus:$id:$status") { op -> api.updateTaskStatus(op, id, StatusChange(status)) }
+    suspend fun removeTask(id: Long) = idempotent("removeTask:$id") { op -> api.deleteTask(op, id) }
     suspend fun goals(): List<GoalDto> = api.goals()
-    suspend fun createGoal(request: GoalCreate) = api.createGoal(UUID.randomUUID().toString(), request)
-    suspend fun updateGoalProgress(id: Long, value: Int) = api.updateGoalProgress(UUID.randomUUID().toString(), id, GoalProgress(value))
-    suspend fun deleteGoal(id: Long) = api.deleteGoal(UUID.randomUUID().toString(), id)
-    suspend fun createGoalMilestone(goalId: Long, request: GoalMilestoneWrite) = api.createGoalMilestone(UUID.randomUUID().toString(), goalId, request)
-    suspend fun updateGoalMilestone(id: Long, request: GoalMilestoneWrite) = api.updateGoalMilestone(UUID.randomUUID().toString(), id, request)
-    suspend fun completeGoalMilestone(id: Long) = api.completeGoalMilestone(UUID.randomUUID().toString(), id)
-    suspend fun deleteGoalMilestone(id: Long) = api.deleteGoalMilestone(UUID.randomUUID().toString(), id)
-    suspend fun createPlanner(request: PlannerCreate) = api.createPlanner(UUID.randomUUID().toString(), request)
-    suspend fun createPlannerForOwner(ownerId: Long, request: PlannerCreate) = api.createPlannerForOwner(UUID.randomUUID().toString(), ownerId, request)
-    suspend fun approvePlannerSuggestion(request: PlannerSuggestionApprove) = api.approvePlannerSuggestion(UUID.randomUUID().toString(), request)
-    suspend fun updatePlanner(id: Long, request: PlannerCreate) = api.updatePlanner(UUID.randomUUID().toString(), id, request)
-    suspend fun setPlannerStatus(id: Long, date: String, status: String) = api.plannerStatus(UUID.randomUUID().toString(), id, date, StatusChange(status))
-    suspend fun deletePlanner(id: Long) = api.deletePlanner(UUID.randomUUID().toString(), id)
-    suspend fun createHabit(request: HabitCreate) = api.createHabit(UUID.randomUUID().toString(), request)
-    suspend fun createHabitForOwner(ownerId: Long, request: HabitCreate) = api.createHabitForOwner(UUID.randomUUID().toString(), ownerId, request)
-    suspend fun updateHabit(id: Long, request: HabitCreate) = api.updateHabit(UUID.randomUUID().toString(), id, request)
-    suspend fun toggleHabit(id: Long, date: String) = api.completeHabit(UUID.randomUUID().toString(), id, HabitCompletion(date, null))
-    suspend fun pauseHabit(id: Long, paused: Boolean) = api.pauseHabit(UUID.randomUUID().toString(), id, paused)
-    suspend fun archiveHabit(id: Long, archived: Boolean) = api.archiveHabit(UUID.randomUUID().toString(), id, archived)
-    suspend fun deleteHabit(id: Long) = api.deleteHabit(UUID.randomUUID().toString(), id)
-    suspend fun createRoutine(request: RoutineWrite) = api.createRoutine(UUID.randomUUID().toString(), request)
-    suspend fun createRoutineForOwner(ownerId: Long, request: RoutineWrite) = api.createRoutineForOwner(UUID.randomUUID().toString(), ownerId, request)
-    suspend fun updateRoutine(id: Long, request: RoutineWrite) = api.updateRoutine(UUID.randomUUID().toString(), id, request)
-    suspend fun deleteRoutine(id: Long) = api.deleteRoutine(UUID.randomUUID().toString(), id)
-    suspend fun completeHabit(id: Long, date: String) = api.completeHabit(UUID.randomUUID().toString(), id, HabitCompletion(date, null))
-    suspend fun startFocus(request: FocusStart) = api.startFocus(UUID.randomUUID().toString(), request)
-    suspend fun finishFocus(id: Long) = api.finishFocus(UUID.randomUUID().toString(), id)
-    suspend fun pauseFocus(id: Long) = api.pauseFocus(UUID.randomUUID().toString(), id)
-    suspend fun resumeFocus(id: Long) = api.resumeFocus(UUID.randomUUID().toString(), id)
-    suspend fun resetFocus(id: Long) = api.resetFocus(UUID.randomUUID().toString(), id)
-    suspend fun recordFocusInterruption(id: Long, value: FocusInterruptionCreate) = api.recordFocusInterruption(UUID.randomUUID().toString(), id, value)
+    suspend fun createGoal(request: GoalCreate) = idempotent("createGoal:$request") { op -> api.createGoal(op, request) }
+    suspend fun updateGoalProgress(id: Long, value: Int) = idempotent("updateGoalProgress:$id:$value") { op -> api.updateGoalProgress(op, id, GoalProgress(value)) }
+    suspend fun deleteGoal(id: Long) = idempotent("deleteGoal:$id") { op -> api.deleteGoal(op, id) }
+    suspend fun createGoalMilestone(goalId: Long, request: GoalMilestoneWrite) = idempotent("createGoalMilestone:$goalId:$request") { op -> api.createGoalMilestone(op, goalId, request) }
+    suspend fun updateGoalMilestone(id: Long, request: GoalMilestoneWrite) = idempotent("updateGoalMilestone:$id:$request") { op -> api.updateGoalMilestone(op, id, request) }
+    suspend fun completeGoalMilestone(id: Long) = idempotent("completeGoalMilestone:$id") { op -> api.completeGoalMilestone(op, id) }
+    suspend fun deleteGoalMilestone(id: Long) = idempotent("deleteGoalMilestone:$id") { op -> api.deleteGoalMilestone(op, id) }
+    suspend fun createPlanner(request: PlannerCreate) = idempotent("createPlanner:$request") { op -> api.createPlanner(op, request) }
+    suspend fun createPlannerForOwner(ownerId: Long, request: PlannerCreate) = idempotent("createPlannerForOwner:$ownerId:$request") { op -> api.createPlannerForOwner(op, ownerId, request) }
+    suspend fun approvePlannerSuggestion(request: PlannerSuggestionApprove) = idempotent("approvePlannerSuggestion:$request") { op -> api.approvePlannerSuggestion(op, request) }
+    suspend fun updatePlanner(id: Long, request: PlannerCreate) = idempotent("updatePlanner:$id:$request") { op -> api.updatePlanner(op, id, request) }
+    suspend fun setPlannerStatus(id: Long, date: String, status: String) = idempotent("setPlannerStatus:$id:$date:$status") { op -> api.plannerStatus(op, id, date, StatusChange(status)) }
+    suspend fun deletePlanner(id: Long) = idempotent("deletePlanner:$id") { op -> api.deletePlanner(op, id) }
+    suspend fun createHabit(request: HabitCreate) = idempotent("createHabit:$request") { op -> api.createHabit(op, request) }
+    suspend fun createHabitForOwner(ownerId: Long, request: HabitCreate) = idempotent("createHabitForOwner:$ownerId:$request") { op -> api.createHabitForOwner(op, ownerId, request) }
+    suspend fun updateHabit(id: Long, request: HabitCreate) = idempotent("updateHabit:$id:$request") { op -> api.updateHabit(op, id, request) }
+    suspend fun toggleHabit(id: Long, date: String) = idempotent("toggleHabit:$id:$date") { op -> api.completeHabit(op, id, HabitCompletion(date, null)) }
+    suspend fun pauseHabit(id: Long, paused: Boolean) = idempotent("pauseHabit:$id:$paused") { op -> api.pauseHabit(op, id, paused) }
+    suspend fun archiveHabit(id: Long, archived: Boolean) = idempotent("archiveHabit:$id:$archived") { op -> api.archiveHabit(op, id, archived) }
+    suspend fun deleteHabit(id: Long) = idempotent("deleteHabit:$id") { op -> api.deleteHabit(op, id) }
+    suspend fun createRoutine(request: RoutineWrite) = idempotent("createRoutine:$request") { op -> api.createRoutine(op, request) }
+    suspend fun createRoutineForOwner(ownerId: Long, request: RoutineWrite) = idempotent("createRoutineForOwner:$ownerId:$request") { op -> api.createRoutineForOwner(op, ownerId, request) }
+    suspend fun updateRoutine(id: Long, request: RoutineWrite) = idempotent("updateRoutine:$id:$request") { op -> api.updateRoutine(op, id, request) }
+    suspend fun deleteRoutine(id: Long) = idempotent("deleteRoutine:$id") { op -> api.deleteRoutine(op, id) }
+    suspend fun completeHabit(id: Long, date: String) = idempotent("completeHabit:$id:$date") { op -> api.completeHabit(op, id, HabitCompletion(date, null)) }
+    suspend fun startFocus(request: FocusStart) = idempotent("startFocus:$request") { op -> api.startFocus(op, request) }
+    suspend fun finishFocus(id: Long) = idempotent("finishFocus:$id") { op -> api.finishFocus(op, id) }
+    suspend fun pauseFocus(id: Long) = idempotent("pauseFocus:$id") { op -> api.pauseFocus(op, id) }
+    suspend fun resumeFocus(id: Long) = idempotent("resumeFocus:$id") { op -> api.resumeFocus(op, id) }
+    suspend fun resetFocus(id: Long) = idempotent("resetFocus:$id") { op -> api.resetFocus(op, id) }
+    suspend fun recordFocusInterruption(id: Long, value: FocusInterruptionCreate) = idempotent("recordFocusInterruption:$id:$value") { op -> api.recordFocusInterruption(op, id, value) }
     suspend fun insights(range: String = "last7", from: String? = null, to: String? = null) = api.insights(range, from, to)
     suspend fun notifications() = api.notifications()
     suspend fun notificationCenter(page: Int = 0, unread: Boolean? = null, type: String? = null) = api.notificationCenter(page, 20, unread, type)
-    suspend fun markAllNotificationsRead() = api.readAllNotifications(UUID.randomUUID().toString())
-    suspend fun markRead(id: Long) = api.readNotification(UUID.randomUUID().toString(), id)
-    suspend fun dismissNotification(id: Long) = api.dismissNotification(UUID.randomUUID().toString(), id)
-    suspend fun snoozeNotification(id: Long, hours: Int = 1) = api.snoozeNotification(UUID.randomUUID().toString(), id, SnoozeRequest(java.time.Instant.now().plusSeconds(hours.coerceIn(1, 720) * 3600L).toString()))
+    suspend fun markAllNotificationsRead() = idempotent("markAllNotificationsRead") { op -> api.readAllNotifications(op) }
+    suspend fun markRead(id: Long) = idempotent("markRead:$id") { op -> api.readNotification(op, id) }
+    suspend fun dismissNotification(id: Long) = idempotent("dismissNotification:$id") { op -> api.dismissNotification(op, id) }
+    suspend fun snoozeNotification(id: Long, hours: Int = 1) =
+        // The snooze target is derived from when the action started, so a
+        // retry sends a byte-identical body under the same operation id.
+        idempotentAt("snoozeNotification:$id:$hours") { op, startedAt ->
+            api.snoozeNotification(op, id, SnoozeRequest(
+                java.time.Instant.ofEpochMilli(startedAt).plusSeconds(hours.coerceIn(1, 720) * 3600L).toString()))
+        }
     suspend fun registerPushToken(token: String) = api.registerDeviceToken(PushTokenRequest(token))
     suspend fun settings() = api.settings()
     suspend fun access() = api.access()
-    suspend fun updateSettings(value: ProfileUpdate) = api.updateSettings(UUID.randomUUID().toString(), value)
+    suspend fun updateSettings(value: ProfileUpdate) = idempotent("updateSettings:$value") { op -> api.updateSettings(op, value) }
     suspend fun changePassword(value: PasswordChange) = requireSuccess(api.changePassword(UUID.randomUUID().toString(), value), "Password could not be changed.")
     suspend fun sessions() = api.sessions()
     suspend fun revokeSession(id: String) = api.revokeSession(id)
     suspend fun users() = api.adminUsers()
     suspend fun permissions(ownerId: Long, viewerId: Long) = api.permissions(ownerId, viewerId)
-    suspend fun updatePermissions(value: PermissionUpdate) = requireSuccess(api.updatePermissions(UUID.randomUUID().toString(), value), "Access rules could not be saved.")
-    suspend fun updateActive(id: Long, active: Boolean) = requireSuccess(api.setUserActive(UUID.randomUUID().toString(), id, active), "Account status could not be changed.")
+    suspend fun updatePermissions(value: PermissionUpdate) = idempotent("updatePermissions:$value") { op -> requireSuccess(api.updatePermissions(op, value), "Access rules could not be saved.") }
+    suspend fun updateActive(id: Long, active: Boolean) = idempotent("updateActive:$id:$active") { op -> requireSuccess(api.setUserActive(op, id, active), "Account status could not be changed.") }
     suspend fun invitations() = api.invitations()
     suspend fun createInvitation(value: InvitationCreate) = api.createInvitation(UUID.randomUUID().toString(), value)
-    suspend fun revokeInvitation(id: Long) = requireSuccess(api.revokeInvitation(UUID.randomUUID().toString(), id), "Invitation could not be revoked.")
+    suspend fun revokeInvitation(id: Long) = idempotent("revokeInvitation:$id") { op -> requireSuccess(api.revokeInvitation(op, id), "Invitation could not be revoked.") }
     suspend fun userFeatures(id: Long) = api.userFeatures(id)
-    suspend fun updateUserFeatures(id: Long, features: List<String>) = requireSuccess(api.updateUserFeatures(UUID.randomUUID().toString(), id, FeatureAccessUpdate(features)), "Module access could not be saved.")
+    suspend fun updateUserFeatures(id: Long, features: List<String>) = idempotent("updateUserFeatures:$id:$features") { op -> requireSuccess(api.updateUserFeatures(op, id, FeatureAccessUpdate(features)), "Module access could not be saved.") }
     suspend fun resetUserPassword(id: Long, temporaryPassword: String?) = api.resetUserPassword(UUID.randomUUID().toString(), id, AdminPasswordReset(temporaryPassword))
 
     private fun requireSuccess(response: retrofit2.Response<Unit>, fallback: String) {
@@ -172,45 +216,45 @@ class WorkspaceRepository(private val api: TandemApi, private val vault: Session
             val message = runCatching {
                 response.errorBody()?.string()?.let { gson.fromJson(it, ApiError::class.java)?.message }
             }.getOrNull()
-            throw IllegalStateException(message?.takeIf { it.isNotBlank() } ?: fallback)
+            throw ApiCallException(response.code(), message?.takeIf { it.isNotBlank() } ?: fallback)
         }
     }
 
     // ---- journal ---------------------------------------------------------------
     suspend fun journal(): List<JournalEntryDto> = api.journal()
-    suspend fun createJournalEntry(value: JournalCreate) = api.createJournalEntry(UUID.randomUUID().toString(), value)
-    suspend fun updateJournalEntry(id: Long, value: JournalUpdate) = api.updateJournalEntry(UUID.randomUUID().toString(), id, value)
-    suspend fun setJournalVisibility(id: Long, hidden: Boolean) = api.setJournalVisibility(UUID.randomUUID().toString(), id, JournalVisibility(hidden))
-    suspend fun deleteJournalEntry(id: Long) = api.deleteJournalEntry(UUID.randomUUID().toString(), id)
+    suspend fun createJournalEntry(value: JournalCreate) = idempotent("createJournalEntry:$value") { op -> api.createJournalEntry(op, value) }
+    suspend fun updateJournalEntry(id: Long, value: JournalUpdate) = idempotent("updateJournalEntry:$id:$value") { op -> api.updateJournalEntry(op, id, value) }
+    suspend fun setJournalVisibility(id: Long, hidden: Boolean) = idempotent("setJournalVisibility:$id:$hidden") { op -> api.setJournalVisibility(op, id, JournalVisibility(hidden)) }
+    suspend fun deleteJournalEntry(id: Long) = idempotent("deleteJournalEntry:$id") { op -> api.deleteJournalEntry(op, id) }
 
     // ---- knowledge -------------------------------------------------------------
     suspend fun knowledge(query: String = ""): List<KnowledgeItemDto> = api.knowledge(query)
-    suspend fun createKnowledgeItem(value: KnowledgeCreate) = api.createKnowledgeItem(UUID.randomUUID().toString(), value)
-    suspend fun updateKnowledgeItem(id: Long, value: KnowledgeCreate) = api.updateKnowledgeItem(UUID.randomUUID().toString(), id, value)
-    suspend fun deleteKnowledgeItem(id: Long) = api.deleteKnowledgeItem(UUID.randomUUID().toString(), id)
+    suspend fun createKnowledgeItem(value: KnowledgeCreate) = idempotent("createKnowledgeItem:$value") { op -> api.createKnowledgeItem(op, value) }
+    suspend fun updateKnowledgeItem(id: Long, value: KnowledgeCreate) = idempotent("updateKnowledgeItem:$id:$value") { op -> api.updateKnowledgeItem(op, id, value) }
+    suspend fun deleteKnowledgeItem(id: Long) = idempotent("deleteKnowledgeItem:$id") { op -> api.deleteKnowledgeItem(op, id) }
 
     // ---- time tracking --------------------------------------------------------
     suspend fun timeTracker(): TimeTrackerDto = api.timeTracker()
-    suspend fun startTimer(taskId: Long? = null, notes: String? = null) = api.startTimer(UUID.randomUUID().toString(), TimeStart(taskId, null, notes))
-    suspend fun stopTimer() = api.stopTimer(UUID.randomUUID().toString())
+    suspend fun startTimer(taskId: Long? = null, notes: String? = null) = idempotent("startTimer:$taskId:$notes") { op -> api.startTimer(op, TimeStart(taskId, null, notes)) }
+    suspend fun stopTimer() = idempotent("stopTimer") { op -> api.stopTimer(op) }
 
     // ---- quick capture --------------------------------------------------------
     suspend fun quickCaptures(): List<QuickCaptureItemDto> = api.quickCaptures()
-    suspend fun createQuickCapture(value: QuickCaptureCreate) = api.createQuickCapture(UUID.randomUUID().toString(), value)
-    suspend fun convertQuickCapture(id: Long, target: String) = api.convertQuickCapture(UUID.randomUUID().toString(), id, QuickCaptureConvert(target))
+    suspend fun createQuickCapture(value: QuickCaptureCreate) = idempotent("createQuickCapture:$value") { op -> api.createQuickCapture(op, value) }
+    suspend fun convertQuickCapture(id: Long, target: String) = idempotent("convertQuickCapture:$id:$target") { op -> api.convertQuickCapture(op, id, QuickCaptureConvert(target)) }
 
     // ---- weekly plan ----------------------------------------------------------
     suspend fun weeklyPlan(week: String? = null, ownerId: Long? = null): WeeklyPlanDto = api.weeklyPlan(week, ownerId)
-    suspend fun saveWeeklyPlan(value: WeeklyPlanSave) = api.saveWeeklyPlan(UUID.randomUUID().toString(), value)
-    suspend fun allocateWeeklyTask(value: WeeklyAllocationWrite) = api.allocateWeeklyTask(UUID.randomUUID().toString(), value)
+    suspend fun saveWeeklyPlan(value: WeeklyPlanSave) = idempotent("saveWeeklyPlan:$value") { op -> api.saveWeeklyPlan(op, value) }
+    suspend fun allocateWeeklyTask(value: WeeklyAllocationWrite) = idempotent("allocateWeeklyTask:$value") { op -> api.allocateWeeklyTask(op, value) }
 
     // ---- learning paths -------------------------------------------------------
     suspend fun learningPaths(): List<LearningPathDto> = api.learningPaths()
-    suspend fun createLearningPath(value: LearningPathCreate) = api.createLearningPath(UUID.randomUUID().toString(), value)
-    suspend fun addLearningTopic(pathId: Long, title: String) = api.addLearningTopic(UUID.randomUUID().toString(), pathId, LearningTopicCreate(title))
-    suspend fun updateLearningTopic(pathId: Long, topicId: Long, value: LearningTopicUpdate) = api.updateLearningTopic(UUID.randomUUID().toString(), pathId, topicId, value)
-    suspend fun setLearningPathStatus(pathId: Long, status: String) = api.setLearningPathStatus(UUID.randomUUID().toString(), pathId, LearningPathStatus(status))
-    suspend fun deleteLearningPath(pathId: Long) = api.deleteLearningPath(UUID.randomUUID().toString(), pathId)
+    suspend fun createLearningPath(value: LearningPathCreate) = idempotent("createLearningPath:$value") { op -> api.createLearningPath(op, value) }
+    suspend fun addLearningTopic(pathId: Long, title: String) = idempotent("addLearningTopic:$pathId:$title") { op -> api.addLearningTopic(op, pathId, LearningTopicCreate(title)) }
+    suspend fun updateLearningTopic(pathId: Long, topicId: Long, value: LearningTopicUpdate) = idempotent("updateLearningTopic:$pathId:$topicId:$value") { op -> api.updateLearningTopic(op, pathId, topicId, value) }
+    suspend fun setLearningPathStatus(pathId: Long, status: String) = idempotent("setLearningPathStatus:$pathId:$status") { op -> api.setLearningPathStatus(op, pathId, LearningPathStatus(status)) }
+    suspend fun deleteLearningPath(pathId: Long) = idempotent("deleteLearningPath:$pathId") { op -> api.deleteLearningPath(op, pathId) }
 
     // ---- attachments ----------------------------------------------------------
     suspend fun taskAttachments(taskId: Long): List<AttachmentDto> = api.taskAttachments(taskId)
@@ -219,7 +263,7 @@ class WorkspaceRepository(private val api: TandemApi, private val vault: Session
         val part = MultipartBody.Part.createFormData("file", fileName, body)
         return api.uploadAttachment(taskId, part)
     }
-    suspend fun deleteAttachment(id: Long) = api.deleteAttachment(UUID.randomUUID().toString(), id)
+    suspend fun deleteAttachment(id: Long) = idempotent("deleteAttachment:$id") { op -> api.deleteAttachment(op, id) }
 
     // ---- calendar -------------------------------------------------------------
     suspend fun calendar(month: String? = null, view: String = "month"): CalendarMonthDto = api.calendar(month, view)
@@ -229,47 +273,55 @@ class WorkspaceRepository(private val api: TandemApi, private val vault: Session
 
     // ---- challenges -----------------------------------------------------------
     suspend fun challenges(): List<ChallengeDto> = api.challenges()
-    suspend fun createChallenge(value: ChallengeCreate) = api.createChallenge(UUID.randomUUID().toString(), value)
-    suspend fun joinChallenge(id: Long) = api.joinChallenge(UUID.randomUUID().toString(), id)
-    suspend fun updateChallengeProgress(id: Long, progress: Int) = api.updateChallengeProgress(UUID.randomUUID().toString(), id, ChallengeProgress(progress.toString()))
-    suspend fun setChallengeHidden(id: Long, hidden: Boolean) = api.setChallengeHidden(UUID.randomUUID().toString(), id, hidden)
-    suspend fun deleteChallenge(id: Long) = api.deleteChallenge(UUID.randomUUID().toString(), id)
+    suspend fun createChallenge(value: ChallengeCreate) = idempotent("createChallenge:$value") { op -> api.createChallenge(op, value) }
+    suspend fun joinChallenge(id: Long) = idempotent("joinChallenge:$id") { op -> api.joinChallenge(op, id) }
+    suspend fun updateChallengeProgress(id: Long, progress: Int) = idempotent("updateChallengeProgress:$id:$progress") { op -> api.updateChallengeProgress(op, id, ChallengeProgress(progress.toString())) }
+    suspend fun setChallengeHidden(id: Long, hidden: Boolean) = idempotent("setChallengeHidden:$id:$hidden") { op -> api.setChallengeHidden(op, id, hidden) }
+    suspend fun deleteChallenge(id: Long) = idempotent("deleteChallenge:$id") { op -> api.deleteChallenge(op, id) }
 
     // ---- study notebook -------------------------------------------------------
     suspend fun studyNotebooks(): List<StudyNotebookDto> = api.studyNotebooks()
-    suspend fun createStudyNotebook(title: String) = api.createStudyNotebook(UUID.randomUUID().toString(), StudyNotebookTitleRequest(title))
+    suspend fun createStudyNotebook(title: String) = idempotent("createStudyNotebook:$title") { op -> api.createStudyNotebook(op, StudyNotebookTitleRequest(title)) }
     suspend fun studyPages(notebookId: String): List<StudyPageRevisionDto> = api.studyPages(notebookId)
-    suspend fun createStudyPage(notebookId: String, date: String, zone: String) = api.createStudyPage(UUID.randomUUID().toString(), notebookId, StudyCreatePageRequest(date, zone))
+    suspend fun createStudyPage(notebookId: String, date: String, zone: String) = idempotent("createStudyPage:$notebookId:$date:$zone") { op -> api.createStudyPage(op, notebookId, StudyCreatePageRequest(date, zone)) }
     suspend fun studyPlanner(date: String?): List<StudyPlannerCardDto> = api.studyPlanner(date)
     suspend fun addStudyTopic(pageId: String, revision: Long, title: String, notes: String?) =
-        api.addStudyTopic(UUID.randomUUID().toString(), pageId, StudyTopicDetailsRequest(revision, title, notes))
+        idempotent("addStudyTopic:$pageId:$revision:$title:$notes") { op ->
+            api.addStudyTopic(op, pageId, StudyTopicDetailsRequest(revision, title, notes))
+        }
     suspend fun editStudyTopic(pageId: String, topicId: String, revision: Long, title: String, notes: String?) =
-        api.editStudyTopic(UUID.randomUUID().toString(), pageId, topicId, StudyTopicDetailsRequest(revision, title, notes))
+        idempotent("editStudyTopic:$pageId:$topicId:$revision:$title:$notes") { op ->
+            api.editStudyTopic(op, pageId, topicId, StudyTopicDetailsRequest(revision, title, notes))
+        }
+    // The caller-supplied operationId is superseded by the pending-operation
+    // id, used for both the header and the body so retries dedupe on both.
     suspend fun transitionStudyTopic(pageId: String, topicId: String, revision: Long, operationId: String, action: String) =
-        api.transitionStudyTopic(UUID.randomUUID().toString(), pageId, topicId, StudyTransitionRequest(revision, operationId, action))
+        idempotent("transitionStudyTopic:$pageId:$topicId:$revision:$action") { op ->
+            api.transitionStudyTopic(op, pageId, topicId, StudyTransitionRequest(revision, op, action))
+        }
 
     // ---- sharing: live location + screen time (opt-in per member) ----------
     suspend fun sharingMe(): SharingMeDto = api.sharingMe()
     suspend fun updateSharingConsent(locationEnabled: Boolean, screenTimeEnabled: Boolean): SharingConsentDto =
-        api.updateSharingConsent(
-            UUID.randomUUID().toString(),
-            SharingConsentRequest(locationEnabled, screenTimeEnabled)
-        )
+        idempotent("updateSharingConsent:$locationEnabled:$screenTimeEnabled") { op ->
+            api.updateSharingConsent(op, SharingConsentRequest(locationEnabled, screenTimeEnabled))
+        }
     suspend fun adminUserDataCounts(userId: Long): AdminDataCountsDto =
         api.adminUserDataCounts(userId)
     suspend fun adminDeleteUserData(userId: Long, category: String): AdminDataDeleteResultDto =
-        api.adminDeleteUserData(UUID.randomUUID().toString(), userId, category)
+        idempotent("adminDeleteUserData:$userId:$category") { op -> api.adminDeleteUserData(op, userId, category) }
     suspend fun adminDeleteUserDataItem(userId: Long, category: String, itemId: String): AdminDataDeleteResultDto =
-        api.adminDeleteUserDataItem(UUID.randomUUID().toString(), userId, category, itemId)
+        idempotent("adminDeleteUserDataItem:$userId:$category:$itemId") { op ->
+            api.adminDeleteUserDataItem(op, userId, category, itemId)
+        }
     suspend fun sharingMembers(): List<SharingMemberDto> = api.sharingMembers()
     suspend fun sharingMemberData(subjectId: Long, types: String? = null, date: String? = null, days: Int? = null): SharingMemberDataDto =
         api.sharingMemberData(subjectId, types, date, days)
     suspend fun sharingPermissions(): SharingPermissionsDto = api.sharingPermissions()
     suspend fun updateSharingPermission(viewerId: Long, subjectId: Long, type: String, allowed: Boolean): SharingPermissionDto =
-        api.updateSharingPermission(
-            UUID.randomUUID().toString(),
-            SharingPermissionRequest(viewerId, subjectId, type, allowed)
-        )
+        idempotent("updateSharingPermission:$viewerId:$subjectId:$type:$allowed") { op ->
+            api.updateSharingPermission(op, SharingPermissionRequest(viewerId, subjectId, type, allowed))
+        }
     suspend fun uploadLocation(points: List<LocationPointRequest>): LocationAcceptedDto =
         api.uploadLocation(UUID.randomUUID().toString(), LocationUploadRequest(points))
     suspend fun liveLocations(): List<LiveLocationDto> = api.liveLocations()
@@ -285,3 +337,6 @@ class WorkspaceRepository(private val api: TandemApi, private val vault: Session
     // viewable vs denied per category, so no per-module ownerId reads and
     // no client-side owner filtering are involved.
 }
+
+/** A definite HTTP error from the API, carrying its status for retry decisions. */
+private class ApiCallException(val code: Int, message: String) : IllegalStateException(message)
