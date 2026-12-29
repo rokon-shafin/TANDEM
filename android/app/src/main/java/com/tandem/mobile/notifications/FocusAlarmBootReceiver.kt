@@ -4,10 +4,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.app.AlarmManager
-import android.app.NotificationChannel
-import android.app.NotificationManager
 import android.app.PendingIntent
-import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.tandem.mobile.MainActivity
@@ -58,23 +55,8 @@ class FocusAlarmBootReceiver : BroadcastReceiver() {
     }
 
     private fun postResumeReminder(context: Context) {
-        val channelId = "tandem-location-sharing"
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val manager = context.getSystemService(NotificationManager::class.java)
-            if (manager != null && manager.getNotificationChannel(channelId) == null) {
-                manager.createNotificationChannel(
-                    NotificationChannel(
-                        channelId,
-                        "Location sharing",
-                        NotificationManager.IMPORTANCE_LOW
-                    ).apply {
-                        description =
-                            "Shown while you share your live location with people you chose."
-                        setShowBadge(false)
-                    }
-                )
-            }
-        }
+        val channelId = "tandem-location-sharing-quiet"
+        LocationSharingService.ensureQuietChannel(context)
         val open = PendingIntent.getActivity(
             context,
             2,
@@ -93,6 +75,11 @@ class FocusAlarmBootReceiver : BroadcastReceiver() {
             )
             .setContentIntent(open)
             .setAutoCancel(true)
+            .setSilent(true)
+            .setDefaults(0)
+            .setShowWhen(false)
+            .setLocalOnly(true)
+            .setVisibility(NotificationCompat.VISIBILITY_SECRET)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .build()
         runCatching {
