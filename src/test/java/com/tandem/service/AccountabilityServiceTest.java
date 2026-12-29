@@ -27,6 +27,9 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -71,24 +74,106 @@ class AccountabilityServiceTest {
 
     @Test
     void plannerOccurrenceIsLinkedAndNotCreatedTwice() {
-        ScheduledActivity activity = org.mockito.Mockito.mock(ScheduledActivity.class);
+        ScheduledActivity activity = plannerActivity(7L, LocalTime.of(9, 0), LocalTime.of(10, 0));
         LocalDate date = LocalDate.of(2026, 12, 29);
-        when(activity.getId()).thenReturn(7L);
-        when(activity.getOwner()).thenReturn(owner);
         when(activity.occursOn(date)).thenReturn(true);
+        AccountabilityBlock created = blockIn(AccountabilityBlock.State.SCHEDULED);
+        created.setSourceActivityId(7L);
+        when(blocks.insertOccurrenceIfAbsent(anyString(), eq(42L), eq(7L), eq(date),
+                eq(LocalTime.of(9, 0)), eq(LocalTime.of(10, 0)), eq("Study"), eq("Work"), any()))
+                .thenReturn(1);
+        // Absent on the first check, present when reloaded after the insert and on the
+        // second call, so the occurrence is created exactly once.
+        when(blocks.findBySourceActivityIdAndBlockDate(7L, date))
+                .thenReturn(Optional.empty(), Optional.of(created), Optional.of(created));
+
+        service.scheduleForActivity(activity, date);
+        service.scheduleForActivity(activity, date);
+
+        verify(blocks).insertOccurrenceIfAbsent(anyString(), eq(42L),
+                eq(7L), eq(date), eq(LocalTime.of(9, 0)), eq(LocalTime.of(10, 0)), eq("Study"),
+                eq("Work"), any());
+        verify(blocks, never()).save(any(AccountabilityBlock.class));
+        verify(events).save(any(AccountabilityEvent.class));
+    }
+
+    @Test
+    void duplicateOccurrenceFromAConcurrentWriterDoesNotFailThePlannerMutation() {
+        ScheduledActivity activity = plannerActivity(7L, LocalTime.of(9, 0), LocalTime.of(10, 0));
+        LocalDate date = LocalDate.of(2026, 12, 29);
+        when(activity.occursOn(date)).thenReturn(true);
+        // A concurrent transaction committed this occurrence first, so the insert is a
+        // no-op. The call must return normally so the surrounding planner transaction
+        // (create/update/duplicate/status) is not rolled back, and no second SCHEDULED
+        // event is recorded for the other writer's block.
+        when(blocks.findBySourceActivityIdAndBlockDate(7L, date)).thenReturn(Optional.empty());
+        when(blocks.insertOccurrenceIfAbsent(anyString(), eq(42L), eq(7L), eq(date),
+                eq(LocalTime.of(9, 0)), eq(LocalTime.of(10, 0)), eq("Study"), eq("Work"), any()))
+                .thenReturn(0);
+
+        service.scheduleForActivity(activity, date);
+
+        // Only the initial check ran; there is no reload and no event for a duplicate.
+        verify(blocks).findBySourceActivityIdAndBlockDate(7L, date);
+        verify(blocks, never()).save(any(AccountabilityBlock.class));
+        verify(events, never()).save(any(AccountabilityEvent.class));
+    }
+
+    @Test
+    void aDuplicateInTheMaterializerBatchDoesNotStopLaterOccurrences() {
+        LocalDate date = LocalDate.of(2026, 12, 29);
+        ScheduledActivity duplicate = plannerActivity(7L, LocalTime.of(9, 0), LocalTime.of(10, 0));
+        ScheduledActivity fresh = plannerActivity(8L, LocalTime.of(11, 0), LocalTime.of(12, 0));
+        when(duplicate.occursOn(date)).thenReturn(true);
+        when(fresh.occursOn(date)).thenReturn(true);
+        when(blocks.insertOccurrenceIfAbsent(anyString(), eq(42L), eq(7L), eq(date),
+                eq(LocalTime.of(9, 0)), eq(LocalTime.of(10, 0)), eq("Study"), eq("Work"), any()))
+                .thenReturn(0);
+        when(blocks.insertOccurrenceIfAbsent(anyString(), eq(42L), eq(8L), eq(date),
+                eq(LocalTime.of(11, 0)), eq(LocalTime.of(12, 0)), eq("Study"), eq("Work"), any()))
+                .thenReturn(1);
+        AccountabilityBlock created = blockIn(AccountabilityBlock.State.SCHEDULED);
+        created.setSourceActivityId(8L);
+        when(blocks.findBySourceActivityIdAndBlockDate(7L, date)).thenReturn(Optional.empty());
+        when(blocks.findBySourceActivityIdAndBlockDate(8L, date))
+                .thenReturn(Optional.empty(), Optional.of(created));
+
+        // Same loop shape as the hourly materializer: a duplicate early in the batch
+        // must not abort the occurrences after it.
+        for (ScheduledActivity activity : List.of(duplicate, fresh)) {
+            service.scheduleForActivity(activity, date);
+        }
+
+        verify(events).save(any(AccountabilityEvent.class));
+    }
+
+    @Test
+    void allDayPlannerOccurrenceIsCreatedWithoutTimes() {
+        ScheduledActivity activity = plannerActivity(7L, null, null);
+        LocalDate date = LocalDate.of(2026, 12, 29);
+        when(activity.occursOn(date)).thenReturn(true);
+        when(blocks.insertOccurrenceIfAbsent(anyString(), eq(42L), eq(7L), eq(date),
+                isNull(), isNull(), eq("Study"), eq("Work"), any()))
+                .thenReturn(1);
+        AccountabilityBlock created = blockIn(AccountabilityBlock.State.SCHEDULED);
+        created.setSourceActivityId(7L);
+        when(blocks.findBySourceActivityIdAndBlockDate(7L, date))
+                .thenReturn(Optional.empty(), Optional.of(created));
+
+        service.scheduleForActivity(activity, date);
+
+        verify(events).save(any(AccountabilityEvent.class));
+    }
+
+    private ScheduledActivity plannerActivity(Long id, LocalTime start, LocalTime end) {
+        ScheduledActivity activity = org.mockito.Mockito.mock(ScheduledActivity.class);
+        when(activity.getId()).thenReturn(id);
+        when(activity.getOwner()).thenReturn(owner);
         when(activity.getTitle()).thenReturn("Study");
         when(activity.getCategory()).thenReturn("Work");
-        when(activity.getStartTime()).thenReturn(LocalTime.of(9, 0));
-        when(activity.getEndTime()).thenReturn(LocalTime.of(10, 0));
-        when(blocks.findBySourceActivityIdAndBlockDate(7L, date)).thenReturn(Optional.empty());
-        service.scheduleForActivity(activity, date);
-        org.mockito.ArgumentCaptor<AccountabilityBlock> captured =
-                org.mockito.ArgumentCaptor.forClass(AccountabilityBlock.class);
-        verify(blocks, org.mockito.Mockito.atLeastOnce()).save(captured.capture());
-        assertEquals(7L, captured.getValue().getSourceActivityId());
-        when(blocks.findBySourceActivityIdAndBlockDate(7L, date)).thenReturn(Optional.of(captured.getValue()));
-        service.scheduleForActivity(activity, date);
-        verify(events).save(any(AccountabilityEvent.class));
+        when(activity.getStartTime()).thenReturn(start);
+        when(activity.getEndTime()).thenReturn(end);
+        return activity;
     }
 
     @Test
