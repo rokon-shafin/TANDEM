@@ -14,6 +14,7 @@ public class FeatureAccessService {
         KNOWLEDGE("Knowledge Library"), JOURNAL("Journal"), DAILY_REVIEW("Daily Review"),
         CHALLENGES("Challenges"), NOTIFICATIONS("Notifications"), ACHIEVEMENTS("Achievements"),
         ANALYTICS("Analytics"), REPORTS("Reports"), QUICK_CAPTURE("Quick Capture"),
+        LOCATION("Live Location"), SCREEN_TIME("Screen Time"),
         SETTINGS("Settings"), USER_MANAGEMENT("User Management");
 
         private final String label;
@@ -62,6 +63,7 @@ public class FeatureAccessService {
         if (path == null || !path.startsWith("/api/v1/")) return Optional.empty();
         String rest = path.substring("/api/v1/".length());
         String head = rest.split("/")[0];
+        if (head.equals("sharing")) return requiredForSharingPath(rest);
         return switch (head) {
             case "tasks" -> Optional.of(Feature.TASKS);
             case "attachments" -> Optional.of(Feature.ATTACHMENTS);
@@ -82,10 +84,25 @@ public class FeatureAccessService {
             case "insights" -> Optional.of(Feature.ANALYTICS);
             case "capture" -> Optional.of(Feature.QUICK_CAPTURE);
             case "admin" -> Optional.of(Feature.USER_MANAGEMENT);
-            // Sharing (live location / screen time) is governed by subject consent
-            // plus admin grants in SharingService, not by module access, so a
-            // restricted member can still control their own consent and uploads.
-            case "sharing", "auth", "settings", "dashboard" -> Optional.empty();
+            case "auth", "settings", "dashboard", "access" -> Optional.empty();
+            default -> Optional.empty();
+        };
+    }
+
+    /**
+     * Sharing sub-routes: data reads and uploads need the matching module
+     * grant (on top of subject consent, enforced in SharingService), while
+     * /sharing/me, the consent switch and the admin permission matrix stay
+     * reachable for every signed-in account so a member whose module was
+     * revoked can still pause/stop sharing, and the admin can still manage
+     * grants. Consent off blocks reads and uploads immediately, admin included.
+     */
+    private Optional<Feature> requiredForSharingPath(String rest) {
+        String[] segments = rest.split("/");
+        if (segments.length < 2) return Optional.empty();
+        return switch (segments[1]) {
+            case "location" -> Optional.of(Feature.LOCATION);
+            case "screen-time" -> Optional.of(Feature.SCREEN_TIME);
             default -> Optional.empty();
         };
     }

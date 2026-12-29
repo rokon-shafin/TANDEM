@@ -84,12 +84,53 @@ class SharingServiceTest {
     }
 
     @Test
-    void sharingRoutesAreNotBehindModuleFeatureAccess() {
+    void sharingDataRoutesNeedTheMatchingModuleGrant() {
+        FeatureAccessService featureAccess = new FeatureAccessService();
+        assertEquals(FeatureAccessService.Feature.LOCATION,
+                featureAccess.requiredForApiPath("/api/v1/sharing/location").orElseThrow());
+        assertEquals(FeatureAccessService.Feature.LOCATION,
+                featureAccess.requiredForApiPath("/api/v1/sharing/location/live").orElseThrow());
+        assertEquals(FeatureAccessService.Feature.LOCATION,
+                featureAccess.requiredForApiPath("/api/v1/sharing/location/history").orElseThrow());
+        assertEquals(FeatureAccessService.Feature.SCREEN_TIME,
+                featureAccess.requiredForApiPath("/api/v1/sharing/screen-time").orElseThrow());
+    }
+
+    @Test
+    void consentAndPermissionManagementStayReachableWithoutModuleGrants() {
+        // A member whose LOCATION/SCREEN_TIME module was revoked must still be
+        // able to pause/stop sharing; the admin must still manage grants.
         FeatureAccessService featureAccess = new FeatureAccessService();
         assertTrue(featureAccess.requiredForApiPath("/api/v1/sharing/me").isEmpty());
-        assertTrue(featureAccess.requiredForApiPath("/api/v1/sharing/location").isEmpty());
-        assertTrue(featureAccess.requiredForApiPath("/api/v1/sharing/screen-time").isEmpty());
+        assertTrue(featureAccess.requiredForApiPath("/api/v1/sharing/me/consent").isEmpty());
         assertTrue(featureAccess.requiredForApiPath("/api/v1/sharing/permissions").isEmpty());
+    }
+
+    @Test
+    void locationAndScreenTimeArePublishedModuleFeatures() {
+        // GET /api/v1/access publishes options() + enabledIds(); the Android
+        // More modules key off these ids.
+        FeatureAccessService featureAccess = new FeatureAccessService();
+        assertEquals("LOCATION", FeatureAccessService.Feature.LOCATION.id());
+        assertEquals("SCREEN_TIME", FeatureAccessService.Feature.SCREEN_TIME.id());
+        assertTrue(featureAccess.options().stream()
+                .anyMatch(option -> option.id().equals("LOCATION")));
+        assertTrue(featureAccess.options().stream()
+                .anyMatch(option -> option.id().equals("SCREEN_TIME")));
+
+        UserAccount member = new UserAccount();
+        member.setFeatureAccess("TASKS");
+        assertFalse(featureAccess.enabled(member, FeatureAccessService.Feature.LOCATION));
+        assertFalse(featureAccess.enabled(member, FeatureAccessService.Feature.SCREEN_TIME));
+        member.setFeatureAccess(featureAccess.encode(List.of("LOCATION", "SCREEN_TIME")));
+        assertTrue(featureAccess.enabled(member, FeatureAccessService.Feature.LOCATION));
+        assertTrue(featureAccess.enabled(member, FeatureAccessService.Feature.SCREEN_TIME));
+
+        UserAccount admin = new UserAccount();
+        admin.setRole(UserAccount.Role.MASTER_ADMIN);
+        admin.setFeatureAccess("");
+        assertTrue(featureAccess.enabled(admin, FeatureAccessService.Feature.LOCATION));
+        assertTrue(featureAccess.enabled(admin, FeatureAccessService.Feature.SCREEN_TIME));
     }
 
     // ---- service-level checks against mocked repositories ------------------------

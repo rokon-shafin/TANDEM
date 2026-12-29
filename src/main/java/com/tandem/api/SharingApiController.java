@@ -37,9 +37,12 @@ import java.util.Set;
  * are rejected with 403 while the uploader's own consent is off, so turning
  * consent off both hides existing data and stops new data arriving.
  *
- * <p>These routes are deliberately not behind ApiFeatureAccessFilter module
- * grants (see FeatureAccessService.requiredForApiPath): consent control must
- * stay reachable for every signed-in account.
+ * <p>Location/screen-time reads and uploads additionally need the matching
+ * LOCATION / SCREEN_TIME module grant (ApiFeatureAccessFilter), but
+ * /sharing/me, the consent switch and the admin permission matrix stay
+ * reachable for every signed-in account so sharing can always be paused or
+ * stopped, even after a module grant is revoked. Sharing is opt-in only:
+ * consent defaults off and turning it off blocks reads and uploads at once.
  */
 @RestController
 @RequestMapping("/api/v1/sharing")
