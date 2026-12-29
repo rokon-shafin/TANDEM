@@ -128,7 +128,7 @@ class ReminderCompletionWorker(context: Context, params: WorkerParameters) : Cor
         fun recover(context: Context) {
             val account = WorkReminderScheduler.currentAccountId(context)
             val ledger = ReminderCompletionStore.ledger(context)
-            parkCompletions(ledger, account.takeIf { it > 0 }) { id -> cancelWork(context, id) }
+            parkCompletions(ledger, account.takeIf { it > 0 }, cancelWork = { id -> cancelWork(context, id) })
             val records = ledger.unparkForAccount(account)
             recoverCompletionRecords(records,
                 pending = { record ->
@@ -191,9 +191,8 @@ class ReminderCompletionWorker(context: Context, params: WorkerParameters) : Cor
          * queued to run under the next session.
          */
         fun parkForSessionEnd(context: Context) {
-            parkCompletions(ReminderCompletionStore.ledger(context), null) { id ->
-                cancelWork(context, id)
-            }
+            parkCompletions(ReminderCompletionStore.ledger(context), null,
+                cancelWork = { id -> cancelWork(context, id) })
         }
 
         fun retry(context: Context, id: String) {
