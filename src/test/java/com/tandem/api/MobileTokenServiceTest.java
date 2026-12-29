@@ -1,7 +1,9 @@
 package com.tandem.api;
 
 import com.tandem.model.MobileSession;
+import com.tandem.model.MobileSessionRefreshGraceToken;
 import com.tandem.model.UserAccount;
+import com.tandem.repository.MobileSessionRefreshGraceTokenRepository;
 import com.tandem.repository.MobileSessionRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -11,7 +13,10 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
 
+import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -31,13 +36,20 @@ import static org.mockito.Mockito.when;
 @ExtendWith(MockitoExtension.class)
 @MockitoSettings(strictness = Strictness.LENIENT)
 class MobileTokenServiceTest {
+    private static final Instant NOW = Instant.now();
+
     @Mock MobileSessionRepository sessions;
+    @Mock MobileSessionRefreshGraceTokenRepository graceTokens;
 
     private MobileTokenService tokens;
 
     @BeforeEach
     void setUp() {
-        tokens = new MobileTokenService(sessions, 30);
+        tokens = new MobileTokenService(sessions, graceTokens, 30, Clock.fixed(NOW, ZoneOffset.UTC));
+    }
+
+    private MobileTokenService tokensAt(Instant instant) {
+        return new MobileTokenService(sessions, graceTokens, 30, Clock.fixed(instant, ZoneOffset.UTC));
     }
 
     @Test
@@ -97,7 +109,7 @@ class MobileTokenServiceTest {
     @Test
     void refreshRequiresAStoredHashMatch() {
         MobileSession session = session();
-        when(sessions.findByRefreshTokenHash(anyString())).thenReturn(Optional.of(session));
+        when(sessions.findByRefreshTokenHashForUpdate(anyString())).thenReturn(Optional.of(session));
         when(sessions.save(any(MobileSession.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
         Optional<MobileTokenService.IssuedTokens> refreshed = tokens.refresh("refresh-token");
@@ -108,7 +120,7 @@ class MobileTokenServiceTest {
 
     @Test
     void refreshWithAnUnknownTokenIsRejected() {
-        when(sessions.findByRefreshTokenHash(anyString())).thenReturn(Optional.empty());
+        when(sessions.findByRefreshTokenHashForUpdate(anyString())).thenReturn(Optional.empty());
         assertTrue(tokens.refresh("unknown").isEmpty());
     }
 
@@ -160,6 +172,116 @@ class MobileTokenServiceTest {
 
         assertFalse(tokens.revokeSessionId("session-1", other));
         verify(sessions, never()).save(any(MobileSession.class));
+    }
+
+    @Test
+    void refreshingKeepsThePreviousTokenUsableForSixtySeconds() {
+        MobileSession session = persistedSession();
+        session.rotate(MobileTokenService.hash("previous-token"), "secret", NOW.plusSeconds(3600));
+        when(sessions.findByRefreshTokenHashForUpdate(MobileTokenService.hash("previous-token")))
+                .thenReturn(Optional.of(session));
+        when(sessions.save(any(MobileSession.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        Optional<MobileTokenService.IssuedTokens> refreshed = tokens.refresh("previous-token");
+
+        assertTrue(refreshed.isPresent());
+        assertNotEquals("previous-token", refreshed.get().refreshToken());
+        org.mockito.ArgumentCaptor<MobileSessionRefreshGraceToken> grace =
+                org.mockito.ArgumentCaptor.forClass(MobileSessionRefreshGraceToken.class);
+        verify(graceTokens).save(grace.capture());
+        assertEquals(MobileTokenService.hash("previous-token"), grace.getValue().getTokenHash());
+        assertFalse(grace.getValue().getTokenHash().contains("previous-token"));
+        assertEquals(NOW.plusSeconds(60), grace.getValue().getValidUntil());
+    }
+
+    @Test
+    void thePreviousTokenCanBeRetriedInsideTheGraceWindowWithoutExtendingIt() {
+        MobileSession session = persistedSession();
+        session.rotate(MobileTokenService.hash("current-token"), "secret", NOW.plus(Duration.ofDays(30)));
+        MobileSessionRefreshGraceToken grace = new MobileSessionRefreshGraceToken(
+                9L, MobileTokenService.hash("previous-token"), NOW.plusSeconds(60));
+        when(sessions.findByRefreshTokenHashForUpdate(anyString())).thenReturn(Optional.empty());
+        when(graceTokens.findByTokenHash(MobileTokenService.hash("previous-token")))
+                .thenReturn(Optional.of(grace));
+        when(sessions.lockByIdForUpdate(9L)).thenReturn(Optional.of(session));
+        when(sessions.save(any(MobileSession.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        // Retry 45 seconds after the rotation that issued current-token.
+        Optional<MobileTokenService.IssuedTokens> retried =
+                tokensAt(NOW.plusSeconds(45)).refresh("previous-token");
+
+        assertTrue(retried.isPresent());
+        assertNotEquals("previous-token", retried.get().refreshToken());
+        assertNotEquals("current-token", retried.get().refreshToken());
+        // The intermediate current token is kept only until the original
+        // deadline (NOW+60), never a fresh window from the retry (NOW+105).
+        org.mockito.ArgumentCaptor<MobileSessionRefreshGraceToken> kept =
+                org.mockito.ArgumentCaptor.forClass(MobileSessionRefreshGraceToken.class);
+        verify(graceTokens).save(kept.capture());
+        assertEquals(MobileTokenService.hash("current-token"), kept.getValue().getTokenHash());
+        assertEquals(NOW.plusSeconds(60), kept.getValue().getValidUntil());
+        // Session expiry stays where the original rotation put it.
+        assertEquals(NOW.plus(Duration.ofDays(30)), session.getExpiresAt());
+    }
+
+    @Test
+    void thePreviousTokenIsRejectedAfterTheGraceWindow() {
+        MobileSessionRefreshGraceToken grace = new MobileSessionRefreshGraceToken(
+                9L, MobileTokenService.hash("previous-token"), NOW.plusSeconds(60));
+        when(sessions.findByRefreshTokenHashForUpdate(anyString())).thenReturn(Optional.empty());
+        when(graceTokens.findByTokenHash(MobileTokenService.hash("previous-token")))
+                .thenReturn(Optional.of(grace));
+
+        assertTrue(tokensAt(NOW.plusSeconds(61)).refresh("previous-token").isEmpty());
+        verify(graceTokens).delete(grace);
+        verify(sessions, never()).save(any(MobileSession.class));
+    }
+
+    @Test
+    void aGraceRetryIsRejectedForRevokedExpiredAndDisabledSessions() {
+        MobileSessionRefreshGraceToken grace = new MobileSessionRefreshGraceToken(
+                9L, MobileTokenService.hash("previous-token"), NOW.plusSeconds(60));
+        when(sessions.findByRefreshTokenHashForUpdate(anyString())).thenReturn(Optional.empty());
+        when(graceTokens.findByTokenHash(MobileTokenService.hash("previous-token")))
+                .thenReturn(Optional.of(grace));
+
+        MobileSession revoked = persistedSession();
+        revoked.revoke();
+        when(sessions.lockByIdForUpdate(9L)).thenReturn(Optional.of(revoked));
+        assertTrue(tokens.refresh("previous-token").isEmpty());
+
+        MobileSession expired = persistedSession();
+        expired.rotate(MobileTokenService.hash("current-token"), "secret", NOW.minusSeconds(1));
+        when(sessions.lockByIdForUpdate(9L)).thenReturn(Optional.of(expired));
+        assertTrue(tokens.refresh("previous-token").isEmpty());
+
+        MobileSession disabled = persistedSession();
+        disabled.getUser().setActive(false);
+        when(sessions.lockByIdForUpdate(9L)).thenReturn(Optional.of(disabled));
+        assertTrue(tokens.refresh("previous-token").isEmpty());
+
+        verify(sessions, never()).save(any(MobileSession.class));
+    }
+
+    @Test
+    void revokingASessionAlsoDeletesItsGraceTokens() {
+        MobileSession session = persistedSession();
+
+        tokens.revoke(session);
+
+        verify(graceTokens).deleteByMobileSessionId(9L);
+    }
+
+    private MobileSession persistedSession() {
+        MobileSession session = session();
+        try {
+            java.lang.reflect.Field field = MobileSession.class.getDeclaredField("id");
+            field.setAccessible(true);
+            field.set(session, 9L);
+        } catch (ReflectiveOperationException ex) {
+            throw new IllegalStateException(ex);
+        }
+        return session;
     }
 
     private UserAccount owner() {
