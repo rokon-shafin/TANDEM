@@ -122,7 +122,7 @@ class MainActivity : ComponentActivity() {
                         signedIn = state.signedIn,
                         accountId = state.accountId,
                         sharingMeAccountId = state.sharingMe?.userId,
-                        serverOnboardingCompleted = state.sharingMe?.onboardingCompleted,
+                        serverOnboardingCompleted = state.sharingMe?.isOnboardingCompleted(),
                         deviceOnboardingDone = state.accountId?.let {
                             com.tandem.mobile.sharing.SharingStore(appContext)
                                 .onboardingDone(it)
@@ -3704,9 +3704,10 @@ visibleUsers.forEach { user ->
     if (state.role == "MASTER_ADMIN" && state.users.count { it.role != "MASTER_ADMIN" } >= 2) PermissionEditor(state, vm)
     else if (state.role == "MASTER_ADMIN") {
         PreviewSectionHead("Privacy · who can see whose data", count = "per module")
-        EmptyCard("Add at least two member accounts to set cross-member privacy rules. Master Admin always sees all data.")
+        EmptyCard("Add at least two member accounts to set cross-member privacy rules. The Master Admin sees members who completed sharing setup; location and screen time also need the member's own switch on.")
     }
     AdminSharingSection(state, vm)
+    AdminModerationSection(state, vm)
     if (inviteDialog) CreateInvitationSheet(onDismiss = { inviteDialog = false }) { uses, days -> inviteDialog = false; vm.createInvitation(uses, days) }
     state.createdInvitation?.let { created ->
         SecretSheet("Invitation code", "Copy or share this code now. It will not be shown again. " + (created.expiresAt?.let { "Expires ${it.take(10)}" } ?: "Never expires — revoke it anytime to stop it") + ", ${created.usageLimit} use(s).", created.code) { vm.dismissCreatedInvitation() }

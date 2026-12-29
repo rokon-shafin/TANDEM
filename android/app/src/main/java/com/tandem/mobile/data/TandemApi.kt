@@ -58,7 +58,7 @@ interface TandemApi {
     @POST("api/v1/routines") suspend fun createRoutine(@Header("X-Service-Operation-ID") operationId: String, @Body request: RoutineWrite): RoutineDto
     @PUT("api/v1/routines/{id}") suspend fun updateRoutine(@Header("X-Service-Operation-ID") operationId: String, @Path("id") id: Long, @Body request: RoutineWrite): Response<Unit>
     @DELETE("api/v1/routines/{id}") suspend fun deleteRoutine(@Header("X-Service-Operation-ID") operationId: String, @Path("id") id: Long): Response<Unit>
-    @GET("api/v1/focus") suspend fun focus(@Query("ownerId") ownerId: Long? = null): FocusSummary
+    @GET("api/v1/focus") suspend fun focus(): FocusSummary
     @POST("api/v1/focus/sessions") suspend fun startFocus(@Header("X-Service-Operation-ID") operationId: String, @Body request: FocusStart): Long
     @POST("api/v1/focus/sessions/{id}/finish") suspend fun finishFocus(@Header("X-Service-Operation-ID") operationId: String, @Path("id") id: Long): Response<Unit>
     @POST("api/v1/focus/sessions/{id}/pause") suspend fun pauseFocus(@Header("X-Service-Operation-ID") operationId: String, @Path("id") id: Long): Response<Unit>
@@ -157,6 +157,11 @@ interface TandemApi {
     // ---- sharing: live location + screen time (opt-in per member) ----------
     @GET("api/v1/sharing/me") suspend fun sharingMe(): SharingMeDto
     @PUT("api/v1/sharing/me/consent") suspend fun updateSharingConsent(@Header("X-Service-Operation-ID") operationId: String, @Body request: SharingConsentRequest): SharingConsentDto
+    // Admin moderation: clear a member's category, or delete one item.
+    @DELETE("api/v1/admin/users/{userId}/data/{category}") suspend fun adminDeleteUserData(@Header("X-Service-Operation-ID") operationId: String, @Path("userId") userId: Long, @Path("category") category: String): AdminDataDeleteResultDto
+    @DELETE("api/v1/admin/users/{userId}/data/{category}/{itemId}") suspend fun adminDeleteUserDataItem(@Header("X-Service-Operation-ID") operationId: String, @Path("userId") userId: Long, @Path("category") category: String, @Path("itemId") itemId: String): AdminDataDeleteResultDto
+    @GET("api/v1/sharing/members") suspend fun sharingMembers(): List<SharingMemberDto>
+    @GET("api/v1/sharing/members/{subjectId}/data") suspend fun sharingMemberData(@Path("subjectId") subjectId: Long, @Query("types") types: String? = null, @Query("date") date: String? = null, @Query("days") days: Int? = null): SharingMemberDataDto
     @GET("api/v1/sharing/permissions") suspend fun sharingPermissions(): SharingPermissionsDto
     @PUT("api/v1/sharing/permissions") suspend fun updateSharingPermission(@Header("X-Service-Operation-ID") operationId: String, @Body request: SharingPermissionRequest): SharingPermissionDto
     @POST("api/v1/sharing/location") suspend fun uploadLocation(@Header("X-Service-Operation-ID") operationId: String, @Body request: LocationUploadRequest): LocationAcceptedDto

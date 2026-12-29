@@ -124,10 +124,14 @@ internal fun WhoCanSeeMe(state: AppState, type: String?) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             } else if (grouped.isEmpty()) {
+                val me = state.sharingMe
                 Text(
-                    "Nobody right now. The Master Admin chooses who may view each " +
-                        "member, category by category, and location/screen time " +
-                        "only while your own switches are on.",
+                    whoCanSeeMeEmptyMessage(
+                        masterAdmin = me?.masterAdmin == true,
+                        onboardingCompleted = me?.isOnboardingCompleted() == true,
+                        locationEnabled = me?.safeConsent()?.locationEnabled == true,
+                        screenTimeEnabled = me?.safeConsent()?.screenTimeEnabled == true
+                    ),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -166,6 +170,42 @@ internal fun WhoCanSeeMe(state: AppState, type: String?) {
                     }
                 }
             }
+        }
+    }
+}
+
+/**
+ * Shown wherever a consent switch could complete onboarding: the first
+ * save makes module data visible per the agreement, so say so before the
+ * switch is touched, not after.
+ */
+@Composable
+internal fun OnboardingVisibilityNote(state: AppState) {
+    val me = state.sharingMe ?: return
+    if (me.isOnboardingCompleted()) return
+    TandemPanel(Modifier.fillMaxWidth()) {
+        Column(
+            Modifier.fillMaxWidth()
+                .padding(LocalTandemSpacing.current.cardPadding),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Text(
+                "Sharing setup is not completed yet",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                onboardingVisibilityText(me.masterAdmin),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                "Saving either switch below completes setup. If you are not " +
+                    "ready, leave both switches as they are and finish " +
+                    "Permissions & sharing setup when you agree.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
     }
 }
@@ -264,6 +304,7 @@ internal fun SharingSettingsSection(state: AppState, vm: AppViewModel) {
         }
         return
     }
+    OnboardingVisibilityNote(state)
     SharingSwitchRow(
         icon = Icons.Default.LocationOn,
         title = "Share my live location",
@@ -400,6 +441,8 @@ internal fun AdminSharingSection(state: AppState, vm: AppViewModel) {
     val members = users.filter { !it.masterAdmin }
     fun allowed(viewerId: Long, subjectId: Long, type: String): Boolean =
         sharingGrantAllowed(permissions, viewerId, subjectId, type)
+    fun effective(viewerId: Long, subjectId: Long, type: String): Boolean =
+        sharingEffectiveAllowed(permissions, viewerId, subjectId, type)
 
     state.adminNotice?.let { notice ->
         Text(
@@ -438,9 +481,11 @@ internal fun AdminSharingSection(state: AppState, vm: AppViewModel) {
         val shareWith = members.firstOrNull { it.id == shareWithId }
         if (shareWith != null) {
             SubjectCategoryToggles(
+                subject = admin,
+                viewer = shareWith,
                 subjectName = "You (${admin.safeName()})",
-                viewerName = shareWith.safeName(),
                 checked = { type -> allowed(shareWith.id, admin.id, type) },
+                effective = { type -> effective(shareWith.id, admin.id, type) },
                 enabled = !state.loading
             ) { type, enabled ->
                 vm.setSharingPermission(shareWith.id, admin.id, type, enabled)
@@ -503,9 +548,11 @@ internal fun AdminSharingSection(state: AppState, vm: AppViewModel) {
     }
     users.filter { it.id != viewer.id }.forEach { subject ->
         SubjectCategoryToggles(
+            subject = subject,
+            viewer = viewer,
             subjectName = subject.safeName() + if (subject.masterAdmin) " (admin)" else "",
-            viewerName = viewer.safeName(),
             checked = { type -> allowed(viewer.id, subject.id, type) },
+            effective = { type -> effective(viewer.id, subject.id, type) },
             enabled = !state.loading
         ) { type, enabled ->
             vm.setSharingPermission(viewer.id, subject.id, type, enabled)
@@ -526,12 +573,19 @@ internal fun AdminSharingSection(state: AppState, vm: AppViewModel) {
     ) { Text("Reload sharing access") }
 }
 
-/** One subject row: name header plus a toggle per sharing category. */
+/**
+ * One subject row: name + setup/consent status, then a toggle per category
+ * with its effective-visibility note. The switch is the stored grant;
+ * [effective] (server effectiveAllowed) says whether the viewer can
+ * actually see it right now, and the note explains any gap.
+ */
 @Composable
 private fun SubjectCategoryToggles(
+    subject: com.tandem.mobile.data.SharingUserDto,
+    viewer: com.tandem.mobile.data.SharingUserDto,
     subjectName: String,
-    viewerName: String,
     checked: (String) -> Boolean,
+    effective: (String) -> Boolean,
     enabled: Boolean,
     onToggle: (String, Boolean) -> Unit
 ) {
@@ -547,24 +601,60 @@ private fun SubjectCategoryToggles(
                 fontWeight = FontWeight.Bold
             )
             Text(
-                "$viewerName can view:",
+                buildString {
+                    if (subject.masterAdmin) {
+                        append("Admin subject: visible only where granted. ")
+                    } else if (subject.onboardingCompleted) {
+                        append("Sharing setup completed. ")
+                    } else {
+                        append(
+                            "Sharing setup NOT completed — nothing is " +
+                                "visible until they finish it on their phone. "
+                        )
+                    }
+                    append(
+                        "Location switch " +
+                            if (subject.locationEnabled) "on" else "off"
+                    )
+                    append(
+                        " · screen-time switch " +
+                            if (subject.screenTimeEnabled) "on." else "off."
+                    )
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                "${viewer.safeName()} can view:",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             sharingTypeKeys.forEach { type ->
+                val isChecked = checked(type)
+                val isEffective = effective(type)
                 Row(
                     Modifier.fillMaxWidth()
                         .heightIn(min = spacing.minTouchTarget),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Text(
-                        sharingTypeLabel(type),
-                        style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier.weight(1f)
-                    )
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            sharingTypeLabel(type),
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                        matrixCellNote(
+                            viewer, subject, type, isChecked, isEffective
+                        )?.let { note ->
+                            Text(
+                                note,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
                     Switch(
-                        checked = checked(type),
+                        checked = isChecked,
                         onCheckedChange = { onToggle(type, it) },
                         enabled = enabled
                     )

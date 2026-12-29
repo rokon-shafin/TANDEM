@@ -146,62 +146,179 @@ class SharingSupportTest {
         assertEquals(OnboardingStep.AGREEMENT, onboardingSteps.last())
     }
 
-    @Test fun peopleDirectionIsViewerToSubjectWithLockedAndConsentOff() {
+    private fun member(
+        id: Long,
+        name: String,
+        masterAdmin: Boolean = false,
+        self: Boolean = false,
+        onboarded: Boolean = true,
+        viewable: List<String> = emptyList(),
+        granted: List<String> = emptyList(),
+        blocked: String? = null
+    ) = com.tandem.mobile.data.SharingMemberDto(
+        userId = id, displayName = name, masterAdmin = masterAdmin,
+        self = self, onboardingCompleted = onboarded,
+        viewableTypes = viewable, grantedTypes = granted,
+        blockedReason = blocked
+    )
+
+    @Test fun peopleFromMembersViewableGrantedAndBlockedReasons() {
         val people = buildPeople(
-            selfId = 1L,
-            selfName = "Me",
-            viewerIsMasterAdmin = false,
-            canView = listOf(
-                com.tandem.mobile.data.SharingPersonTypesDto(
-                    userId = 2L, displayName = "Member",
-                    types = listOf("LOCATION", "TASKS"), locationConsent = false
+            members = listOf(
+                member(1L, "Me", self = true, viewable = sharingTypeKeys),
+                // Granted LOCATION+TASKS but location switch off: server
+                // viewable excludes LOCATION, granted keeps it.
+                member(
+                    2L, "Member",
+                    viewable = listOf("TASKS"),
+                    granted = listOf("LOCATION", "TASKS")
+                ),
+                member(3L, "New", onboarded = false, blocked = "NOT_ONBOARDED"),
+                member(4L, "Other", blocked = "NO_GRANT")
+            ),
+            viewerIsMasterAdmin = false
+        )
+        assertEquals(listOf(1L, 2L, 3L, 4L), people.map { it.userId })
+        val grantedMember = people.first { it.userId == 2L }
+        assertEquals(CategoryAccess.CONSENT_OFF, grantedMember.accessFor("LOCATION"))
+        assertEquals(CategoryAccess.ALLOWED, grantedMember.accessFor("TASKS"))
+        assertEquals(CategoryAccess.LOCKED, grantedMember.accessFor("PLANNER"))
+        assertFalse(grantedMember.canRead("LOCATION"))
+        assertTrue(people.first().canRead("HABITS"))
+        val notOnboarded = people.first { it.userId == 3L }
+        assertEquals(
+            CategoryAccess.NOT_ONBOARDED, notOnboarded.accessFor("TASKS")
+        )
+        assertTrue(
+            peopleBlockedMessage(notOnboarded)
+                .contains("has not completed sharing setup")
+        )
+        val noGrant = people.first { it.userId == 4L }
+        assertEquals(CategoryAccess.LOCKED, noGrant.accessFor("TASKS"))
+        assertTrue(
+            peopleBlockedMessage(noGrant).contains("has not granted you")
+        )
+        assertTrue(
+            peopleBlockedMessage(grantedMember, "LOCATION")
+                .contains("turned live location sharing off")
+        )
+    }
+
+    @Test fun adminSeesOnboardedMembersButConsentOffAndNotOnboardedBlock() {
+        val people = buildPeople(
+            members = listOf(
+                member(1L, "Admin", masterAdmin = true, self = true),
+                // Admin viewer: module types viewable, screen time consent
+                // off, location on. No grants needed or reported.
+                member(
+                    2L, "Member",
+                    viewable = listOf(
+                        "LOCATION", "TASKS", "PLANNER", "CALENDAR",
+                        "FOCUS", "HABITS"
+                    )
+                ),
+                member(3L, "New", onboarded = false, blocked = "NOT_ONBOARDED")
+            ),
+            viewerIsMasterAdmin = true
+        )
+        val onboarded = people.first { it.userId == 2L }
+        assertEquals(CategoryAccess.ALLOWED, onboarded.accessFor("LOCATION"))
+        assertEquals(CategoryAccess.CONSENT_OFF, onboarded.accessFor("SCREEN_TIME"))
+        assertEquals(CategoryAccess.ALLOWED, onboarded.accessFor("CALENDAR"))
+        val notOnboarded = people.first { it.userId == 3L }
+        assertEquals(
+            CategoryAccess.NOT_ONBOARDED, notOnboarded.accessFor("CALENDAR")
+        )
+        assertEquals(
+            CategoryAccess.NOT_ONBOARDED, notOnboarded.accessFor("LOCATION")
+        )
+    }
+
+    @Test fun adminAsSubjectNeedsGrantPlusOwnConsent() {
+        val people = buildPeople(
+            members = listOf(
+                member(1L, "Me", self = true),
+                // Admin subject, not onboarded flag irrelevant: TASKS
+                // granted+viewable, LOCATION granted but admin switch off.
+                member(
+                    2L, "Admin", masterAdmin = true, onboarded = false,
+                    viewable = listOf("TASKS"),
+                    granted = listOf("LOCATION", "TASKS")
                 )
             ),
-            liveUserIds = emptyMap(),
-            adminUsers = listOf(
-                com.tandem.mobile.data.SharingUserDto(3L, "Hidden", false)
-            )
+            viewerIsMasterAdmin = false
         )
-        // Member viewer: only granted subjects, never the whole user list.
-        assertEquals(listOf(1L, 2L), people.map { it.userId })
-        val member = people.first { it.userId == 2L }
-        assertEquals(CategoryAccess.CONSENT_OFF, member.accessFor("LOCATION"))
-        assertEquals(CategoryAccess.ALLOWED, member.accessFor("TASKS"))
-        assertEquals(CategoryAccess.LOCKED, member.accessFor("PLANNER"))
-        assertFalse(member.canRead("LOCATION"))
-        assertTrue(people.first().canRead("HABITS"))
+        val admin = people.first { it.userId == 2L }
+        assertEquals(CategoryAccess.ALLOWED, admin.accessFor("TASKS"))
+        assertEquals(CategoryAccess.CONSENT_OFF, admin.accessFor("LOCATION"))
+        assertEquals(CategoryAccess.LOCKED, admin.accessFor("HABITS"))
     }
 
-    @Test fun adminSeesEveryMemberButConsentOffBlocksLocationAndScreen() {
-        val people = buildPeople(
-            selfId = 1L,
-            selfName = "Admin",
-            viewerIsMasterAdmin = true,
-            canView = emptyList(),
-            liveUserIds = mapOf(2L to "Member"),
-            adminUsers = listOf(
-                com.tandem.mobile.data.SharingUserDto(
-                    2L, "Member", false,
-                    locationConsent = true, screenTimeConsent = false
-                ),
-                com.tandem.mobile.data.SharingUserDto(3L, "Other", false)
-            )
-        )
-        assertEquals(setOf(1L, 2L, 3L), people.map { it.userId }.toSet())
-        val member = people.first { it.userId == 2L }
-        assertEquals(CategoryAccess.ALLOWED, member.accessFor("LOCATION"))
-        assertEquals(CategoryAccess.CONSENT_OFF, member.accessFor("SCREEN_TIME"))
-        assertEquals(CategoryAccess.ALLOWED, member.accessFor("CALENDAR"))
-    }
-
-    @Test fun matrixLookupAndWhoCanSeeMeKeepDirection() {
+    @Test fun matrixLookupEffectiveAndNotesKeepDirection() {
         val rows = listOf(
-            com.tandem.mobile.data.SharingPermissionDto(2L, 3L, "LOCATION", true),
-            com.tandem.mobile.data.SharingPermissionDto(3L, 2L, "LOCATION", false)
+            com.tandem.mobile.data.SharingPermissionDto(
+                2L, 3L, "LOCATION", allowed = true, effectiveAllowed = false
+            ),
+            com.tandem.mobile.data.SharingPermissionDto(
+                3L, 2L, "LOCATION", allowed = false, effectiveAllowed = true
+            )
         )
         assertTrue(sharingGrantAllowed(rows, 2L, 3L, "LOCATION"))
+        assertFalse(sharingEffectiveAllowed(rows, 2L, 3L, "LOCATION"))
         assertFalse(sharingGrantAllowed(rows, 3L, 2L, "LOCATION"))
+        assertTrue(sharingEffectiveAllowed(rows, 3L, 2L, "LOCATION"))
         assertFalse(sharingGrantAllowed(rows, 2L, 3L, "TASKS"))
+
+        val admin = com.tandem.mobile.data.SharingUserDto(
+            1L, "Admin", masterAdmin = true, onboardingCompleted = true,
+            locationEnabled = true, screenTimeEnabled = true
+        )
+        val memberUser = com.tandem.mobile.data.SharingUserDto(
+            2L, "Member", onboardingCompleted = true,
+            locationEnabled = false, screenTimeEnabled = true
+        )
+        val newUser = com.tandem.mobile.data.SharingUserDto(
+            3L, "New", onboardingCompleted = false
+        )
+        // Granted but consent off.
+        assertTrue(
+            matrixCellNote(memberUser, memberUser, "LOCATION", true, false)!!
+                .contains("location switch is off")
+        )
+        // Granted but subject not onboarded.
+        assertTrue(
+            matrixCellNote(memberUser, newUser, "TASKS", true, false)!!
+                .contains("has not completed sharing setup")
+        )
+        // Admin viewer effective without a grant.
+        assertTrue(
+            matrixCellNote(admin, memberUser, "TASKS", false, true)!!
+                .contains("without a grant")
+        )
+        assertEquals(
+            "Visible now.",
+            matrixCellNote(memberUser, memberUser, "TASKS", true, true)
+        )
+        assertEquals(
+            null,
+            matrixCellNote(memberUser, memberUser, "TASKS", false, false)
+        )
+        // Save notices never overclaim.
+        assertTrue(
+            sharingPermissionNotice("Viewer", "Member", "TASKS", true, false)
+                .contains("cannot see it yet")
+        )
+        assertTrue(
+            sharingPermissionNotice("Admin", "Member", "TASKS", false, true)
+                .contains("can still view it as Master Admin")
+        )
+        assertTrue(
+            sharingPermissionNotice("Viewer", "Member", "TASKS", false, false)
+                .contains("can no longer view")
+        )
+    }
+
+    @Test fun whoCanSeeMeAndEmptyReasons() {
         val grouped = whoCanSeeMe(
             listOf(
                 com.tandem.mobile.data.SharingPersonTypesDto(
@@ -210,5 +327,67 @@ class SharingSupportTest {
             )
         )
         assertEquals(listOf("Viewer" to listOf("LOCATION", "TASKS")), grouped)
+        assertTrue(
+            whoCanSeeMeEmptyMessage(
+                masterAdmin = false, onboardingCompleted = false,
+                locationEnabled = false, screenTimeEnabled = false
+            ).contains("have not completed sharing setup")
+        )
+        assertTrue(
+            whoCanSeeMeEmptyMessage(
+                masterAdmin = false, onboardingCompleted = true,
+                locationEnabled = false, screenTimeEnabled = false
+            ).contains("Master Admin chooses")
+        )
+    }
+
+    @Test fun onboardingCopyStatesModuleVisibilityAndPermissionSkips() {
+        val text = onboardingVisibilityText(masterAdmin = false)
+        listOf(
+            "tasks", "planner", "calendar", "focus", "habits",
+            "Master Admin", "grants", "switches", "pause", "off later"
+        ).forEach { assertTrue("missing $it", text.contains(it)) }
+        assertTrue(
+            onboardingPermissionConsequence("LOCATION", true, false)!!
+                .contains("nothing can upload")
+        )
+        assertTrue(
+            onboardingPermissionConsequence("SCREEN_TIME", true, false)!!
+                .contains("Usage Access")
+        )
+        assertEquals(
+            null, onboardingPermissionConsequence("LOCATION", false, false)
+        )
+        assertEquals(
+            null, onboardingPermissionConsequence("LOCATION", true, true)
+        )
+    }
+
+    @Test fun adminModerationVisibilityAndConfirmationCopy() {
+        assertTrue(canAdminModerate(viewerIsMasterAdmin = true))
+        assertFalse(canAdminModerate(viewerIsMasterAdmin = false))
+        assertTrue(adminDataCategories.containsAll(
+            listOf(
+                "TASKS", "PLANNER", "FOCUS", "HABITS", "LOCATION",
+                "SCREEN_TIME", "JOURNAL", "KNOWLEDGE", "TIME_TRACKING"
+            )
+        ))
+        // Calendar is derived; entries delete via the owning category.
+        assertFalse(adminDataCategories.contains("CALENDAR"))
+        assertEquals("TASKS", adminDeleteCategoryForCalendarEntry("TASK"))
+        assertEquals("PLANNER", adminDeleteCategoryForCalendarEntry("PLANNER"))
+        assertEquals(null, adminDeleteCategoryForCalendarEntry("OTHER"))
+        val clear = adminDeleteConfirmationText("Member", "LOCATION", null, 1)
+        assertTrue(clear.contains("Member"))
+        assertTrue(clear.contains("location history"))
+        assertTrue(clear.contains("cannot be undone"))
+        val item = adminDeleteConfirmationText(
+            "Member", "TASKS", "Buy milk", null
+        )
+        assertTrue(item.contains("Buy milk"))
+        assertTrue(
+            adminDeleteSuccessText("Member", "TASKS", null, 3)
+                .contains("Deleted 3")
+        )
     }
 }
