@@ -19,7 +19,7 @@ class AppUpdateLogicTest {
     private fun metadata(code: Long) = UpdateMetadataDto(
         versionCode = code,
         versionName = "1.0.$code",
-        apkUrl = TRUSTED_APK_PREFIX + "TANDEM-$code.apk",
+        apkUrl = TRUSTED_APK_PREFIX + code,
         sha256 = "a".repeat(64),
         sizeBytes = 18_000_000,
         notes = "- Fixes"
@@ -131,7 +131,7 @@ class AppUpdateLogicTest {
         val good = metadata(143)
         val bad = listOf(
             good.copy(apkUrl = "https://evil.example.com/TANDEM-143.apk"),
-            good.copy(apkUrl = TRUSTED_APK_PREFIX + "TANDEM-999.apk"),
+            good.copy(apkUrl = TRUSTED_APK_PREFIX + "999"),
             good.copy(apkUrl = "http://github.com/rokon-shafin/TANDEM/releases/download/latest-debug/TANDEM-143.apk"),
             good.copy(sha256 = "not-a-hash"),
             good.copy(sha256 = null),

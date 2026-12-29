@@ -28,20 +28,24 @@ sealed interface UpdateOffer {
 
 const val ROLE_MASTER_ADMIN = "MASTER_ADMIN"
 
-/** The one trusted APK location; mirrors the server-side validation. */
-const val TRUSTED_APK_PREFIX =
-    "https://github.com/rokon-shafin/TANDEM/releases/download/latest-debug/"
+/**
+ * The one trusted APK location: the authenticated backend proxy path for
+ * exactly that version. The GitHub repository is private, so the phone
+ * never receives (or could use) a GitHub download URL; the server
+ * re-checks the staged gate on download.
+ */
+const val TRUSTED_APK_PREFIX = "/api/v1/app-update/download/"
 
 private val SHA256_HEX = Regex("[0-9a-fA-F]{64}")
 
 /**
  * Defence in depth on the phone: even metadata from our own server is only
- * acted on when it points at the trusted release asset for exactly that
+ * acted on when it points at the backend proxy for exactly that
  * version code and carries a real SHA-256 to verify after download.
  */
 fun isTrustedUpdate(update: UpdateMetadataDto?): Boolean {
     if (update == null || update.versionCode <= 0) return false
-    if (update.apkUrl != TRUSTED_APK_PREFIX + "TANDEM-" + update.versionCode + ".apk") return false
+    if (update.apkUrl != TRUSTED_APK_PREFIX + update.versionCode) return false
     val sha = update.sha256 ?: return false
     if (!SHA256_HEX.matches(sha)) return false
     if (update.sizeBytes <= 0) return false

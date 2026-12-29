@@ -6,6 +6,8 @@ import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import androidx.core.content.FileProvider
+import com.tandem.mobile.BuildConfig
+import com.tandem.mobile.data.TokenVault
 import com.tandem.mobile.data.UpdateMetadataDto
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -21,7 +23,8 @@ import kotlin.coroutines.coroutineContext
 
 /**
  * Downloads an approved (member) or pending-check (Master Admin) APK and
- * hands it to Android's installer. Nothing here is silent or forced:
+ * hands it to Android's installer through the authenticated backend proxy
+ * (the GitHub repository is private). Nothing here is silent or forced:
  * downloading only starts from an explicit tap, the SHA-256 from the server
  * metadata is verified before install, the APK's package and version code
  * must match this app and the offered build, and Android shows its own
@@ -31,7 +34,7 @@ object AppUpdateDownloader {
     private val client = OkHttpClient.Builder()
         .connectTimeout(30, TimeUnit.SECONDS)
         .readTimeout(120, TimeUnit.SECONDS)
-        .followRedirects(true) // github.com release download -> signed asset host
+        .followRedirects(false) // backend proxy streams directly; no redirects expected
         .build()
 
     fun currentVersionCode(context: Context): Long {
@@ -62,8 +65,8 @@ object AppUpdateDownloader {
 
     /**
      * Downloads [update] with progress (0f..1f, or -1f when the size is
-     * unknown), verifying size and SHA-256. Cancelling the coroutine cancels
-     * the HTTP call and deletes the partial file.
+     * unknown), verifying size and SHA-256. An interrupted download keeps
+     * its partial file and the next attempt resumes it with a Range request.
      */
     suspend fun download(
         context: Context,
@@ -79,22 +82,38 @@ object AppUpdateDownloader {
             onProgress(1f)
             return target
         }
-        val request = Request.Builder().url(update.apkUrl!!)
+        // Resume an interrupted download of this exact version when possible.
+        var resumeFrom = if (partial.isFile) partial.length() else 0L
+        if (update.sizeBytes > 0 && resumeFrom >= update.sizeBytes) {
+            partial.delete(); resumeFrom = 0L
+        }
+        val accessToken = TokenVault(context).read()?.accessToken?.takeIf { it.isNotBlank() }
+            ?: throw IOException("Sign in again, then check for updates.")
+        val requestBuilder = Request.Builder()
+            .url(BuildConfig.API_BASE_URL.trimEnd('/') + update.apkUrl!!)
             .header("User-Agent", "TANDEM-Android")
-            .build()
-        val call = client.newCall(request)
+            .header("Authorization", "Bearer " + accessToken)
+        if (resumeFrom > 0) requestBuilder.header("Range", "bytes=" + resumeFrom + "-")
+        val call = client.newCall(requestBuilder.build())
         try {
             withContext(Dispatchers.IO) {
                 val response = call.execute()
                 response.use {
+                    if (it.code == 401 || it.code == 403) {
+                        throw IOException("This update is not available for your account, " +
+                            "or your session expired. Check for updates again.")
+                    }
                     if (!it.isSuccessful) {
                         throw IOException("Download failed (HTTP " + it.code + "). Try again.")
                     }
                     val body = it.body ?: throw IOException("Download was empty. Try again.")
+                    // 206 = server honoured the Range and we append; 200 = restart.
+                    val appending = resumeFrom > 0 && it.code == 206
                     val total = if (update.sizeBytes > 0) update.sizeBytes else body.contentLength()
-                    var done = 0L
+                    var done = if (appending) resumeFrom else 0L
+                    if (done > 0) onProgress(if (total > 0) (done.toFloat() / total).coerceIn(0f, 1f) else -1f)
                     body.byteStream().use { input ->
-                        partial.outputStream().use { output ->
+                        java.io.FileOutputStream(partial, appending).use { output ->
                             val buffer = ByteArray(64 * 1024)
                             while (true) {
                                 coroutineContext.ensureActive()
@@ -113,15 +132,19 @@ object AppUpdateDownloader {
             }
         } catch (cancelled: CancellationException) {
             call.cancel()
-            partial.delete()
+            // Partial file kept: the next attempt resumes with a Range request.
             throw cancelled
         } catch (failure: Exception) {
-            partial.delete()
+            // Kept for resume; size/SHA-256 verification below still gates install.
             throw failure
         }
-        if (update.sizeBytes > 0 && partial.length() != update.sizeBytes) {
+        if (update.sizeBytes > 0 && partial.length() > update.sizeBytes) {
             partial.delete()
-            throw IOException("Download was incomplete. Check your connection and try again.")
+            throw IOException("Download was larger than expected and was stopped.")
+        }
+        if (update.sizeBytes > 0 && partial.length() < update.sizeBytes) {
+            // Keep the partial file; tapping Update again resumes it.
+            throw IOException("Download was incomplete. Tap Update again to resume it.")
         }
         val actual = sha256Hex(partial)
         if (actual != update.sha256?.lowercase()) {
