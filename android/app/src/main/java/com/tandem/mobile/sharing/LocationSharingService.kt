@@ -10,6 +10,8 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.location.Location
+import android.location.LocationListener
+import android.location.LocationManager
 import android.os.BatteryManager
 import android.os.Build
 import android.os.Handler
@@ -17,12 +19,6 @@ import android.os.IBinder
 import android.os.Looper
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
-import com.google.android.gms.location.FusedLocationProviderClient
-import com.google.android.gms.location.LocationCallback
-import com.google.android.gms.location.LocationRequest
-import com.google.android.gms.location.LocationResult
-import com.google.android.gms.location.LocationServices
-import com.google.android.gms.location.Priority
 import com.tandem.mobile.MainActivity
 import com.tandem.mobile.R
 import com.tandem.mobile.TandemApplication
@@ -53,7 +49,8 @@ class LocationSharingService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val mainHandler = Handler(Looper.getMainLooper())
     private lateinit var store: SharingStore
-    private var fusedClient: FusedLocationProviderClient? = null
+    private var locationManager: LocationManager? = null
+    private var updatesRequested = false
     private var lastUploaded: UploadedPoint? = null
     private var uploadInFlight = false
     private var accountId: Long? = null
@@ -65,10 +62,19 @@ class LocationSharingService : Service() {
         }
     }
 
-    private val locationCallback = object : LocationCallback() {
-        override fun onLocationResult(result: LocationResult) {
-            val location = result.lastLocation ?: return
+    private val locationListener = object : LocationListener {
+        override fun onLocationChanged(location: Location) {
             onFix(location)
+        }
+
+        override fun onProviderDisabled(provider: String) {
+            // GPS/network toggled off: keep the service and notification so
+            // sharing resumes by itself when a provider returns. If every
+            // provider is off the heartbeat simply has nothing new to send.
+        }
+
+        override fun onProviderEnabled(provider: String) {
+            // A provider came back; updates were never unregistered.
         }
     }
 
@@ -120,25 +126,79 @@ class LocationSharingService : Service() {
 
     override fun onDestroy() {
         mainHandler.removeCallbacks(retryPending)
-        runCatching { fusedClient?.removeLocationUpdates(locationCallback) }
+        stopLocationUpdates()
         scope.cancel()
         super.onDestroy()
     }
 
+    /**
+     * Android [LocationManager] updates, no Play Services dependency.
+     *
+     * Requests GPS and network providers (plus the platform fused provider
+     * on Android 12+) at the same cadence the fused client used: a fix
+     * every [INTERVAL_MILLIS], no more often than the upload gate allows in
+     * practice via [shouldUploadLocation], and only after moving
+     * [MIN_DISTANCE_METERS]. Upload gating (moved >=15 m and >=10 s, else
+     * 60 s heartbeat) is unchanged in [onFix]/[shouldUploadLocation].
+     */
     private fun startLocationUpdates() {
-        if (fusedClient != null) return
-        val client = LocationServices.getFusedLocationProviderClient(this)
-        fusedClient = client
-        val request = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, INTERVAL_MILLIS)
-            .setMinUpdateIntervalMillis(MIN_INTERVAL_MILLIS)
-            .setMinUpdateDistanceMeters(MIN_DISTANCE_METERS)
-            .setWaitForAccurateLocation(false)
-            .build()
-        try {
-            client.requestLocationUpdates(request, locationCallback, Looper.getMainLooper())
-        } catch (denied: SecurityException) {
+        if (updatesRequested) return
+        val manager = getSystemService(LocationManager::class.java) ?: run {
             stopSelf()
+            return
         }
+        locationManager = manager
+        val providers = buildList {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                add(LocationManager.FUSED_PROVIDER)
+            }
+            add(LocationManager.GPS_PROVIDER)
+            add(LocationManager.NETWORK_PROVIDER)
+        }
+        var registered = 0
+        for (provider in providers) {
+            val enabled = runCatching { manager.isProviderEnabled(provider) }
+                .getOrDefault(false)
+            if (!enabled) continue
+            try {
+                manager.requestLocationUpdates(
+                    provider,
+                    INTERVAL_MILLIS,
+                    MIN_DISTANCE_METERS,
+                    locationListener,
+                    Looper.getMainLooper()
+                )
+                registered++
+                // Seed with the freshest last-known fix so the first upload
+                // does not wait for a cold GPS lock; stale fixes are gated
+                // by shouldUploadLocation like any other fix.
+                runCatching { manager.getLastKnownLocation(provider) }
+                    .getOrNull()
+                    ?.takeIf { System.currentTimeMillis() - it.time < LAST_KNOWN_MAX_AGE_MILLIS }
+                    ?.let { onFix(it) }
+            } catch (denied: SecurityException) {
+                stopSelf()
+                return
+            } catch (missing: IllegalArgumentException) {
+                // Provider does not exist on this device; others still work.
+            }
+        }
+        if (registered == 0) {
+            // Location services are off entirely. Stay foreground with the
+            // visible notification and retry on the heartbeat tick; the
+            // user turning location on resumes sharing without reopening
+            // the app. Consent/permission loss is still checked per fix
+            // and on every start command.
+            mainHandler.postDelayed({ startLocationUpdates() }, RETRY_MILLIS)
+            return
+        }
+        updatesRequested = true
+    }
+
+    private fun stopLocationUpdates() {
+        if (!updatesRequested) return
+        updatesRequested = false
+        runCatching { locationManager?.removeUpdates(locationListener) }
     }
 
     private fun onFix(location: Location) {
@@ -209,7 +269,7 @@ class LocationSharingService : Service() {
 
     /** Notification Stop action: pause consent on the server, then stop. */
     private fun pauseSharing() {
-        runCatching { fusedClient?.removeLocationUpdates(locationCallback) }
+        stopLocationUpdates()
         val app = application as? TandemApplication
         val screenTimeEnabled = store.snapshot().screenTimeEnabled
         store.setLocationEnabled(false)
@@ -295,7 +355,7 @@ class LocationSharingService : Service() {
         private const val ACTION_STOP = "com.tandem.mobile.sharing.STOP_LOCATION"
         private const val EXTRA_ACCOUNT_ID = "account_id"
         private const val INTERVAL_MILLIS = 15_000L
-        private const val MIN_INTERVAL_MILLIS = 5_000L
+        private const val LAST_KNOWN_MAX_AGE_MILLIS = 120_000L
         private const val MIN_DISTANCE_METERS = 10f
         private const val RETRY_MILLIS = 60_000L
 
