@@ -285,7 +285,7 @@ class ReminderCompletionLedgerTest {
     @Test fun differentAccountCannotUnparkResurrectOrSubmit() = runBlocking {
         val ledger = reopen()
         val id = ledger.begin(target).operationId
-        parkCompletions(reopen(), null) { }
+        parkCompletions(reopen(), null, cancelWork = { })
         // Account 2 signs in: recovery parks/cancels account 1's work again
         // and unparks only account 2's records.
         val cancelledWork = mutableListOf<String>()
@@ -312,7 +312,7 @@ class ReminderCompletionLedgerTest {
         val failedTarget = CompletionTarget.create(1, "task:9", null)!!
         val failedId = ledger.begin(failedTarget).operationId
         completionAttempt(ledger, failedId) { 422 }
-        parkCompletions(reopen(), null) { }
+        parkCompletions(reopen(), null, cancelWork = { })
 
         // Same account signs in again within retention: pending requeues,
         // the parked failure returns as FAILED (retry offered), same IDs.
@@ -362,7 +362,7 @@ class ReminderCompletionLedgerTest {
     @Test fun doneTappedAgainAfterParkUnparksSameOperation() {
         val ledger = reopen()
         val id = ledger.begin(target).operationId
-        parkCompletions(reopen(), null) { }
+        parkCompletions(reopen(), null, cancelWork = { })
         val queued = mutableListOf<String>()
         queueCompletion(reopen(), target, { }, { queued += it }, { fail("Unexpected failure") })
         assertEquals(listOf(id), queued)
