@@ -8,6 +8,7 @@ import com.tandem.repository.AuditLogRepository;
 import com.tandem.repository.InvitationRepository;
 import com.tandem.repository.UserAccountRepository;
 import com.tandem.service.AccountService;
+import com.tandem.service.AdminModerationService;
 import com.tandem.service.FeatureAccessService;
 import com.tandem.service.InvitationCodes;
 import com.tandem.service.MemberDataVisibilityService;
@@ -33,16 +34,19 @@ public class AdminApiController extends ApiController {
     private final InvitationRepository invitations;
     private final FeatureAccessService featureAccess;
     private final AuditLogRepository audit;
+    private final AdminModerationService moderation;
 
     public AdminApiController(UserAccountRepository users, AccountService accounts,
                               MemberDataVisibilityService visibility, InvitationRepository invitations,
-                              FeatureAccessService featureAccess, AuditLogRepository audit) {
+                              FeatureAccessService featureAccess, AuditLogRepository audit,
+                              AdminModerationService moderation) {
         super(users);
         this.accounts = accounts;
         this.visibility = visibility;
         this.invitations = invitations;
         this.featureAccess = featureAccess;
         this.audit = audit;
+        this.moderation = moderation;
     }
 
     @GetMapping("/users")
@@ -222,6 +226,77 @@ public class AdminApiController extends ApiController {
             return new ApiDtos.TemporaryPasswordDto(temporary, true);
         } catch (IllegalArgumentException ex) {
             throw ApiException.badRequest(ex.getMessage());
+        }
+    }
+
+    // ---- admin data moderation -------------------------------------------------
+    // Master Admin only. Hard-deletes a member's stored data by category or by
+    // item, audit-logged without content. A Master Admin account's data is
+    // protected from these endpoints. Location/screen-time consent gates
+    // viewing, not moderation deletion of stored history; counts are numbers
+    // only. There is no "calendar" category: calendar entries derive from
+    // tasks, planner, goals and routines.
+
+    @GetMapping("/users/{userId}/data/counts")
+    ApiDtos.AdminDataCountsDto dataCounts(@PathVariable Long userId, HttpServletRequest request) {
+        UserAccount admin = requireAdmin(request);
+        UserAccount target = requireUser(userId);
+        return new ApiDtos.AdminDataCountsDto(target.getId(), moderation.counts(admin, target));
+    }
+
+    @DeleteMapping("/users/{userId}/data/{category}")
+    ApiDtos.AdminDataDeleteDto clearData(@PathVariable Long userId, @PathVariable String category,
+                                         HttpServletRequest request) {
+        UserAccount admin = requireAdmin(request);
+        UserAccount target = requireUser(userId);
+        String normalised = requireCategory(category);
+        requireDeletable(target);
+        AdminModerationService.ModerationResult result =
+                moderation.clearCategory(admin, target, normalised);
+        return new ApiDtos.AdminDataDeleteDto(target.getId(), result.category(), null,
+                result.deletedCount());
+    }
+
+    @DeleteMapping("/users/{userId}/data/{category}/{itemId}")
+    ApiDtos.AdminDataDeleteDto deleteDataItem(@PathVariable Long userId,
+                                              @PathVariable String category,
+                                              @PathVariable String itemId,
+                                              HttpServletRequest request) {
+        UserAccount admin = requireAdmin(request);
+        UserAccount target = requireUser(userId);
+        String normalised = requireCategory(category);
+        requireDeletable(target);
+        try {
+            AdminModerationService.ModerationResult result =
+                    moderation.deleteItem(admin, target, normalised, itemId);
+            return new ApiDtos.AdminDataDeleteDto(target.getId(), result.category(), itemId,
+                    result.deletedCount());
+        } catch (java.util.NoSuchElementException ex) {
+            throw ApiException.notFound("That item could not be found for this member.");
+        } catch (IllegalArgumentException ex) {
+            throw ApiException.badRequest(ex.getMessage());
+        }
+    }
+
+    private UserAccount requireUser(Long userId) {
+        return users.findById(userId)
+                .orElseThrow(() -> ApiException.notFound("That account could not be found."));
+    }
+
+    private static String requireCategory(String category) {
+        try {
+            return AdminModerationService.requireCategory(category);
+        } catch (IllegalArgumentException ex) {
+            throw ApiException.badRequest("Unsupported data category: " + category
+                    + ". Supported categories: "
+                    + String.join(", ", AdminModerationService.CATEGORIES) + ".");
+        }
+    }
+
+    private static void requireDeletable(UserAccount target) {
+        if (target.getRole() == UserAccount.Role.MASTER_ADMIN) {
+            throw ApiException.forbidden(
+                    "Master Admin data cannot be cleared or deleted here.");
         }
     }
 
