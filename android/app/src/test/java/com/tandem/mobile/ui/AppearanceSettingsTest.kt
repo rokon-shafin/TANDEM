@@ -105,6 +105,18 @@ class AppearanceSettingsTest {
         assertEquals("Ember", appearanceAccentLabel("EMBER"))
     }
 
+    @Test fun indigoPromptOfferedOnceToSavedOlderAccentsOnly() {
+        // Saved pre-Indigo accent, never dismissed: offer once.
+        assertTrue(shouldShowIndigoPrompt("OCEAN", dismissed = false))
+        assertTrue(shouldShowIndigoPrompt("SAGE", dismissed = false))
+        // Dismissed (Keep mine, or already tried): never again.
+        assertFalse(shouldShowIndigoPrompt("OCEAN", dismissed = true))
+        // Already on Indigo Dusk, or no saved choice (defaults to it): no prompt.
+        assertFalse(shouldShowIndigoPrompt("INDIGO_DUSK", dismissed = false))
+        assertFalse(shouldShowIndigoPrompt(null, dismissed = false))
+        assertFalse(shouldShowIndigoPrompt("invalid", dismissed = false))
+    }
+
     @Test fun indigoDuskSchemeUsesExactPreviewTokensInLightAndDark() {
         val light = tandemColorScheme(resolveAppearance("LIGHT", "INDIGO_DUSK", "CLOUD", false, false, false))
         assertEquals(Color(0xFFF4F5FA), light.background)

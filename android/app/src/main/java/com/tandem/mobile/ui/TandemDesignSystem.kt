@@ -392,7 +392,7 @@ internal val TandemDeepNavy = Color(0xFF013561)
 internal val TandemPageGround = Color(0xFFF3F5FE)
 
 @Composable
-fun TandemTheme(settings: TandemSettings?, content: @Composable () -> Unit) {
+fun TandemTheme(settings: TandemSettings?, plainTop: Boolean = false, content: @Composable () -> Unit) {
     val systemDark = isSystemInDarkTheme()
     val appearance = remember(settings, systemDark) {
         resolveAppearance(
@@ -415,7 +415,7 @@ fun TandemTheme(settings: TandemSettings?, content: @Composable () -> Unit) {
         LocalTandemElevation provides elevation
     ) {
         MaterialTheme(colorScheme = colors, typography = typography, shapes = shapes) {
-            TandemSystemBars()
+            TandemSystemBars(plainTop)
             content()
         }
     }
@@ -538,24 +538,27 @@ fun TandemAppBackground(content: @Composable BoxScope.() -> Unit) {
 }
 
 @Composable
-private fun TandemSystemBars() {
+private fun TandemSystemBars(plainTop: Boolean = false) {
     val context = LocalContext.current
     val view = LocalView.current
     val window = remember(context) { context.activityOrNull()?.window }
     val colors = MaterialTheme.colorScheme
     val appearance = LocalTandemAppearance.current
     val dark = appearance.isDark
-    // The hero gradient starts at the very top of every screen (login included),
-    // so the status bar must be painted with the palette gradient start colour —
-    // never the pale page ground, which left a white strip above the blue hero.
+    // Hero screens start with the gradient at the very top (login included),
+    // so the status bar is painted with the palette gradient start colour.
+    // Preview screens open on the plain page ground (plain appbar, no hero
+    // band), so their status bar must match the
+    // ground with icons that read on it — painting the deep hero colour
+    // there left a dark strip over a blank pale band.
     val heroTop = tandemPaletteFor(appearance.accent).gradient[0]
+    val plain = plainTop && appearance.mode != TandemColorMode.GRADIENT
     SideEffect {
         window?.let {
-            it.statusBarColor = heroTop.toArgb()
+            it.statusBarColor = if (plain) colors.background.toArgb() else heroTop.toArgb()
             it.navigationBarColor = colors.background.toArgb()
             WindowCompat.getInsetsController(it, view).apply {
-                // Status icons sit on the deep hero colour in every theme/palette.
-                isAppearanceLightStatusBars = false
+                isAppearanceLightStatusBars = plain && !dark
                 isAppearanceLightNavigationBars = !dark
             }
         }

@@ -129,5 +129,8 @@ data class DeviceAppearance(
     val accent: String = "INDIGO_DUSK",
     val background: String = "CLOUD",
     val compact: Boolean = false,
-    val reduceMotion: Boolean = false
+    val reduceMotion: Boolean = false,
+    // One-time Indigo Dusk prompt: shown once to devices whose saved accent
+    // predates the theme, never overrides that saved choice by itself.
+    val indigoPromptDismissed: Boolean = false
 )

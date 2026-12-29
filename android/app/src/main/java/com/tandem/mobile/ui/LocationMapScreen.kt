@@ -142,26 +142,28 @@ internal fun LocationMapScreen(state: AppState, vm: AppViewModel) {
         selectedUserId?.let { vm.loadLocationHistory(it, trailHours) }
     }
 
-    // Animate markers between polled fixes over ~900 ms.
+    // Animate markers between polled fixes over ~600 ms at ~30fps. Each
+    // frame writes state read by the whole screen, so 60fps for 900ms was
+    // ~56 full recompositions per poll; identical fixes skip animation.
     var displayed by remember { mutableStateOf<Map<Long, GeoPoint>>(emptyMap()) }
     LaunchedEffect(state.liveLocations) {
         val targets = state.liveLocations.associate {
             it.userId to GeoPoint(it.latitude, it.longitude)
         }
         val start = displayed
-        if (start.isEmpty() || targets.keys.any { it !in start }) {
+        if (start.isEmpty() || targets.keys.any { it !in start } || targets == start) {
             displayed = targets
             return@LaunchedEffect
         }
         val startedAt = System.currentTimeMillis()
         while (true) {
-            val fraction = ((System.currentTimeMillis() - startedAt) / 900f).coerceIn(0f, 1f)
+            val fraction = ((System.currentTimeMillis() - startedAt) / 600f).coerceIn(0f, 1f)
             displayed = targets.mapValues { (userId, target) ->
                 val from = start[userId] ?: target
                 interpolateGeoPoint(from, target, fraction)
             }
             if (fraction >= 1f) break
-            delay(16L)
+            delay(33L)
         }
     }
 
@@ -227,14 +229,11 @@ internal fun LocationMapScreen(state: AppState, vm: AppViewModel) {
             ),
         verticalArrangement = Arrangement.spacedBy(spacing.pageGap)
     ) {
-        // Preview appbar composition (kicker, 24dp title, live badge, status
-        // line) on the theme hero band, so the floating frosted actions the
-        // workspace draws top-right stay visible; the end reserve keeps the
-        // title clear of them.
+        // Preview plain appbar on the page ground; end reserve keeps the
+        // title clear of the overlaid action tiles.
         Box(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(TandemRadii.hero))
-                .background(rememberTandemHeroBrush())
-                .padding(start = spacing.cardPadding, end = 150.dp, top = 14.dp, bottom = 14.dp)
+            Modifier.fillMaxWidth()
+                .padding(end = 150.dp, top = 2.dp, bottom = 2.dp)
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
@@ -242,13 +241,13 @@ internal fun LocationMapScreen(state: AppState, vm: AppViewModel) {
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = 1.sp,
-                    color = tokens.heroKicker
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Text(
                     "Location",
                     style = MaterialTheme.typography.displayMedium,
                     fontWeight = FontWeight.ExtraBold,
-                    color = Color.White
+                    color = MaterialTheme.colorScheme.onSurface
                 )
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -270,7 +269,7 @@ internal fun LocationMapScreen(state: AppState, vm: AppViewModel) {
                             else -> "Sharing off"
                         },
                         style = MaterialTheme.typography.bodyMedium,
-                        color = tokens.heroSub
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
@@ -303,8 +302,11 @@ internal fun LocationMapScreen(state: AppState, vm: AppViewModel) {
                 members = members,
                 selectedUserId = selectedUserId,
                 trail = trail,
+                // Follow the polled fix, not the animated marker: feeding
+                // the animated point restarted the camera animation on
+                // every marker frame.
                 followPoint = if (follow && selectedUserId != null) {
-                    displayed[selectedUserId]
+                    selected?.let { GeoPoint(it.latitude, it.longitude) }
                 } else {
                     null
                 },

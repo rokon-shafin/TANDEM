@@ -7,6 +7,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.withTimeout
@@ -176,6 +178,14 @@ internal fun applyPostLoginBootstrap(state: AppState, outcome: BootstrapOutcome)
         state.copy(error = "You are signed in, but account data could not be loaded. Retry.")
     }
 }
+
+private data class PlannerWindowData(
+    val rows: List<PlannerDto>,
+    val accountability: List<AccountabilityDto>,
+    val routines: List<RoutineDto>,
+    val owners: List<PlannerOwnerOption>,
+    val suggestions: List<PlannerSuggestionDto>
+)
 
 internal class AppViewModel(private val repository: WorkspaceRepository, private val tokens: SessionTokenStore) : ViewModel() {
     private val mutable = MutableStateFlow(AppState())
@@ -448,14 +458,15 @@ internal class AppViewModel(private val repository: WorkspaceRepository, private
             }
         }
     }
-    fun updateAppearance(theme: String? = null, accent: String? = null, background: String? = null, compact: Boolean? = null, reduceMotion: Boolean? = null) {
+    fun updateAppearance(theme: String? = null, accent: String? = null, background: String? = null, compact: Boolean? = null, reduceMotion: Boolean? = null, indigoPromptDismissed: Boolean? = null) {
         val current = state.value.deviceAppearance
         val next = current.copy(
             theme = theme ?: current.theme,
             accent = accent ?: current.accent,
             background = background ?: current.background,
             compact = compact ?: current.compact,
-            reduceMotion = reduceMotion ?: current.reduceMotion
+            reduceMotion = reduceMotion ?: current.reduceMotion,
+            indigoPromptDismissed = indigoPromptDismissed ?: current.indigoPromptDismissed
         )
         tokens.writeDeviceAppearance(next)
         mutable.value = state.value.copy(deviceAppearance = next)
@@ -534,7 +545,9 @@ internal class AppViewModel(private val repository: WorkspaceRepository, private
         viewModelScope.launch {
             try {
                 val live = repository.liveLocations()
-                if (mutable.value.signedIn) {
+                // Skip the whole-state copy when nothing moved: every copy
+                // recomposes the workspace and the open screen.
+                if (mutable.value.signedIn && live != mutable.value.liveLocations) {
                     mutable.value = mutable.value.copy(liveLocations = live)
                 }
             } catch (cancelled: CancellationException) {
@@ -687,7 +700,22 @@ internal class AppViewModel(private val repository: WorkspaceRepository, private
         }
         val selectedModule = selected?.label ?: return
         when (selectedModule) {
-            "Today" -> { val data = measuredAuthStage("dashboard_response_parse") { repository.dashboard() }; mutable.value = mutable.value.copy(overview = data); if (access["FOCUS"]?.view == true) mutable.value = mutable.value.copy(focus = repository.apiFocus()); runCatching { repository.sharingMe() }.getOrNull()?.let { me -> mutable.value = mutable.value.copy(sharingMe = me) } }
+            "Today" -> coroutineScope {
+                // Independent calls in parallel, one state copy at the end:
+                // serial awaits were 3 round trips + 3 whole-screen
+                // recompositions on every Today load.
+                val dataDeferred = async { measuredAuthStage("dashboard_response_parse") { repository.dashboard() } }
+                val focusDeferred = if (access["FOCUS"]?.view == true) async { repository.apiFocus() } else null
+                val meDeferred = async { runCatching { repository.sharingMe() }.getOrNull() }
+                val data = dataDeferred.await()
+                val focusSummary = focusDeferred?.await()
+                val me = meDeferred.await()
+                mutable.value = mutable.value.copy(
+                    overview = data,
+                    focus = focusSummary ?: mutable.value.focus,
+                    sharingMe = me ?: mutable.value.sharingMe
+                )
+            }
             "Tasks & Projects" -> { val result=repository.tasks(mutable.value.taskQuery,mutable.value.taskStatus,mutable.value.taskPage); mutable.value=mutable.value.copy(tasks=result.items,taskTotalPages=result.totalPages) }
             "Goals" -> mutable.value=mutable.value.copy(goals=repository.goals())
             "Planner" -> {
@@ -695,10 +723,15 @@ internal class AppViewModel(private val repository: WorkspaceRepository, private
                 mutable.value = mutable.value.copy(plannerOwners = emptyList(), plannerOwnersLoaded = false)
                 if (preferredPlannerMode == "CALENDAR") loadCalendarWindow(date) else loadPlannerWindow(date, "DAY")
             }
-            "Habits & Routines" -> {
-                val habits = repository.habits(); val routines = repository.routines()
-                val owners = repository.habitOwners()
-                mutable.value = mutable.value.copy(habits = habits, routines = routines, routinesLoaded = true, routineOwners = owners, routineOwnersLoaded = true)
+            "Habits & Routines" -> coroutineScope {
+                val habitsDeferred = async { repository.habits() }
+                val routinesDeferred = async { repository.routines() }
+                val ownersDeferred = async { repository.habitOwners() }
+                mutable.value = mutable.value.copy(
+                    habits = habitsDeferred.await(), routines = routinesDeferred.await(),
+                    routinesLoaded = true, routineOwners = ownersDeferred.await(),
+                    routineOwnersLoaded = true
+                )
             }
             "Focus" -> {
                 val summary = repository.apiFocus()
@@ -717,9 +750,12 @@ internal class AppViewModel(private val repository: WorkspaceRepository, private
             "Challenges" -> mutable.value = mutable.value.copy(challenges = repository.challenges())
             "Calendar" -> mutable.value = mutable.value.copy(calendarMonth = repository.calendar(calendarMonthKey()))
             "Study Notebook" -> mutable.value = mutable.value.copy(studyNotebooks = repository.studyNotebooks())
-            "Location" -> {
-                val me = repository.sharingMe()
-                mutable.value = mutable.value.copy(sharingMe = me, liveLocations = repository.liveLocations())
+            "Location" -> coroutineScope {
+                val meDeferred = async { repository.sharingMe() }
+                val liveDeferred = async { repository.liveLocations() }
+                mutable.value = mutable.value.copy(
+                    sharingMe = meDeferred.await(), liveLocations = liveDeferred.await()
+                )
             }
             "Screen Time" -> {
                 val me = repository.sharingMe()
@@ -732,13 +768,18 @@ internal class AppViewModel(private val repository: WorkspaceRepository, private
                         .getOrDefault(emptyList())
                 )
             }
-            "User Management" -> if (mutable.value.role == "MASTER_ADMIN") mutable.value = mutable.value.copy(
-                users = repository.users(),
-                invitations = repository.invitations(),
-                sharingMe = runCatching { repository.sharingMe() }.getOrNull() ?: mutable.value.sharingMe,
-                sharingPermissions = runCatching { repository.sharingPermissions() }.getOrNull()
-                    ?: mutable.value.sharingPermissions
-            )
+            "User Management" -> if (mutable.value.role == "MASTER_ADMIN") coroutineScope {
+                val usersDeferred = async { repository.users() }
+                val invitationsDeferred = async { repository.invitations() }
+                val meDeferred = async { runCatching { repository.sharingMe() }.getOrNull() }
+                val permissionsDeferred = async { runCatching { repository.sharingPermissions() }.getOrNull() }
+                mutable.value = mutable.value.copy(
+                    users = usersDeferred.await(),
+                    invitations = invitationsDeferred.await(),
+                    sharingMe = meDeferred.await() ?: mutable.value.sharingMe,
+                    sharingPermissions = permissionsDeferred.await() ?: mutable.value.sharingPermissions
+                )
+            }
             "Settings" -> {
                 val settings = mutable.value.settings ?: repository.settings()
                 if (canApplyRemoteSettings(settingsRequestRevision, settingsRevision, settingsRequestAccount, mutable.value.accountId) &&
@@ -792,13 +833,33 @@ internal class AppViewModel(private val repository: WorkspaceRepository, private
         }
         try {
             val range = plannerDateRange(LocalDate.parse(date), "DAY")
-            val rows = repository.plannerRange(range.from.toString(), range.to.toString())
-            val accountability = if (mutable.value.moduleAccess["PLANNER"]?.view == true) repository.accountability(range.from.toString(), range.to.toString()) else emptyList()
             val canViewRoutines = mutable.value.moduleAccess["HABITS"]?.view == true
-            val routines = when { !canViewRoutines -> emptyList(); mutable.value.routinesLoaded -> mutable.value.routines; else -> repository.routines() }
             val canCreatePlanner = mutable.value.moduleAccess["PLANNER"]?.create == true
-            val owners = if (canCreatePlanner && !mutable.value.plannerOwnersLoaded) repository.plannerOwners() else mutable.value.plannerOwners
-            val suggestions = if (mutable.value.moduleAccess["PLANNER"]?.view == true) repository.plannerSuggestions(date) else emptyList()
+            val canViewPlanner = mutable.value.moduleAccess["PLANNER"]?.view == true
+            val loaded = coroutineScope {
+                val rowsDeferred = async { repository.plannerRange(range.from.toString(), range.to.toString()) }
+                val accountabilityDeferred = async {
+                    if (canViewPlanner) repository.accountability(range.from.toString(), range.to.toString()) else emptyList()
+                }
+                val routinesDeferred = async {
+                    when { !canViewRoutines -> emptyList(); mutable.value.routinesLoaded -> mutable.value.routines; else -> repository.routines() }
+                }
+                val ownersDeferred = async {
+                    if (canCreatePlanner && !mutable.value.plannerOwnersLoaded) repository.plannerOwners() else mutable.value.plannerOwners
+                }
+                val suggestionsDeferred = async {
+                    if (canViewPlanner) repository.plannerSuggestions(date) else emptyList()
+                }
+                PlannerWindowData(
+                    rowsDeferred.await(), accountabilityDeferred.await(), routinesDeferred.await(),
+                    ownersDeferred.await(), suggestionsDeferred.await()
+                )
+            }
+            val rows = loaded.rows
+            val accountability = loaded.accountability
+            val routines = loaded.routines
+            val owners = loaded.owners
+            val suggestions = loaded.suggestions
             if (!plannerRequests.isCurrent(request)) return
             mutable.value = mutable.value.copy(plannerDate = date, plannerLoadedDate = date, plannerMode = "DAY", planner = rows, accountability = accountability, routines = routines, routinesLoaded = canViewRoutines, plannerOwners = owners, plannerOwnersLoaded = canCreatePlanner, plannerSuggestions = suggestions)
         } catch (cancelled: CancellationException) {

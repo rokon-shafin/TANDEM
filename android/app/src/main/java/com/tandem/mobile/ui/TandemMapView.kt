@@ -49,7 +49,8 @@ private class TandemMapState {
     val markerSignatures = mutableMapOf<Long, String>()
     var accuracyCircle: Polygon? = null
     var trailLine: Polyline? = null
-    var trailSignature: String = ""
+    var trailSignature: Int = 0
+    var accuracySignature: String = ""
     var lastFollowPoint: GeoPoint? = null
     var lastRecenterSignal: Int = 0
     var fittedOnce: Boolean = false
@@ -265,6 +266,7 @@ private fun syncAccuracyCircle(
     if (selected == null || accuracy == null) {
         state.accuracyCircle?.let { mapView.overlays.remove(it) }
         state.accuracyCircle = null
+        state.accuracySignature = ""
         return
     }
     val circle = state.accuracyCircle ?: Polygon(mapView).apply {
@@ -276,14 +278,22 @@ private fun syncAccuracyCircle(
         state.accuracyCircle = this
         mapView.overlays.add(0, this)
     }
-    circle.points = Polygon.pointsAsCircle(
-        OsmGeoPoint(selected.point.latitude, selected.point.longitude),
-        accuracy
-    )
+    // Rebuilding the circle polygon every marker frame is wasted work;
+    // only redo it when centre/accuracy actually change.
+    val signature = "${selected.userId}|${selected.point.latitude}|${selected.point.longitude}|$accuracy"
+    if (signature != state.accuracySignature) {
+        state.accuracySignature = signature
+        circle.points = Polygon.pointsAsCircle(
+            OsmGeoPoint(selected.point.latitude, selected.point.longitude),
+            accuracy
+        )
+    }
 }
 
 private fun syncTrail(mapView: MapView, state: TandemMapState, trail: List<GeoPoint>) {
-    val signature = trail.joinToString(";") { "${it.latitude},${it.longitude}" }
+    // Cheap identity check instead of building a string of the whole
+    // trail on every marker-animation frame.
+    val signature = trail.hashCode()
     if (signature == state.trailSignature) return
     state.trailSignature = signature
     if (trail.size < 2) {

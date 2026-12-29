@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.WindowInsets
@@ -291,10 +292,9 @@ internal fun TandemHeaderTile(
 }
 
 /**
- * The gradient title block that opens a module screen.
- *
- * <p>The same hero gradient and light discs as [TandemHero], with the screen name and subtitle
- * in white and the trailing count set in a frosted pill.
+ * The plain preview appbar that opens a module screen: title and subtitle
+ * on the page ground, in the row of the overlaid action tiles (end reserve
+ * keeps type clear of them), trailing count as a soft pill.
  */
 @Composable
 internal fun TandemPageHeader(
@@ -304,51 +304,47 @@ internal fun TandemPageHeader(
     trailing: String? = null,
     content: @Composable ColumnScope.() -> Unit = {}
 ) {
-    val tokens = rememberTandemSurfaceTokens()
-    Box(
-        modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(bottomStart = TandemRadii.hero, bottomEnd = TandemRadii.hero))
-            .background(rememberTandemHeroBrush())
+    Column(
+        modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        TandemHeroDiscs()
-        val heroTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 62.dp
-        Column(
-            Modifier.padding(start = 20.dp, end = 20.dp, top = heroTop, bottom = 22.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+        Spacer(
+            Modifier.height(WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 10.dp)
+        )
+        Row(
+            Modifier.fillMaxWidth().padding(end = 150.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Text(
-                        title,
-                        style = MaterialTheme.typography.headlineLarge,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = Color.White
-                    )
-                    subtitle?.takeIf(String::isNotBlank)?.let {
-                        Text(
-                            it,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = tokens.heroSub
-                        )
-                    }
-                }
-                trailing?.takeIf(String::isNotBlank)?.let {
-                    Text(
-                        it,
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = Color.White,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(TandemRadii.pill))
-                            .background(Color.White.copy(alpha = .18f))
-                            .border(1.dp, Color.White.copy(alpha = .30f), RoundedCornerShape(TandemRadii.pill))
-                            .padding(horizontal = 12.dp, vertical = 7.dp)
-                    )
-                }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    title,
+                    style = MaterialTheme.typography.headlineLarge,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 2
+                )
             }
-            content()
+            trailing?.takeIf(String::isNotBlank)?.let {
+                Text(
+                    it,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(TandemRadii.pill))
+                        .background(MaterialTheme.colorScheme.primaryContainer)
+                        .padding(horizontal = 12.dp, vertical = 7.dp)
+                )
+            }
         }
+        subtitle?.takeIf(String::isNotBlank)?.let {
+            Text(
+                it,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        content()
     }
 }
 
@@ -367,6 +363,19 @@ internal fun TandemPanel(
 ) {
     val elevation = LocalTandemElevation.current
     val reduceMotion = LocalTandemAppearance.current.reduceMotion
+    // Non-clickable panels (most of them) skip the interaction source, the
+    // press animation and the shadow graphics layer entirely.
+    if (onClick == null) {
+        Card(
+            modifier = modifier,
+            shape = shape,
+            colors = CardDefaults.cardColors(containerColor = containerColor),
+            border = BorderStroke(1.dp, borderColor),
+            elevation = CardDefaults.cardElevation(defaultElevation = elevation.cardElevation),
+            content = content
+        )
+        return
+    }
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(
@@ -376,8 +385,7 @@ internal fun TandemPanel(
     )
 
     Card(
-        onClick = onClick ?: {},
-        enabled = onClick != null,
+        onClick = onClick,
         modifier = modifier.graphicsLayer {
             scaleX = scale
             scaleY = scale
