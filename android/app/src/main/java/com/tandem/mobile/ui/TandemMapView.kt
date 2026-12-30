@@ -178,6 +178,11 @@ internal fun TandemMapView(
                 MapLibre.getInstance(ctx)
                 MapView(ctx).apply {
                     mapViewRef[0] = this
+                    // MapLibre 11.11.0: the loading-failure listener lives
+                    // on MapView, not MapLibreMap.
+                    addOnDidFailLoadingMapListener { message ->
+                        currentOnStyleError(message ?: "Map style failed to load")
+                    }
                     onCreate(null)
                     onStart()
                     onResume()
@@ -192,9 +197,6 @@ internal fun TandemMapView(
                         map.uiSettings.isRotateGesturesEnabled = false
                         map.setMinZoomPreference(3.0)
                         map.setMaxZoomPreference(19.0)
-                        map.addOnDidFailLoadingMapListener { message ->
-                            currentOnStyleError(message ?: "Map style failed to load")
-                        }
                         map.cameraPosition = CameraPosition.Builder()
                             .target(LatLng(23.8103, 90.4125))
                             .zoom(13.0)
