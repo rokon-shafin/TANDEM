@@ -318,9 +318,17 @@ class SyncedReminderSyncWorker(
             val routines = app.repository.routines()
             if (app.tokens.read()?.accountId == accountId) {
                 val defaults = WorkReminderScheduler.readDefaults(applicationContext)
+                // Restore this account's parked weekly alert choices from
+                // before logout; consumed only now that the server class
+                // list loaded, and only for classes it still returns.
+                val parked = ParkedWeeklyRuleStore
+                    .takeForAccount(applicationContext, accountId)
                 reconcileSyncedRoutines(
                     applicationContext,
-                    syncedRoutineRules(routines, accountId, zone.id, defaults)
+                    restoreParkedWeeklyChoices(
+                        syncedRoutineRules(routines, accountId, zone.id, defaults),
+                        parked, accountId, System.currentTimeMillis()
+                    )
                 )
             }
         } catch (cancelled: CancellationException) {
