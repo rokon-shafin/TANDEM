@@ -64,9 +64,21 @@ class LocationSharingService : Service() {
     private var lastUploaded: UploadedPoint? = null
     private var uploadInFlight = false
     private var accountId: Long? = null
+    private var lastFixAtMillis: Long = 0L
+    private var managerFallbackStarted: Boolean = false
 
     private val retryPending = object : Runnable {
         override fun run() {
+            // Fused can stay silent when Play services location settings are
+            // off without failing the request. If no fix arrives, add the
+            // platform providers instead of sharing nothing forever.
+            if (fusedActive && !managerFallbackStarted &&
+                System.currentTimeMillis() - lastFixAtMillis > RETRY_MILLIS
+            ) {
+                managerFallbackStarted = true
+                android.util.Log.w(LOG_TAG, "location_fused_no_fix_manager_fallback")
+                startLocationManagerUpdates()
+            }
             uploadPending()
             mainHandler.postDelayed(this, RETRY_MILLIS)
         }
@@ -297,12 +309,14 @@ class LocationSharingService : Service() {
         if (!updatesRequested) return
         updatesRequested = false
         fusedActive = false
+        managerFallbackStarted = false
         runCatching { fusedClient?.removeLocationUpdates(fusedCallback) }
         fusedClient = null
         runCatching { locationManager?.removeUpdates(locationListener) }
     }
 
     private fun onFix(location: Location) {
+        lastFixAtMillis = System.currentTimeMillis()
         if (!sharingStillAllowed()) {
             stopSelf()
             return
@@ -348,9 +362,20 @@ class LocationSharingService : Service() {
                 )
                 if (store.pendingPoint() == pending) store.clearPendingPoint()
             } catch (failure: HttpException) {
-                if (failure.code() == 401 || failure.code() == 403) {
+                val errorBody = runCatching {
+                    failure.response()?.errorBody()?.string().orEmpty()
+                }.getOrDefault("")
+                android.util.Log.w(
+                    LOG_TAG,
+                    "location_upload_http code=${failure.code()}"
+                )
+                if (failure.code() == 401 ||
+                    (failure.code() == 403 && errorBody.contains("sharing is off", true))
+                ) {
                     // Session gone or consent switched off server-side:
                     // stop and forget the local opt-in so nothing restarts it.
+                    // A module-access 403 must NOT wipe consent: the point
+                    // stays queued and retries once access is restored.
                     store.clear()
                     stopSelf()
                 }
@@ -421,7 +446,7 @@ class LocationSharingService : Service() {
         private const val INTERVAL_MILLIS = 15_000L
         private const val MIN_INTERVAL_MILLIS = 5_000L
         private const val LAST_KNOWN_MAX_AGE_MILLIS = 120_000L
-        private const val MIN_DISTANCE_METERS = 10f
+        private const val MIN_DISTANCE_METERS = 0f
         private const val RETRY_MILLIS = 60_000L
 
         /**

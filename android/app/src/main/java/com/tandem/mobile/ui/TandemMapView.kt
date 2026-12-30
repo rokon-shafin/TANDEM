@@ -33,6 +33,7 @@ import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
 import org.maplibre.android.style.expressions.Expression
+import org.maplibre.android.style.layers.CircleLayer
 import org.maplibre.android.style.layers.FillLayer
 import org.maplibre.android.style.layers.LineLayer
 import org.maplibre.android.style.layers.Property
@@ -174,6 +175,10 @@ internal fun TandemMapView(
         AndroidView(
             modifier = Modifier.matchParentSize(),
             factory = { ctx ->
+                state.members = members
+                state.selectedUserId = selectedUserId
+                state.trail = trail
+                state.followPoint = followPoint
                 state.darkStyle = darkStyle
                 MapLibre.getInstance(ctx)
                 MapView(ctx).apply {
@@ -341,12 +346,27 @@ private fun installLayers(style: Style, darkStyle: Boolean) {
             PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND)
         )
     )
+    // Guaranteed-visible member dots. The initials icon is a SymbolLayer
+    // image; if image registration or glyph rendering fails on a device,
+    // this circle layer still shows every member at the right coordinate.
+    style.addLayer(
+        CircleLayer(MARKER_DOTS_LAYER, MEMBERS_SOURCE).withProperties(
+            PropertyFactory.circleColor(Expression.get("color")),
+            PropertyFactory.circleRadius(12f),
+            PropertyFactory.circleStrokeColor(0xFFFFFFFF.toInt()),
+            PropertyFactory.circleStrokeWidth(3f),
+            PropertyFactory.circleOpacity(1f),
+            PropertyFactory.visibility(Property.VISIBLE)
+        )
+    )
     style.addLayer(
         SymbolLayer(MARKERS_LAYER, MEMBERS_SOURCE).withProperties(
             PropertyFactory.iconImage(Expression.get("icon")),
             PropertyFactory.iconAnchor(Property.ICON_ANCHOR_CENTER),
             PropertyFactory.iconAllowOverlap(true),
             PropertyFactory.iconIgnorePlacement(true),
+            PropertyFactory.iconOpacity(1f),
+            PropertyFactory.visibility(Property.VISIBLE),
             // Name under the pin, as in the approved preview. Optional and
             // collision-aware so names never stack on each other.
             PropertyFactory.textField(Expression.get("name")),
@@ -371,7 +391,17 @@ private fun installLayers(style: Style, darkStyle: Boolean) {
 private fun syncMap(context: android.content.Context, state: TandemMapState) {
     val map = state.map ?: return
     val style = map.style ?: return
+    if (style.getSourceAs<GeoJsonSource>(MEMBERS_SOURCE) == null ||
+        style.getLayer(MARKER_DOTS_LAYER) == null ||
+        style.getLayer(MARKERS_LAYER) == null
+    ) {
+        // A style reload can finish after the last sync; reinstall our
+        // sources/layers instead of silently writing into a wiped style.
+        state.imageIds.clear()
+        runCatching { installLayers(style, state.darkStyle) }
+    }
     val members = state.members
+    android.util.Log.i("TandemSharing", "map_sync_members count=${members.size}")
 
     // Marker images: add new variants, drop ones no longer drawn.
     val wantedImages = mutableSetOf<String>()
@@ -447,6 +477,7 @@ private const val MEMBERS_SOURCE = "tandem-members"
 private const val TRAIL_SOURCE = "tandem-trail"
 private const val ACCURACY_SOURCE = "tandem-accuracy"
 private const val MARKERS_LAYER = "tandem-markers"
+private const val MARKER_DOTS_LAYER = "tandem-marker-dots"
 private const val TRAIL_LAYER = "tandem-trail-line"
 private const val ACCURACY_FILL_LAYER = "tandem-accuracy-fill"
 private const val ACCURACY_LINE_LAYER = "tandem-accuracy-line"

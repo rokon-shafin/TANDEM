@@ -3,6 +3,7 @@ package com.tandem.mobile.ui
 import android.Manifest
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.location.LocationManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
@@ -68,6 +69,9 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.google.android.gms.location.LocationServices
+import com.google.android.gms.location.Priority
+import com.google.android.gms.tasks.CancellationTokenSource
 import com.tandem.mobile.data.LiveLocationDto
 import com.tandem.mobile.sharing.LocationSharingService
 import com.tandem.mobile.sharing.SharingPermissions
@@ -131,6 +135,52 @@ internal fun LocationMapScreen(state: AppState, vm: AppViewModel) {
     }
     val hasPrecise = remember(permissionTick) {
         SharingPermissions.hasPreciseLocation(context)
+    }
+
+    // Display-only own fix. The map must be able to locate *me* even while
+    // the first upload is in flight or the backend row has not come back;
+    // this never uploads and is only read with Android permission granted.
+    var localSelfPoint by remember(state.accountId) { mutableStateOf<GeoPoint?>(null) }
+    var localSelfAccuracy by remember(state.accountId) { mutableStateOf<Double?>(null) }
+    var localSelfAtMillis by remember(state.accountId) { mutableStateOf<Long?>(null) }
+    LaunchedEffect(resumed, hasForeground, permissionTick, state.accountId) {
+        if (!resumed || !hasForeground) return@LaunchedEffect
+        while (true) {
+            runCatching {
+                LocationServices.getFusedLocationProviderClient(context)
+                    .getCurrentLocation(
+                        Priority.PRIORITY_HIGH_ACCURACY,
+                        CancellationTokenSource().token
+                    )
+                    .addOnSuccessListener { location ->
+                        if (location != null) {
+                            localSelfPoint = GeoPoint(location.latitude, location.longitude)
+                            localSelfAccuracy = if (location.hasAccuracy()) {
+                                location.accuracy.toDouble()
+                            } else null
+                            localSelfAtMillis = if (location.time > 0L) location.time
+                            else System.currentTimeMillis()
+                        }
+                    }
+            }
+            if (localSelfPoint == null) {
+                val manager = context.getSystemService(LocationManager::class.java)
+                val lastKnown = listOf(
+                    LocationManager.GPS_PROVIDER,
+                    LocationManager.NETWORK_PROVIDER
+                ).mapNotNull { provider ->
+                    runCatching { manager?.getLastKnownLocation(provider) }.getOrNull()
+                }.maxByOrNull { it.time }
+                if (lastKnown != null) {
+                    localSelfPoint = GeoPoint(lastKnown.latitude, lastKnown.longitude)
+                    localSelfAccuracy = if (lastKnown.hasAccuracy()) {
+                        lastKnown.accuracy.toDouble()
+                    } else null
+                    localSelfAtMillis = lastKnown.time.takeIf { it > 0L }
+                }
+            }
+            delay(15_000L)
+        }
     }
 
     // Keyed by account: a selection from the previous account on this
@@ -322,7 +372,7 @@ internal fun LocationMapScreen(state: AppState, vm: AppViewModel) {
                 .clip(RoundedCornerShape(TandemRadii.hero))
                 .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(TandemRadii.hero))
         ) {
-            val members = state.liveLocations.map { dto ->
+            val serverMembers = state.liveLocations.map { dto ->
                 MapMember(
                     userId = dto.userId,
                     displayName = dto.safeName(),
@@ -331,6 +381,17 @@ internal fun LocationMapScreen(state: AppState, vm: AppViewModel) {
                     stale = isLocationStale(parseRecordedAtMillis(dto.recordedAt), nowMillis)
                 )
             }
+            val members = withLocalSelfMarker(
+                members = serverMembers,
+                accountId = state.accountId,
+                displayName = me?.displayName ?: "You",
+                localPoint = localSelfPoint,
+                localAccuracyMeters = localSelfAccuracy,
+                serverSelfRecordedAtMillis = state.liveLocations
+                    .firstOrNull { it.userId == state.accountId }
+                    ?.let { parseRecordedAtMillis(it.recordedAt) },
+                localRecordedAtMillis = localSelfAtMillis
+            )
             val trail = if (trailVisible && selectedUserId != null &&
                 state.locationHistorySubjectId == selectedUserId
             ) {
@@ -347,6 +408,7 @@ internal fun LocationMapScreen(state: AppState, vm: AppViewModel) {
                 // every marker frame.
                 followPoint = if (follow && selectedUserId != null) {
                     selected?.let { GeoPoint(it.latitude, it.longitude) }
+                        ?: localSelfPoint?.takeIf { selectedUserId == state.accountId }
                 } else {
                     null
                 },
