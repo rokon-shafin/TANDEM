@@ -24,8 +24,6 @@ import com.tandem.mobile.sharing.LocationSharingService
 import com.tandem.mobile.sharing.ScreenTimeUploadWorker
 import com.tandem.mobile.sharing.SharingPermissions
 import com.tandem.mobile.sharing.SharingStore
-import org.osmdroid.config.Configuration
-import java.io.File
 
 class TandemApplication : Application() {
     lateinit var tokens: TokenVault
@@ -34,7 +32,6 @@ class TandemApplication : Application() {
         private set
     override fun onCreate() {
         super.onCreate()
-        configureMaps()
         configureFirebaseIfPresent()
         tokens = TokenVault(this)
         val db = Room.databaseBuilder(this, TandemCacheDatabase::class.java, "tandem-cache.db").build()
@@ -71,15 +68,6 @@ class TandemApplication : Application() {
         runIsolatedRecoverySteps(listOf("sharing_resume" to { resumeSharingIfConsented() })) { step, failure ->
             android.util.Log.w("TandemStartup", "recovery_step_failed step=$step type=${failure.javaClass.simpleName}")
         }
-    }
-
-    /** OpenStreetMap (osmdroid) configuration: user agent and cache locations. */
-    private fun configureMaps() {
-        val config = Configuration.getInstance()
-        config.userAgentValue = "TANDEM/1.0 (com.tandem.mobile)"
-        val basePath = File(cacheDir, "osmdroid")
-        config.osmdroidBasePath = basePath
-        config.osmdroidTileCache = File(basePath, "tiles")
     }
 
     /**
