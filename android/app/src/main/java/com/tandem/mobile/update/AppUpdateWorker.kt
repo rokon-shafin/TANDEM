@@ -1,12 +1,7 @@
 package com.tandem.mobile.update
 
-import android.app.NotificationChannel
-import android.app.NotificationManager
-import android.app.PendingIntent
 import android.content.Context
-import android.content.Intent
 import android.os.Build
-import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.work.Constraints
@@ -16,8 +11,6 @@ import androidx.work.NetworkType
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
-import com.tandem.mobile.MainActivity
-import com.tandem.mobile.R
 import com.tandem.mobile.TandemApplication
 import java.util.concurrent.TimeUnit
 
@@ -66,9 +59,12 @@ class AppUpdateWorker(context: Context, params: WorkerParameters) :
                 System.currentTimeMillis(), manual = false
             )
             if (!prompt) return Result.success()
-            if (store.lastNotifiedVersion(session.accountId) == code) return Result.success()
-            notify(offer)
-            store.markNotified(session.accountId, code)
+            if (!shouldNotifyOnce(offer, store.lastNotifiedVersion(session.accountId))) {
+                return Result.success()
+            }
+            if (AppUpdateNotifier.notify(applicationContext, offer)) {
+                store.markNotified(session.accountId, code)
+            }
             Result.success()
         } catch (_: java.io.IOException) {
             Result.retry()
@@ -82,54 +78,7 @@ class AppUpdateWorker(context: Context, params: WorkerParameters) :
         }
     }
 
-    private fun notify(offer: UpdateOffer) {
-        val (title, text) = when (offer) {
-            is UpdateOffer.Approved ->
-                "Version ${offer.update.versionName ?: offer.update.versionCode} is available" to
-                    "Approved by your Master Admin. Open TANDEM to update whenever you like."
-            is UpdateOffer.PendingApproval ->
-                "New version to check" to
-                    "Version ${offer.update.versionName ?: offer.update.versionCode} is published " +
-                    "and only you can see it. Install & check it, then approve or hold."
-            else -> return
-        }
-        createChannel()
-        val launch = PendingIntent.getActivity(
-            applicationContext, REQUEST_CODE,
-            Intent(applicationContext, MainActivity::class.java).apply {
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-                putExtra(MainActivity.EXTRA_OPEN_UPDATES, true)
-            },
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-        val notification = NotificationCompat.Builder(applicationContext, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle(title)
-            .setContentText(text)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
-            .setContentIntent(launch)
-            .setAutoCancel(true)
-            .setOnlyAlertOnce(true)
-            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
-            .build()
-        NotificationManagerCompat.from(applicationContext).notify(NOTIFICATION_ID, notification)
-    }
-
-    private fun createChannel() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(
-                CHANNEL_ID, "App updates", NotificationManager.IMPORTANCE_DEFAULT
-            )
-            channel.description = "Approved TANDEM updates (and pending builds for the Master Admin)"
-            applicationContext.getSystemService(NotificationManager::class.java)
-                .createNotificationChannel(channel)
-        }
-    }
-
     companion object {
-        private const val CHANNEL_ID = "tandem_app_updates"
-        private const val NOTIFICATION_ID = 9101
-        private const val REQUEST_CODE = 9101
         private const val WORK_NAME = "tandem-app-update-check"
 
         fun enqueueDaily(context: Context) {
