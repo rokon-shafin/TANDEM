@@ -45,7 +45,9 @@ import com.tandem.mobile.update.badgeVisible
 import com.tandem.mobile.update.isTrustedUpdate
 import com.tandem.mobile.update.memberOffer
 import com.tandem.mobile.update.offerVersionCode
-import com.tandem.mobile.update.shouldPrompt
+import com.tandem.mobile.update.AppUpdateNotifier
+import com.tandem.mobile.update.shouldNotifyOnce
+import com.tandem.mobile.update.shouldShowPopupOnce
 import com.tandem.mobile.update.updateSizeLabel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -136,16 +138,31 @@ class AppUpdateController(
                 store.cacheOffer(accountId, resolved)
                 checkedOnce = true
                 val snooze = store.snooze(accountId)
-                if (forceDialog && resolved != UpdateOffer.None &&
+                // System notification once per version, as soon as the
+                // approved build is discovered (not only on the daily
+                // background check). The popup below is separate.
+                offerVersionCode(resolved)?.let { code ->
+                    if (shouldNotifyOnce(resolved, store.lastNotifiedVersion(accountId)) &&
+                        AppUpdateNotifier.notify(appContext, resolved)
+                    ) {
+                        store.markNotified(accountId, code)
+                    }
+                }
+                if ((forceDialog || manual) && resolved != UpdateOffer.None &&
                     resolved !is UpdateOffer.Held
                 ) {
+                    // Explicit user action: always show. This also counts
+                    // as the one popup for this version.
                     dialogVisible = true
-                } else if (shouldPrompt(
-                        resolved, snooze?.first, snooze?.second ?: 0L,
-                        System.currentTimeMillis(), manual = false
+                    offerVersionCode(resolved)?.let { store.markPopupShown(accountId, it) }
+                } else if (shouldShowPopupOnce(
+                        resolved, store.lastPopupVersion(accountId),
+                        snooze?.first, snooze?.second ?: 0L,
+                        System.currentTimeMillis()
                     )
                 ) {
                     dialogVisible = true
+                    offerVersionCode(resolved)?.let { store.markPopupShown(accountId, it) }
                 } else if (manual) {
                     message = when (resolved) {
                         is UpdateOffer.Approved, is UpdateOffer.PendingApproval ->

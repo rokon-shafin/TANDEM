@@ -49,6 +49,18 @@ class AppUpdateStore(context: Context) {
             .apply()
     }
 
+    fun lastPopupVersion(accountId: Long): Long? =
+        if (prefs.getLong(KEY_POPUP_ACCOUNT, -1L) == accountId) {
+            prefs.getLong(KEY_POPUP_CODE, -1L).takeIf { it > 0 }
+        } else null
+
+    fun markPopupShown(accountId: Long, versionCode: Long) {
+        prefs.edit()
+            .putLong(KEY_POPUP_ACCOUNT, accountId)
+            .putLong(KEY_POPUP_CODE, versionCode)
+            .apply()
+    }
+
     /**
      * Caches the current offer so the More/Settings badge is right on the
      * next open before the network check lands. Held offers are not cached
@@ -109,6 +121,7 @@ class AppUpdateStore(context: Context) {
             .remove(KEY_OFFER)
             .remove(KEY_SNOOZE_ACCOUNT).remove(KEY_SNOOZE_CODE).remove(KEY_SNOOZE_UNTIL)
             .remove(KEY_NOTIFIED_ACCOUNT).remove(KEY_NOTIFIED_CODE)
+            .remove(KEY_POPUP_ACCOUNT).remove(KEY_POPUP_CODE)
             .apply()
     }
 
@@ -120,6 +133,8 @@ class AppUpdateStore(context: Context) {
         const val KEY_SNOOZE_UNTIL = "snooze_until"
         const val KEY_NOTIFIED_ACCOUNT = "notified_account"
         const val KEY_NOTIFIED_CODE = "notified_code"
+        const val KEY_POPUP_ACCOUNT = "popup_account"
+        const val KEY_POPUP_CODE = "popup_code"
         const val KEY_OFFER = "cached_offer"
         const val KIND_APPROVED = "approved"
         const val KIND_PENDING = "pending"

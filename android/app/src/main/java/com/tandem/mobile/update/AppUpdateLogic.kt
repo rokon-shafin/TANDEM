@@ -108,6 +108,34 @@ fun shouldPrompt(
     return true
 }
 
+/**
+ * One-time in-app popup per version: after Master Admin approval a member
+ * sees the popup once for that exact version, not on every app open. A
+ * newer approved version pops up again. Manual check / notification tap
+ * always show the dialog (handled by the caller), and the Later badge
+ * remains after the popup is dismissed.
+ */
+fun shouldShowPopupOnce(
+    offer: UpdateOffer,
+    lastPopupVersionCode: Long?,
+    snoozedVersionCode: Long?,
+    snoozedUntilMillis: Long,
+    nowMillis: Long
+): Boolean {
+    val code = offerVersionCode(offer) ?: return false
+    if (offer is UpdateOffer.Held) return false
+    if (lastPopupVersionCode == code) return false
+    if (snoozedVersionCode == code && nowMillis < snoozedUntilMillis) return false
+    return true
+}
+
+/** System notification once per version, separate from the popup. */
+fun shouldNotifyOnce(offer: UpdateOffer, lastNotifiedVersionCode: Long?): Boolean {
+    val code = offerVersionCode(offer) ?: return false
+    if (offer is UpdateOffer.Held) return false
+    return lastNotifiedVersionCode != code
+}
+
 /** Quiet badge on More/Settings while an actionable offer exists. */
 fun badgeVisible(offer: UpdateOffer): Boolean =
     offer is UpdateOffer.Approved || offer is UpdateOffer.PendingApproval
