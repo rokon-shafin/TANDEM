@@ -101,7 +101,13 @@ internal fun SharingOnboardingScreen(
 
     val notificationPermission = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
-    ) { resumeTick++ }
+    ) { granted ->
+        // Feed the app-open prompt's record so a denial here is not
+        // re-asked immediately, and a permanent denial is recognised.
+        NotificationPromptStore.recordAsked(context)
+        if (!granted) NotificationPromptStore.recordDismissed(context)
+        resumeTick++
+    }
     val locationPermission = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { resumeTick++ }
