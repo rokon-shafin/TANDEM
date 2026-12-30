@@ -210,6 +210,12 @@ object WorkReminderScheduler {
         scheduleWeeklyOccurrence(context, reminder.title, rule, date.plusWeeks(1))
     }
 
+    /** Stored alarms belonging to the signed-in account (sync reconcile). */
+    fun storedForCurrentAccount(context: Context): List<StoredWorkReminder> {
+        val account = currentAccountId(context)
+        return load(context).filter { reminderBelongsTo(it.accountId, account) }
+    }
+
     fun weeklyRule(context: Context, seriesKey: String): WeeklyReminderRule? =
         load(context).firstNotNullOfOrNull { it.weeklyRule?.takeIf { rule -> rule.seriesKey == seriesKey } }
 

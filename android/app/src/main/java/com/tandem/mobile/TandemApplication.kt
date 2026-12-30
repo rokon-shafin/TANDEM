@@ -53,6 +53,7 @@ class TandemApplication : Application() {
             }
         }
         PushTokenRegistrationWorker.enqueue(this)
+        com.tandem.mobile.notifications.SyncedReminderSyncWorker.enqueuePeriodic(this)
         com.tandem.mobile.update.AppUpdateWorker.enqueueDaily(this)
         val work = WorkManager.getInstance(this)
         work.cancelUniqueWork("tandem-notification-poll")

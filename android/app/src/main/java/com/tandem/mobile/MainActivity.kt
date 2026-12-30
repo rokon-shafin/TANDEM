@@ -120,8 +120,14 @@ class MainActivity : ComponentActivity() {
     val state by vm.state.collectAsStateWithLifecycle()
     val appContext = LocalContext.current
     LaunchedEffect(state.signedIn, state.accountId) {
-        if (state.signedIn) withContext(Dispatchers.IO) {
-            com.tandem.mobile.notifications.ReminderCompletionWorker.recover(appContext.applicationContext)
+        if (state.signedIn) {
+            // Own tasks/planner/classes created elsewhere (admin, web,
+            // another device) get local alarms on this phone too.
+            com.tandem.mobile.notifications.SyncedReminderSyncWorker
+                .enqueue(appContext.applicationContext)
+            withContext(Dispatchers.IO) {
+                com.tandem.mobile.notifications.ReminderCompletionWorker.recover(appContext.applicationContext)
+            }
         }
     }
     val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted -> if (!granted) NotificationPromptStore.recordDismissed(appContext) }
