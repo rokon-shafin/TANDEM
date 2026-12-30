@@ -62,12 +62,12 @@ class SyncedReminderSyncTest {
             .toInstant().toEpochMilli()
         val items = syncedPlannerItems(
             listOf(
-                planner(1, date = "2027-01-08"),
-                planner(1, date = "2027-01-12"),
-                planner(1, date = "2027-01-10"),
+                planner(1, date = "2027-01-08", reminderMinutes = 0),
+                planner(1, date = "2027-01-12", reminderMinutes = 0),
+                planner(1, date = "2027-01-10", reminderMinutes = 0),
                 planner(2, ownerId = 99L),
                 planner(3, status = "COMPLETED"),
-                planner(4, allDay = true, start = null, end = null)
+                planner(4, allDay = true, start = null, end = null, reminderMinutes = 0)
             ), account, zone, now
         )
         assertEquals(listOf("planner:1", "planner:4"), items.map { it.itemKey }.sorted())
@@ -102,7 +102,7 @@ class SyncedReminderSyncTest {
                 phase = WorkReminderPhase.AT_START, triggerAtMillis = 1_000_000L,
                 beforeMinutes = 15, soundChoice = NotificationSoundChoice.CHIME,
                 vibrationEnabled = true, accountId = account,
-                occurrenceDate = "2027-01-10"
+                occurrenceDate = "2027-01-10", scheduledStartMillis = 1_000_000L
             )
         )
         assertTrue(syncedItemAlreadyScheduled(item, existing))
@@ -114,4 +114,37 @@ class SyncedReminderSyncTest {
         )
         assertFalse(syncedItemAlreadyScheduled(item, emptyList()))
     }
+    @Test fun cancelledSkippedAndDisabledItemsDoNotSchedule() {
+        assertTrue(syncedTaskItems(listOf(task(1, status = "CANCELLED")), account, zone).isEmpty())
+        val now = LocalDate.parse("2027-01-09").atStartOfDay(zone).toInstant().toEpochMilli()
+        assertTrue(syncedPlannerItems(listOf(
+            planner(1, status = "SKIPPED", reminderMinutes = 0),
+            planner(2, reminderMinutes = -1)
+        ), account, zone, now).isEmpty())
+    }
+
+    @Test fun changedTimesRescheduleEvenWithinOneDayAndSnoozesKeepTheirAnchor() {
+        val item = SyncedWorkItem("task:1", "Task", 1_000_000L, null, "2027-01-10")
+        val reminder = StoredWorkReminder(
+            itemKey = item.itemKey, title = item.title, phase = WorkReminderPhase.AT_START,
+            triggerAtMillis = 1_300_000L, beforeMinutes = 15,
+            soundChoice = NotificationSoundChoice.CHIME, vibrationEnabled = true,
+            accountId = account, occurrenceDate = item.occurrenceDate,
+            scheduledStartMillis = item.startMillis
+        )
+        assertTrue(syncedItemAlreadyScheduled(item, listOf(reminder)))
+        assertFalse(syncedItemAlreadyScheduled(item.copy(startMillis = 4_600_000L), listOf(reminder)))
+        assertFalse(syncedItemAlreadyScheduled(item.copy(endMillis = 5_000_000L), listOf(reminder)))
+    }
+
+    @Test fun plannerReminderOffsetIsHonored() {
+        val item = SyncedWorkItem("planner:1", "Plan", 1_000_000L, null, "2027-01-10", 0)
+        val (atStart, _) = syncedSettingsFor(item, emptyList(), WorkReminderDefaults())
+        assertFalse(atStart.beforeEnabled)
+        assertTrue(atStart.atStartEnabled)
+        val (before, _) = syncedSettingsFor(item.copy(reminderMinutes = 30), emptyList(), WorkReminderDefaults())
+        assertTrue(before.beforeEnabled)
+        assertEquals(30, before.beforeMinutes)
+    }
+
 }

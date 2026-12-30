@@ -39,4 +39,17 @@ class PendingOperationsTest {
         pending.finish("42:stopTimer", first)
         assertEquals(second.operationId, pending.begin("42:stopTimer").operationId)
     }
+    @Test fun pendingActionSurvivesRecreationWithoutStoringRequestContents() {
+        var disk = emptyMap<String, PendingOperations.Pending>()
+        val first = PendingOperations(newId = { "first" }, nowMillis = { now },
+            read = { disk }, write = { disk = it })
+        val receipt = first.begin("42:createTask:Private title")
+        assertEquals(false, disk.keys.any { it.contains("Private title") })
+        val restored = PendingOperations(newId = { "second" }, nowMillis = { now },
+            read = { disk }, write = { disk = it })
+        assertEquals(receipt, restored.begin("42:createTask:Private title"))
+        restored.finish("42:createTask:Private title", receipt)
+        assertEquals(emptyMap<String, PendingOperations.Pending>(), disk)
+    }
+
 }

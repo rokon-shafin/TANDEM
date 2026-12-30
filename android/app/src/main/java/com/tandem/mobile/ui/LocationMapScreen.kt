@@ -158,8 +158,7 @@ internal fun LocationMapScreen(state: AppState, vm: AppViewModel) {
                             localSelfAccuracy = if (location.hasAccuracy()) {
                                 location.accuracy.toDouble()
                             } else null
-                            localSelfAtMillis = if (location.time > 0L) location.time
-                            else System.currentTimeMillis()
+                            localSelfAtMillis = location.time.takeIf { it > 0L }
                         }
                     }
             }
@@ -390,7 +389,8 @@ internal fun LocationMapScreen(state: AppState, vm: AppViewModel) {
                 serverSelfRecordedAtMillis = state.liveLocations
                     .firstOrNull { it.userId == state.accountId }
                     ?.let { parseRecordedAtMillis(it.recordedAt) },
-                localRecordedAtMillis = localSelfAtMillis
+                localRecordedAtMillis = localSelfAtMillis,
+                nowMillis = nowMillis
             )
             val trail = if (trailVisible && selectedUserId != null &&
                 state.locationHistorySubjectId == selectedUserId
@@ -407,8 +407,11 @@ internal fun LocationMapScreen(state: AppState, vm: AppViewModel) {
                 // the animated point restarted the camera animation on
                 // every marker frame.
                 followPoint = if (follow && selectedUserId != null) {
-                    selected?.let { GeoPoint(it.latitude, it.longitude) }
-                        ?: localSelfPoint?.takeIf { selectedUserId == state.accountId }
+                    if (selectedUserId == state.accountId) {
+                        members.firstOrNull { it.userId == selectedUserId }?.point
+                    } else {
+                        selected?.let { GeoPoint(it.latitude, it.longitude) }
+                    }
                 } else {
                     null
                 },

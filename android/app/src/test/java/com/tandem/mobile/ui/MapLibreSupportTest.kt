@@ -173,4 +173,15 @@ class MapLibreSupportTest {
         )
         assertEquals(listOf(member), merged)
     }
+    @Test
+    fun oldLocalFixIsMarkedStale() {
+        val merged = withLocalSelfMarker(
+            members = emptyList(), accountId = 7L, displayName = "You",
+            localPoint = GeoPoint(23.8, 90.4), localAccuracyMeters = 10.0,
+            serverSelfRecordedAtMillis = null, localRecordedAtMillis = 1_000L,
+            nowMillis = 1_000L + LOCATION_STALE_MILLIS + 1
+        )
+        assertTrue(merged.single().stale)
+    }
+
 }

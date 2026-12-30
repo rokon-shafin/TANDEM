@@ -26,7 +26,9 @@ data class StoredWorkReminder(
     /** Owning account; 0 = legacy reminder stored before account binding. */
     val accountId: Long = 0L,
     val weeklyRule: WeeklyReminderRule? = null,
-    val occurrenceDate: String? = null
+    val occurrenceDate: String? = null,
+    val scheduledStartMillis: Long? = null,
+    val scheduledEndMillis: Long? = null
 )
 
 /** A reminder may only ever be shown to the account that created it. */
@@ -164,7 +166,9 @@ object WorkReminderScheduler {
                 vibrationEnabled = settings.vibrationEnabled,
                 accountId = currentAccountId(context),
                 weeklyRule = weeklyRule,
-                occurrenceDate = occurrenceDate
+                occurrenceDate = occurrenceDate,
+                scheduledStartMillis = startMillis,
+                scheduledEndMillis = endMillis
             )
         }
         if (scheduled.isNotEmpty()) {
@@ -409,7 +413,9 @@ object WorkReminderScheduler {
                     weeklyRule = item.optString("weeklyRule").takeIf { it.isNotBlank() }?.let {
                         runCatching { Gson().fromJson(it, WeeklyReminderRule::class.java) }.getOrNull()
                     },
-                    occurrenceDate = item.optString("occurrenceDate").takeIf { it.isNotBlank() }
+                    occurrenceDate = item.optString("occurrenceDate").takeIf { it.isNotBlank() },
+                    scheduledStartMillis = if (item.has("scheduledStartMillis") && !item.isNull("scheduledStartMillis")) item.getLong("scheduledStartMillis") else null,
+                    scheduledEndMillis = if (item.has("scheduledEndMillis") && !item.isNull("scheduledEndMillis")) item.getLong("scheduledEndMillis") else null
                 )
             }
         }.getOrDefault(emptyList())
@@ -424,6 +430,8 @@ object WorkReminderScheduler {
                     .put("title", reminder.title)
                     .put("phase", reminder.phase.name)
                     .put("triggerAtMillis", reminder.triggerAtMillis)
+                    .put("scheduledStartMillis", reminder.scheduledStartMillis ?: JSONObject.NULL)
+                    .put("scheduledEndMillis", reminder.scheduledEndMillis ?: JSONObject.NULL)
                     .put("beforeMinutes", reminder.beforeMinutes)
                     .put("soundChoice", reminder.soundChoice.name)
                     .put("vibrationEnabled", reminder.vibrationEnabled)

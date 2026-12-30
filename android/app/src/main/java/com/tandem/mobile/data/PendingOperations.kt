@@ -25,26 +25,63 @@ import java.util.concurrent.ConcurrentHashMap
  * embed a timestamp (notification snooze): a retry must send a byte-identical
  * body or the server treats the reused id as a different request.
  *
- * In-memory only: if the process dies after the server committed but before
- * the response arrived, the next launch mints a new id. That window is the
- * same one the rest of the client's retry behaviour already has.
+ * Persisted entries survive process recreation. Keys are digests of the
+ * action signature, so request contents are not stored in the ledger.
  */
 class PendingOperations(
     private val newId: () -> String = { UUID.randomUUID().toString() },
-    private val nowMillis: () -> Long = { System.currentTimeMillis() }
+    private val nowMillis: () -> Long = { System.currentTimeMillis() },
+    private val read: () -> Map<String, Pending> = { emptyMap() },
+    private val write: (Map<String, Pending>) -> Unit = {}
 ) {
     data class Pending(val operationId: String, val startedAtMillis: Long)
 
-    private val pending = ConcurrentHashMap<String, Pending>()
+    private val pending = read().toMutableMap()
 
-    /** The pending entry for [key], minting one on the first attempt. */
-    fun begin(key: String): Pending =
-        pending.computeIfAbsent(key) { Pending(newId(), nowMillis()) }
+    private fun digest(key: String): String =
+        java.security.MessageDigest.getInstance("SHA-256")
+            .digest(key.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it.toInt() and 0xff) }
 
-    /** Forgets [key] if it still holds [entry]; a newer action is left alone. */
-    fun finish(key: String, entry: Pending) {
-        pending.remove(key, entry)
+    private fun save() = write(pending.toMap())
+
+    /** The pending entry is persisted before the caller submits the action. */
+    @Synchronized
+    fun begin(key: String): Pending {
+        val now = nowMillis()
+        if (pending.entries.removeAll { now - it.value.startedAtMillis > RETENTION_MILLIS }) save()
+        val hashed = digest(key)
+        pending[hashed]?.let { return it }
+        val entry = Pending(newId(), now)
+        pending[hashed] = entry
+        try {
+            save()
+        } catch (failure: Exception) {
+            pending.remove(hashed)
+            throw failure
+        }
+        return entry
     }
 
+    @Synchronized
+    fun finish(key: String, entry: Pending) {
+        val hashed = digest(key)
+        if (pending[hashed] == entry) {
+            pending.remove(hashed)
+            try {
+                save()
+            } catch (failure: Exception) {
+                pending[hashed] = entry
+                throw failure
+            }
+        }
+    }
+
+    @Synchronized
     internal fun size(): Int = pending.size
+
+    companion object {
+        // Match the server's completed-operation retention window.
+        const val RETENTION_MILLIS = 7L * 24 * 60 * 60 * 1000
+    }
 }

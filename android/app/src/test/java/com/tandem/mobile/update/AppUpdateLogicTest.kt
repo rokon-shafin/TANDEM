@@ -198,4 +198,10 @@ class AppUpdateLogicTest {
         assertTrue(shouldNotifyOnce(offer, 142L))
         assertFalse(shouldNotifyOnce(UpdateOffer.None, null))
     }
+    @Test fun approvalIsADifferentNotificationFromPendingReview() {
+        val pending = UpdateOffer.PendingApproval(metadata(143L), null)
+        val approved = UpdateOffer.Approved(metadata(143L))
+        assertTrue(offerKind(pending) != offerKind(approved))
+    }
+
 }

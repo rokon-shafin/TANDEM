@@ -174,7 +174,8 @@ internal fun withLocalSelfMarker(
     localPoint: GeoPoint?,
     localAccuracyMeters: Double?,
     serverSelfRecordedAtMillis: Long?,
-    localRecordedAtMillis: Long?
+    localRecordedAtMillis: Long?,
+    nowMillis: Long = System.currentTimeMillis()
 ): List<MapMember> {
     if (accountId == null || localPoint == null) return members
     val serverSelf = members.firstOrNull { it.userId == accountId }
@@ -188,7 +189,7 @@ internal fun withLocalSelfMarker(
         displayName = displayName.ifBlank { "You" },
         point = localPoint,
         accuracyMeters = localAccuracyMeters,
-        stale = false
+        stale = isLocationStale(localRecordedAtMillis, nowMillis)
     )
     return if (serverSelf == null) listOf(local) + members
     else members.map { if (it.userId == accountId) local else it }

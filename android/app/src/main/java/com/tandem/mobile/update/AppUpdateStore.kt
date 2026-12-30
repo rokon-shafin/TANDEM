@@ -42,10 +42,16 @@ class AppUpdateStore(context: Context) {
             prefs.getLong(KEY_NOTIFIED_CODE, -1L).takeIf { it > 0 }
         } else null
 
-    fun markNotified(accountId: Long, versionCode: Long) {
+    fun lastNotifiedVersion(accountId: Long, offer: UpdateOffer): Long? =
+        lastNotifiedVersion(accountId)?.takeIf {
+            prefs.getString(KEY_NOTIFIED_KIND, "approved") == offerKind(offer)
+        }
+
+    fun markNotified(accountId: Long, versionCode: Long, offer: UpdateOffer) {
         prefs.edit()
             .putLong(KEY_NOTIFIED_ACCOUNT, accountId)
             .putLong(KEY_NOTIFIED_CODE, versionCode)
+            .putString(KEY_NOTIFIED_KIND, offerKind(offer))
             .apply()
     }
 
@@ -54,10 +60,16 @@ class AppUpdateStore(context: Context) {
             prefs.getLong(KEY_POPUP_CODE, -1L).takeIf { it > 0 }
         } else null
 
-    fun markPopupShown(accountId: Long, versionCode: Long) {
+    fun lastPopupVersion(accountId: Long, offer: UpdateOffer): Long? =
+        lastPopupVersion(accountId)?.takeIf {
+            prefs.getString(KEY_POPUP_KIND, "approved") == offerKind(offer)
+        }
+
+    fun markPopupShown(accountId: Long, versionCode: Long, offer: UpdateOffer) {
         prefs.edit()
             .putLong(KEY_POPUP_ACCOUNT, accountId)
             .putLong(KEY_POPUP_CODE, versionCode)
+            .putString(KEY_POPUP_KIND, offerKind(offer))
             .apply()
     }
 
@@ -122,6 +134,7 @@ class AppUpdateStore(context: Context) {
             .remove(KEY_SNOOZE_ACCOUNT).remove(KEY_SNOOZE_CODE).remove(KEY_SNOOZE_UNTIL)
             .remove(KEY_NOTIFIED_ACCOUNT).remove(KEY_NOTIFIED_CODE)
             .remove(KEY_POPUP_ACCOUNT).remove(KEY_POPUP_CODE)
+            .remove(KEY_POPUP_KIND).remove(KEY_NOTIFIED_KIND)
             .apply()
     }
 
@@ -133,6 +146,8 @@ class AppUpdateStore(context: Context) {
         const val KEY_SNOOZE_UNTIL = "snooze_until"
         const val KEY_NOTIFIED_ACCOUNT = "notified_account"
         const val KEY_NOTIFIED_CODE = "notified_code"
+        const val KEY_NOTIFIED_KIND = "notified_kind"
+        const val KEY_POPUP_KIND = "popup_kind"
         const val KEY_POPUP_ACCOUNT = "popup_account"
         const val KEY_POPUP_CODE = "popup_code"
         const val KEY_OFFER = "cached_offer"

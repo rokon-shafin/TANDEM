@@ -53,7 +53,7 @@ public class TaskApiController extends ApiController {
                 ? null : parseEnum(TaskRecord.Status.class, status, null, "status");
         String category = "";
         Page<TaskRecord> result = tasks.findVisiblePageTo(viewer.getId(), admin, statusFilter, category,
-                q == null ? "" : q.trim(), PageRequest.of(safePage, safeSize, Sort.by("deadline")));
+                q == null ? "" : q.trim(), PageRequest.of(safePage, safeSize, Sort.by("deadline", "id")));
 
         List<ApiDtos.TaskDto> items = result.getContent().stream().map(task -> dto(task, viewer)).toList();
         return new ApiDtos.PageDto<>(items, safePage, safeSize, result.getTotalElements(), result.getTotalPages());

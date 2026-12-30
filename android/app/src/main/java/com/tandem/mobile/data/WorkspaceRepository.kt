@@ -14,9 +14,8 @@ import java.io.IOException
 import java.util.concurrent.TimeUnit
 import java.util.UUID
 
-class WorkspaceRepository(private val api: TandemApi, private val vault: SessionTokenStore, private val cache: AccountCache, private val onSessionEnded: () -> Unit = {}) {
+class WorkspaceRepository(private val api: TandemApi, private val vault: SessionTokenStore, private val cache: AccountCache, private val pendingOperations: PendingOperations = PendingOperations(), private val onSessionEnded: () -> Unit = {}) {
     private val gson = Gson()
-    private val pendingOperations = PendingOperations()
 
     /**
      * True only while the account captured at request start is still the
@@ -186,6 +185,14 @@ class WorkspaceRepository(private val api: TandemApi, private val vault: Session
             },
         )
     }
+    // Alarm reconciliation requires a complete live snapshot. Cached reads
+    // may be partial and must never authorize cancellation of local alarms.
+    suspend fun tasksForReminderSync(page: Int): PageDto<TaskDto> =
+        api.tasks("", null, page.coerceAtLeast(0))
+
+    suspend fun plannerRangeForReminderSync(from: String, to: String): List<PlannerDto> =
+        api.plannerRange(from, to)
+
     suspend fun plannerRange(from: String, to: String): List<PlannerDto> {
         val account = vault.read()?.accountId
         return offlineFallback(

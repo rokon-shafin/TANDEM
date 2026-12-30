@@ -92,4 +92,20 @@ class ScheduleServiceAccountabilityTest {
 
         verify(accountability).scheduleForActivity(any(ScheduledActivity.class), eq(date));
     }
+    @Test
+    void rejectsOverlappingPlannerActivities() {
+        LocalDate date = LocalDate.of(2027, 1, 10);
+        ScheduledActivity existing = new ScheduledActivity(owner, "Existing", null, date,
+                LocalTime.of(9, 0), LocalTime.of(10, 0), false, "Work",
+                TaskRecord.Priority.MEDIUM, null, null, null,
+                ScheduledActivity.Recurrence.NONE, null, null, ScheduledActivity.NO_REMINDER);
+        when(activities.findAllForOwner(owner.getId())).thenReturn(java.util.List.of(existing));
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class, () ->
+                service.create(owner, "Overlap", null, date, LocalTime.of(9, 30),
+                        LocalTime.of(10, 30), false, "Work", TaskRecord.Priority.MEDIUM,
+                        null, null, null, ScheduledActivity.Recurrence.NONE, null, null,
+                        ScheduledActivity.NO_REMINDER));
+        verify(activities, never()).save(any(ScheduledActivity.class));
+    }
+
 }

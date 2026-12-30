@@ -142,10 +142,10 @@ class AppUpdateController(
                 // approved build is discovered (not only on the daily
                 // background check). The popup below is separate.
                 offerVersionCode(resolved)?.let { code ->
-                    if (shouldNotifyOnce(resolved, store.lastNotifiedVersion(accountId)) &&
+                    if (shouldNotifyOnce(resolved, store.lastNotifiedVersion(accountId, resolved)) &&
                         AppUpdateNotifier.notify(appContext, resolved)
                     ) {
-                        store.markNotified(accountId, code)
+                        store.markNotified(accountId, code, resolved)
                     }
                 }
                 if ((forceDialog || manual) && resolved != UpdateOffer.None &&
@@ -154,15 +154,15 @@ class AppUpdateController(
                     // Explicit user action: always show. This also counts
                     // as the one popup for this version.
                     dialogVisible = true
-                    offerVersionCode(resolved)?.let { store.markPopupShown(accountId, it) }
+                    offerVersionCode(resolved)?.let { store.markPopupShown(accountId, it, resolved) }
                 } else if (shouldShowPopupOnce(
-                        resolved, store.lastPopupVersion(accountId),
+                        resolved, store.lastPopupVersion(accountId, resolved),
                         snooze?.first, snooze?.second ?: 0L,
                         System.currentTimeMillis()
                     )
                 ) {
                     dialogVisible = true
-                    offerVersionCode(resolved)?.let { store.markPopupShown(accountId, it) }
+                    offerVersionCode(resolved)?.let { store.markPopupShown(accountId, it, resolved) }
                 } else if (manual) {
                     message = when (resolved) {
                         is UpdateOffer.Approved, is UpdateOffer.PendingApproval ->

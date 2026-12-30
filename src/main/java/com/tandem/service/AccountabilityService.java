@@ -128,6 +128,23 @@ public class AccountabilityService {
         }
     }
 
+    @Transactional
+    public void activityReopened(ScheduledActivity activity, LocalDate date,
+                                 ScheduledActivity.Status previous) {
+        var found = blocks.findBySourceActivityIdAndBlockDate(activity.getId(), date);
+        if (found.isEmpty()) return;
+        AccountabilityBlock block = found.get();
+        boolean matching = previous == ScheduledActivity.Status.COMPLETED
+                && block.getState() == AccountabilityBlock.State.COMPLETED
+                || previous == ScheduledActivity.Status.SKIPPED
+                && block.getState() == AccountabilityBlock.State.CANCELLED;
+        if (!matching) return;
+        String before = block.getState().name();
+        block.reopen();
+        blocks.save(block);
+        record(block, "REOPENED", null, before, block.getState().name());
+    }
+
     private boolean pending(AccountabilityBlock block) {
         return block.getState() == AccountabilityBlock.State.SCHEDULED
                 || block.getState() == AccountabilityBlock.State.IN_PROGRESS

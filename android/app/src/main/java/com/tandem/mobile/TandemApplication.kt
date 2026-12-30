@@ -1,5 +1,7 @@
 package com.tandem.mobile
 
+import com.tandem.mobile.data.persistentPendingOperations
+
 import android.app.Application
 import androidx.room.Room
 import com.google.gson.Gson
@@ -37,7 +39,8 @@ class TandemApplication : Application() {
         val db = Room.databaseBuilder(this, TandemCacheDatabase::class.java, "tandem-cache.db").build()
         repository = WorkspaceRepository(
             ApiClient.create(BuildConfig.API_BASE_URL, tokens) { WorkReminderScheduler.cancelAll(this) },
-            tokens, AccountCache(db.cache(), Gson(), db)
+            tokens, AccountCache(db.cache(), Gson(), db),
+            persistentPendingOperations(this)
         ) { WorkReminderScheduler.cancelAll(this) }
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             // Isolated: a completion-ledger failure must not block work-alarm restore.

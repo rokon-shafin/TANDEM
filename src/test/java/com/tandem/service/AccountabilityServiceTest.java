@@ -341,4 +341,30 @@ class AccountabilityServiceTest {
         if (state == AccountabilityBlock.State.CANCELLED) block.cancel();
         return block;
     }
+    @Test
+    void reopeningPlannerOccurrenceClearsItsCompletedOutcome() {
+        AccountabilityBlock block = blockIn(AccountabilityBlock.State.SCHEDULED);
+        block.respond(AccountabilityBlock.Outcome.COMPLETED, Instant.now());
+        ScheduledActivity activity = org.mockito.Mockito.mock(ScheduledActivity.class);
+        when(activity.getId()).thenReturn(7L);
+        LocalDate date = LocalDate.of(2027, 1, 10);
+        when(blocks.findBySourceActivityIdAndBlockDate(7L, date)).thenReturn(Optional.of(block));
+        service.activityReopened(activity, date, ScheduledActivity.Status.COMPLETED);
+        assertEquals(AccountabilityBlock.State.SCHEDULED, block.getState());
+        assertEquals(null, block.getOutcome());
+        assertEquals(null, block.getRespondedAt());
+    }
+
+    @Test
+    void reopeningDoesNotEraseAnIndependentOutcome() {
+        AccountabilityBlock block = blockIn(AccountabilityBlock.State.SCHEDULED);
+        block.respond(AccountabilityBlock.Outcome.PARTIALLY_COMPLETED, Instant.now());
+        ScheduledActivity activity = org.mockito.Mockito.mock(ScheduledActivity.class);
+        when(activity.getId()).thenReturn(7L);
+        LocalDate date = LocalDate.of(2027, 1, 10);
+        when(blocks.findBySourceActivityIdAndBlockDate(7L, date)).thenReturn(Optional.of(block));
+        service.activityReopened(activity, date, ScheduledActivity.Status.COMPLETED);
+        assertEquals(AccountabilityBlock.State.PARTIALLY_COMPLETED, block.getState());
+    }
+
 }

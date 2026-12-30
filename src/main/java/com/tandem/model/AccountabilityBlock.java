@@ -87,6 +87,14 @@ public class AccountabilityBlock {
     }
     public void cancel() { state = State.CANCELLED; }
 
+    /** Reopen a source occurrence without retaining its previous outcome. */
+    public void reopen() {
+        state = State.SCHEDULED;
+        outcome = null;
+        respondedAt = null;
+        responseDeadline = null;
+    }
+
     public void setBlockKeyForCreation(String blockKey) { this.blockKey = blockKey; }
     public void setOwnerForCreation(UserAccount owner) { this.owner = owner; }
     public void setBlockDateForCreation(LocalDate blockDate) { this.blockDate = blockDate; }

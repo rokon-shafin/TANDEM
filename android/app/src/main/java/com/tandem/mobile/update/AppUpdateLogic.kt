@@ -129,6 +129,13 @@ fun shouldShowPopupOnce(
     return true
 }
 
+/** A build can move from pending review to approved without changing its version. */
+fun offerKind(offer: UpdateOffer): String? = when (offer) {
+    is UpdateOffer.Approved -> "approved"
+    is UpdateOffer.PendingApproval -> "pending"
+    else -> null
+}
+
 /** System notification once per version, separate from the popup. */
 fun shouldNotifyOnce(offer: UpdateOffer, lastNotifiedVersionCode: Long?): Boolean {
     val code = offerVersionCode(offer) ?: return false

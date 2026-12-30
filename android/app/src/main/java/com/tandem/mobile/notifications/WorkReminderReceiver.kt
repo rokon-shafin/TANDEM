@@ -74,7 +74,9 @@ class WorkReminderReceiver : BroadcastReceiver() {
                     weeklyRule = intent.getStringExtra(EXTRA_WEEKLY_RULE)?.let {
                         runCatching { com.google.gson.Gson().fromJson(it, WeeklyReminderRule::class.java) }.getOrNull()
                     },
-                    occurrenceDate = intent.getStringExtra(EXTRA_OCCURRENCE_DATE)
+                    occurrenceDate = intent.getStringExtra(EXTRA_OCCURRENCE_DATE),
+                    scheduledStartMillis = if (intent.hasExtra(EXTRA_SCHEDULED_START)) intent.getLongExtra(EXTRA_SCHEDULED_START, 0L) else null,
+                    scheduledEndMillis = if (intent.hasExtra(EXTRA_SCHEDULED_END)) intent.getLongExtra(EXTRA_SCHEDULED_END, 0L) else null
                 )
                 val rule = reminder.weeklyRule
                 if (rule != null && WorkReminderScheduler.weeklyRule(context, rule.seriesKey) != rule) return
@@ -252,6 +254,8 @@ class WorkReminderReceiver : BroadcastReceiver() {
             putExtra(EXTRA_BEFORE_MINUTES, reminder.beforeMinutes)
             putExtra(EXTRA_WEEKLY_RULE, reminder.weeklyRule?.let { com.google.gson.Gson().toJson(it) })
             putExtra(EXTRA_OCCURRENCE_DATE, reminder.occurrenceDate)
+            reminder.scheduledStartMillis?.let { putExtra(EXTRA_SCHEDULED_START, it) }
+            reminder.scheduledEndMillis?.let { putExtra(EXTRA_SCHEDULED_END, it) }
             putExtra(EXTRA_SOUND, reminder.soundChoice.name)
             putExtra(EXTRA_VIBRATION, reminder.vibrationEnabled)
         },
@@ -261,6 +265,8 @@ class WorkReminderReceiver : BroadcastReceiver() {
     companion object {
         const val ACTION_RETRY_COMPLETION = "com.tandem.mobile.WORK_REMINDER_RETRY_COMPLETION"
         const val EXTRA_OPERATION_ID = "work_reminder_operation_id"
+        const val EXTRA_SCHEDULED_START = "work_reminder_scheduled_start"
+        const val EXTRA_SCHEDULED_END = "work_reminder_scheduled_end"
         const val ACTION_FIRE = "com.tandem.mobile.WORK_REMINDER_FIRE"
         const val ACTION_SNOOZE = "com.tandem.mobile.WORK_REMINDER_SNOOZE"
         const val ACTION_DONE = "com.tandem.mobile.WORK_REMINDER_DONE"

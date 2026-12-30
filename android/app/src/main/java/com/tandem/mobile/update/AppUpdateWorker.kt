@@ -59,11 +59,11 @@ class AppUpdateWorker(context: Context, params: WorkerParameters) :
                 System.currentTimeMillis(), manual = false
             )
             if (!prompt) return Result.success()
-            if (!shouldNotifyOnce(offer, store.lastNotifiedVersion(session.accountId))) {
+            if (!shouldNotifyOnce(offer, store.lastNotifiedVersion(session.accountId, offer))) {
                 return Result.success()
             }
             if (AppUpdateNotifier.notify(applicationContext, offer)) {
-                store.markNotified(session.accountId, code)
+                store.markNotified(session.accountId, code, offer)
             }
             Result.success()
         } catch (_: java.io.IOException) {

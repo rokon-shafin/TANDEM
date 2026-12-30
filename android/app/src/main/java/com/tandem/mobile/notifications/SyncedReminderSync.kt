@@ -44,14 +44,14 @@ internal data class SyncedWorkItem(
     val startMillis: Long,
     val endMillis: Long?,
     val occurrenceDate: String,
-    /** Server-stored before-offset for planner items; -1 = use defaults. */
+    /** Server-stored before-offset for planner items; -1 = off. */
     val reminderMinutes: Int = -1
 )
 
 internal fun syncedTaskItems(
     tasks: List<TaskDto>, accountId: Long, zone: ZoneId
 ): List<SyncedWorkItem> = tasks.asSequence()
-    .filter { it.ownerId == accountId && it.status != "COMPLETED" }
+    .filter { it.ownerId == accountId && it.status in setOf("PENDING", "IN_PROGRESS") }
     .mapNotNull { task ->
         val deadline = task.deadline?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
         val date = runCatching { LocalDate.parse(deadline.take(10)) }.getOrNull()
@@ -75,7 +75,7 @@ internal fun syncedTaskItems(
 internal fun syncedPlannerItems(
     planner: List<PlannerDto>, accountId: Long, zone: ZoneId, nowMillis: Long
 ): List<SyncedWorkItem> = planner.asSequence()
-    .filter { it.ownerId == accountId && it.status != "COMPLETED" }
+    .filter { it.ownerId == accountId && it.status in setOf("PENDING", "IN_PROGRESS") && it.reminderMinutes >= 0 }
     .mapNotNull { item ->
         val date = runCatching { LocalDate.parse(item.date.take(10)) }.getOrNull()
             ?: return@mapNotNull null
@@ -139,17 +139,13 @@ internal fun syncedItemAlreadyScheduled(
             it.occurrenceDate != null && it.occurrenceDate != item.occurrenceDate
         }
     ) return false
-    val slack = 12L * 60 * 60 * 1000
-    return existing.all { reminder ->
-        when (reminder.phase) {
-            WorkReminderPhase.BEFORE ->
-                reminder.triggerAtMillis < item.startMillis + slack &&
-                    reminder.triggerAtMillis >= item.startMillis - 25L * 60 * 60 * 1000
-            WorkReminderPhase.AT_START ->
-                kotlin.math.abs(reminder.triggerAtMillis - item.startMillis) <= slack
-            WorkReminderPhase.AFTER -> item.endMillis != null &&
-                kotlin.math.abs(reminder.triggerAtMillis - item.endMillis) <= slack
-        }
+    // Trigger times may include quiet-hour delays or snoozes. Compare the
+    // original schedule anchors instead of guessing from the delivery time.
+    return existing.all {
+        it.scheduledStartMillis == item.startMillis &&
+            it.scheduledEndMillis == item.endMillis &&
+            (it.phase != WorkReminderPhase.BEFORE || item.reminderMinutes < 0 ||
+                (item.reminderMinutes > 0 && it.beforeMinutes == item.reminderMinutes))
     }
 }
 
@@ -162,9 +158,10 @@ internal fun syncedSettingsFor(
     if (existing.isEmpty()) {
         val settings = if (item.reminderMinutes >= 0) {
             defaults.settings.copy(
-                beforeEnabled = true,
+                beforeEnabled = item.reminderMinutes > 0,
                 beforeMinutes = item.reminderMinutes.takeIf { it > 0 }
-                    ?: defaults.settings.beforeMinutes
+                    ?: defaults.settings.beforeMinutes,
+                atStartEnabled = if (item.reminderMinutes == 0) true else defaults.settings.atStartEnabled
             )
         } else {
             defaults.settings
@@ -173,9 +170,11 @@ internal fun syncedSettingsFor(
     }
     val first = existing.first()
     return WorkReminderSettings(
-        beforeEnabled = existing.any { it.phase == WorkReminderPhase.BEFORE },
-        beforeMinutes = first.beforeMinutes,
-        atStartEnabled = existing.any { it.phase == WorkReminderPhase.AT_START },
+        beforeEnabled = if (item.reminderMinutes >= 0) item.reminderMinutes > 0
+            else existing.any { it.phase == WorkReminderPhase.BEFORE },
+        beforeMinutes = item.reminderMinutes.takeIf { it > 0 } ?: first.beforeMinutes,
+        atStartEnabled = item.reminderMinutes == 0 ||
+            existing.any { it.phase == WorkReminderPhase.AT_START },
         afterEnabled = existing.any { it.phase == WorkReminderPhase.AFTER },
         vibrationEnabled = first.vibrationEnabled,
         ringEvenOnSilent = defaults.settings.ringEvenOnSilent
@@ -276,10 +275,17 @@ class SyncedReminderSyncWorker(
         // touch another account's alarms after a mid-sync account switch.
         try {
             val tasks = mutableListOf<TaskDto>()
-            for (page in 0..19) {
-                val result = app.repository.tasks(page = page)
+            var page = 0
+            while (true) {
+                val result = app.repository.tasksForReminderSync(page)
                 tasks += result.items
-                if (page + 1 >= result.totalPages || result.items.isEmpty()) break
+                if (page + 1 >= result.totalPages) break
+                // Never reconcile a truncated snapshot. The guard also
+                // prevents a malformed pagination response looping forever.
+                if (result.items.isEmpty() || page >= 10_000) {
+                    throw java.io.IOException("Incomplete task snapshot")
+                }
+                page++
             }
             if (app.tokens.read()?.accountId == accountId) {
                 reconcileSyncedItems(
@@ -295,7 +301,7 @@ class SyncedReminderSyncWorker(
 
         try {
             val today = LocalDate.now(zone)
-            val planner = app.repository.plannerRange(
+            val planner = app.repository.plannerRangeForReminderSync(
                 today.toString(), today.plusDays(SYNCED_PLANNER_WINDOW_DAYS).toString()
             )
             if (app.tokens.read()?.accountId == accountId) {
