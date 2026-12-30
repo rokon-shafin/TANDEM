@@ -57,6 +57,12 @@ private class TandemMapState {
     var trail: List<GeoPoint> = emptyList()
     var followPoint: GeoPoint? = null
     var recenterSignal: Int = 0
+    var darkStyle: Boolean = false
+    var zoomSignal: Int = 0
+    var styleReloadSignal: Int = 0
+    var loadedStyleUrl: String? = null
+    var lastZoomSignal: Int = 0
+    var lastStyleReloadSignal: Int = 0
     val imageIds = mutableSetOf<String>()
     var lastFollowPoint: GeoPoint? = null
     var lastRecenterSignal: Int = 0
@@ -126,20 +132,29 @@ internal fun TandemMapView(
     recenterSignal: Int,
     onMarkerClick: (Long) -> Unit,
     onUserDrag: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    darkStyle: Boolean = false,
+    zoomSignal: Int = 0,
+    styleReloadSignal: Int = 0,
+    onStyleLoaded: () -> Unit = {},
+    onStyleError: (String) -> Unit = {}
 ) {
     val context = LocalContext.current
     val state = remember { TandemMapState() }
     val currentOnMarkerClick by rememberUpdatedState(onMarkerClick)
     val currentOnUserDrag by rememberUpdatedState(onUserDrag)
+    val currentOnStyleLoaded by rememberUpdatedState(onStyleLoaded)
+    val currentOnStyleError by rememberUpdatedState(onStyleError)
     val lifecycleOwner = LocalLifecycleOwner.current
     val mapViewRef = remember { arrayOfNulls<MapView>(1) }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
+                Lifecycle.Event.ON_START -> mapViewRef[0]?.onStart()
                 Lifecycle.Event.ON_RESUME -> mapViewRef[0]?.onResume()
                 Lifecycle.Event.ON_PAUSE -> mapViewRef[0]?.onPause()
+                Lifecycle.Event.ON_STOP -> mapViewRef[0]?.onStop()
                 else -> Unit
             }
         }
@@ -159,6 +174,7 @@ internal fun TandemMapView(
         AndroidView(
             modifier = Modifier.matchParentSize(),
             factory = { ctx ->
+                state.darkStyle = darkStyle
                 MapLibre.getInstance(ctx)
                 MapView(ctx).apply {
                     mapViewRef[0] = this
@@ -168,8 +184,17 @@ internal fun TandemMapView(
                     getMapAsync { map ->
                         state.map = map
                         map.uiSettings.isCompassEnabled = false
-                        map.uiSettings.isAttributionEnabled = true
-                        map.uiSettings.isLogoEnabled = true
+                        // Attribution is the small credit line drawn by this
+                        // composable; MapLibre's own attribution + logo on
+                        // top of it covered the map corner.
+                        map.uiSettings.isAttributionEnabled = false
+                        map.uiSettings.isLogoEnabled = false
+                        map.uiSettings.isRotateGesturesEnabled = false
+                        map.setMinZoomPreference(3.0)
+                        map.setMaxZoomPreference(19.0)
+                        map.addOnDidFailLoadingMapListener { message ->
+                            currentOnStyleError(message ?: "Map style failed to load")
+                        }
                         map.cameraPosition = CameraPosition.Builder()
                             .target(LatLng(23.8103, 90.4125))
                             .zoom(13.0)
@@ -200,10 +225,8 @@ internal fun TandemMapView(
                                 false
                             }
                         }
-                        map.setStyle(TANDEM_MAP_STYLE_URL) { style ->
-                            installLayers(style)
-                            state.styleLoaded = true
-                            syncMap(ctx, state)
+                        loadStyle(ctx, state, map) {
+                            currentOnStyleLoaded()
                         }
                     }
                 }
@@ -214,7 +237,21 @@ internal fun TandemMapView(
                 state.trail = trail
                 state.followPoint = followPoint
                 state.recenterSignal = recenterSignal
-                if (state.styleLoaded) syncMap(context, state)
+                state.darkStyle = darkStyle
+                state.zoomSignal = zoomSignal
+                state.styleReloadSignal = styleReloadSignal
+                val map = state.map
+                if (map != null) {
+                    val wantedStyle = tandemMapStyleUrl(darkStyle)
+                    if (state.loadedStyleUrl != wantedStyle ||
+                        state.styleReloadSignal != state.lastStyleReloadSignal
+                    ) {
+                        state.lastStyleReloadSignal = state.styleReloadSignal
+                        loadStyle(context, state, map) { currentOnStyleLoaded() }
+                    } else if (state.styleLoaded) {
+                        syncMap(context, state)
+                    }
+                }
             }
         )
         Text(
@@ -222,8 +259,8 @@ internal fun TandemMapView(
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier
-                .align(Alignment.BottomStart)
-                .padding(8.dp)
+                .align(Alignment.BottomEnd)
+                .padding(end = 8.dp, bottom = 8.dp)
                 .clip(RoundedCornerShape(8.dp))
                 .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.82f))
                 .padding(horizontal = 7.dp, vertical = 3.dp)
@@ -231,7 +268,54 @@ internal fun TandemMapView(
     }
 }
 
-private fun installLayers(style: Style) {
+private fun loadStyle(
+    context: android.content.Context,
+    state: TandemMapState,
+    map: MapLibreMap,
+    onLoaded: () -> Unit
+) {
+    val styleUrl = tandemMapStyleUrl(state.darkStyle)
+    state.loadedStyleUrl = styleUrl
+    state.styleLoaded = false
+    // A fresh style discards our sources, layers and marker images.
+    state.imageIds.clear()
+    map.setStyle(styleUrl) { style ->
+        declutterBasemapLabels(style)
+        installLayers(style, state.darkStyle)
+        state.styleLoaded = true
+        syncMap(context, state)
+        onLoaded()
+    }
+}
+
+/**
+ * One Latin/English label line, decluttered by zoom. The stock style stacks
+ * Latin over non-Latin names and shows POI/minor-road labels early; on a
+ * phone that is the "broken, overlapping names" members reported.
+ */
+private fun declutterBasemapLabels(style: Style) {
+    val latinName = Expression.coalesce(
+        Expression.get("name_en"),
+        Expression.get("name:latin"),
+        Expression.get("name")
+    )
+    style.layers.forEach { layer ->
+        if (layer !is SymbolLayer || !isBasemapLabelLayer(layer.id)) return@forEach
+        runCatching {
+            declutteredLabelMinZoom(layer.id, layer.minZoom)?.let { layer.minZoom = it }
+            layer.setProperties(
+                PropertyFactory.textField(latinName),
+                PropertyFactory.textPadding(4f),
+                PropertyFactory.textAllowOverlap(false),
+                PropertyFactory.textIgnorePlacement(false),
+                PropertyFactory.textOptional(true),
+                PropertyFactory.symbolSpacing(320f)
+            )
+        }
+    }
+}
+
+private fun installLayers(style: Style, darkStyle: Boolean) {
     style.addSource(GeoJsonSource(ACCURACY_SOURCE))
     style.addSource(GeoJsonSource(TRAIL_SOURCE))
     style.addSource(GeoJsonSource(MEMBERS_SOURCE))
@@ -260,7 +344,24 @@ private fun installLayers(style: Style) {
             PropertyFactory.iconImage(Expression.get("icon")),
             PropertyFactory.iconAnchor(Property.ICON_ANCHOR_CENTER),
             PropertyFactory.iconAllowOverlap(true),
-            PropertyFactory.iconIgnorePlacement(true)
+            PropertyFactory.iconIgnorePlacement(true),
+            // Name under the pin, as in the approved preview. Optional and
+            // collision-aware so names never stack on each other.
+            PropertyFactory.textField(Expression.get("name")),
+            PropertyFactory.textAnchor(Property.TEXT_ANCHOR_TOP),
+            PropertyFactory.textOffset(arrayOf(0f, 1.5f)),
+            PropertyFactory.textSize(12f),
+            PropertyFactory.textColor(
+                if (darkStyle) 0xFFFFFFFF.toInt() else 0xFF1B2430.toInt()
+            ),
+            PropertyFactory.textHaloColor(
+                if (darkStyle) 0xFF10151D.toInt() else 0xFFFFFFFF.toInt()
+            ),
+            PropertyFactory.textHaloWidth(1.4f),
+            PropertyFactory.textAllowOverlap(false),
+            PropertyFactory.textIgnorePlacement(false),
+            PropertyFactory.textOptional(true),
+            PropertyFactory.textPadding(3f)
         )
     )
 }
@@ -320,6 +421,13 @@ private fun syncMap(context: android.content.Context, state: TandemMapState) {
         map.moveCamera(
             CameraUpdateFactory.newLatLng(LatLng(followPoint.latitude, followPoint.longitude))
         )
+    }
+    if (state.zoomSignal != state.lastZoomSignal) {
+        val steps = state.zoomSignal - state.lastZoomSignal
+        state.lastZoomSignal = state.zoomSignal
+        runCatching {
+            map.animateCamera(CameraUpdateFactory.zoomBy(steps.toDouble()), 300)
+        }
     }
     if (state.recenterSignal != state.lastRecenterSignal) {
         state.lastRecenterSignal = state.recenterSignal

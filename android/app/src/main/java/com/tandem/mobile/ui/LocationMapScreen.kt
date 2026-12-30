@@ -9,6 +9,7 @@ import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -32,6 +33,8 @@ import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.Navigation
 import androidx.compose.material.icons.filled.NotificationsNone
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -138,6 +141,17 @@ internal fun LocationMapScreen(state: AppState, vm: AppViewModel) {
     var recenterSignal by remember { mutableIntStateOf(0) }
     var onboardingOpen by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
+    var trailVisible by rememberSaveable { mutableStateOf(true) }
+    var zoomSignal by remember { mutableIntStateOf(0) }
+    var styleReloadSignal by remember { mutableIntStateOf(0) }
+    var mapStyleError by remember { mutableStateOf<String?>(null) }
+    var mapStyleLoaded by remember { mutableStateOf(false) }
+    val systemDark = isSystemInDarkTheme()
+    val darkMap = when (state.deviceAppearance.theme.uppercase()) {
+        "DARK", "GRADIENT" -> true
+        "SYSTEM" -> systemDark
+        else -> false
+    }
 
     // If a background start was refused earlier, retry while the user is
     // looking at this screen and consent + permission both hold. start()
@@ -304,7 +318,7 @@ internal fun LocationMapScreen(state: AppState, vm: AppViewModel) {
         // Live map first, as in the preview: 320dp, 20dp corners, hairline,
         // live pill top-left, follow/recenter controls top-right.
         Box(
-            Modifier.fillMaxWidth().height(320.dp)
+            Modifier.fillMaxWidth().height(520.dp)
                 .clip(RoundedCornerShape(TandemRadii.hero))
                 .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(TandemRadii.hero))
         ) {
@@ -317,7 +331,7 @@ internal fun LocationMapScreen(state: AppState, vm: AppViewModel) {
                     stale = isLocationStale(parseRecordedAtMillis(dto.recordedAt), nowMillis)
                 )
             }
-            val trail = if (selectedUserId != null &&
+            val trail = if (trailVisible && selectedUserId != null &&
                 state.locationHistorySubjectId == selectedUserId
             ) {
                 simplifyTrail(state.locationHistory.map { GeoPoint(it.latitude, it.longitude) })
@@ -342,7 +356,15 @@ internal fun LocationMapScreen(state: AppState, vm: AppViewModel) {
                     follow = true
                 },
                 onUserDrag = { if (follow) follow = false },
-                modifier = Modifier.fillMaxSize()
+                modifier = Modifier.fillMaxSize(),
+                darkStyle = darkMap,
+                zoomSignal = zoomSignal,
+                styleReloadSignal = styleReloadSignal,
+                onStyleLoaded = {
+                    mapStyleLoaded = true
+                    mapStyleError = null
+                },
+                onStyleError = { mapStyleError = it }
             )
             Surface(
                 shape = RoundedCornerShape(TandemRadii.pill),
@@ -362,10 +384,23 @@ internal fun LocationMapScreen(state: AppState, vm: AppViewModel) {
                         )
                     )
                     Text(
-                        if (freshestMillis == null) {
-                            "No live points yet"
-                        } else {
-                            "Live · updated ${lastSeenLabel(freshestMillis, nowMillis).lowercase()}"
+                        buildString {
+                            append(
+                                if (freshestMillis == null) {
+                                    "No live points yet"
+                                } else {
+                                    "Live · updated " +
+                                        lastSeenLabel(freshestMillis, nowMillis).lowercase()
+                                }
+                            )
+                            append(" · ")
+                            append(
+                                when {
+                                    sharingOn && hasForeground -> "Sharing on"
+                                    sharingOn -> "Sharing on · permission needed"
+                                    else -> "Sharing paused"
+                                }
+                            )
                         },
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.ExtraBold
@@ -376,6 +411,29 @@ internal fun LocationMapScreen(state: AppState, vm: AppViewModel) {
                 Modifier.align(Alignment.TopEnd).padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                listOf(
+                    Icons.Default.Add to "Zoom in",
+                    Icons.Default.Remove to "Zoom out"
+                ).forEach { (icon, description) ->
+                    Surface(
+                        shape = RoundedCornerShape(TandemRadii.iconButton),
+                        color = MaterialTheme.colorScheme.surface,
+                        border = androidx.compose.foundation.BorderStroke(
+                            1.dp,
+                            MaterialTheme.colorScheme.outlineVariant
+                        ),
+                        shadowElevation = 4.dp
+                    ) {
+                        IconButton(
+                            onClick = {
+                                zoomSignal += if (description == "Zoom in") 1 else -1
+                            },
+                            modifier = Modifier.size(spacing.minTouchTarget)
+                        ) {
+                            Icon(icon, contentDescription = description)
+                        }
+                    }
+                }
                 Surface(
                     shape = RoundedCornerShape(TandemRadii.iconButton),
                     color = if (follow && selectedUserId != null) {
@@ -429,7 +487,139 @@ internal fun LocationMapScreen(state: AppState, vm: AppViewModel) {
                     }
                 }
             }
-            if (state.liveLocations.isEmpty()) {
+            if (mapStyleError != null) {
+                Surface(
+                    shape = RoundedCornerShape(TandemRadii.card),
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.95f),
+                    shadowElevation = 6.dp,
+                    modifier = Modifier.align(Alignment.Center).padding(24.dp)
+                ) {
+                    Column(
+                        Modifier.padding(spacing.cardPadding),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            "Map could not load",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            "The free map style or tiles did not load " +
+                                "(${mapStyleError}). Check the connection and retry; " +
+                                "sharing itself is unaffected.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Button(onClick = {
+                            mapStyleError = null
+                            mapStyleLoaded = false
+                            styleReloadSignal++
+                        }) { Text("Retry map") }
+                    }
+                }
+            } else if (!mapStyleLoaded) {
+                Surface(
+                    shape = RoundedCornerShape(TandemRadii.pill),
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+                    modifier = Modifier.align(Alignment.Center)
+                ) {
+                    Text(
+                        "Loading map…",
+                        style = MaterialTheme.typography.labelLarge,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp)
+                    )
+                }
+            }
+            selected?.let { member ->
+                val recordedAt = parseRecordedAtMillis(member.recordedAt)
+                Surface(
+                    shape = RoundedCornerShape(TandemRadii.card),
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.97f),
+                    shadowElevation = 6.dp,
+                    modifier = Modifier.align(Alignment.BottomStart)
+                        .fillMaxWidth()
+                        .padding(start = 12.dp, end = 12.dp, bottom = 34.dp)
+                ) {
+                    Column(
+                        Modifier.padding(spacing.cardPadding),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Box(
+                                Modifier.size(spacing.iconTile)
+                                    .clip(RoundedCornerShape(TandemRadii.iconTile))
+                                    .background(MaterialTheme.colorScheme.primaryContainer),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    markerInitials(member.safeName()),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+                            }
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    member.safeName() +
+                                        if (member.userId == state.accountId) " (you)" else "",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    buildString {
+                                        append(lastSeenLabel(recordedAt, nowMillis))
+                                        member.accuracyMeters?.let {
+                                            append(" · ±${it.toInt()} m accuracy")
+                                        }
+                                        member.batteryPercent?.let {
+                                            append(" · battery $it%")
+                                        }
+                                        append(
+                                            if (isLocationStale(recordedAt, nowMillis)) {
+                                                " · not live"
+                                            } else {
+                                                " · live"
+                                            }
+                                        )
+                                    },
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Button(
+                                onClick = {
+                                    openDirections(
+                                        context,
+                                        member.latitude,
+                                        member.longitude,
+                                        member.safeName()
+                                    )
+                                },
+                                modifier = Modifier.weight(1f)
+                                    .heightIn(min = spacing.minTouchTarget)
+                            ) { Text("Directions") }
+                            OutlinedButton(
+                                onClick = { trailVisible = !trailVisible },
+                                modifier = Modifier.weight(1f)
+                                    .heightIn(min = spacing.minTouchTarget)
+                            ) {
+                                Text(if (trailVisible) "Trail: on" else "Trail: off")
+                            }
+                        }
+                    }
+                }
+            }
+            if (state.liveLocations.isEmpty() && mapStyleError == null) {
                 Surface(
                     shape = RoundedCornerShape(TandemRadii.card),
                     color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
