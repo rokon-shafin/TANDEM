@@ -67,7 +67,14 @@ private class TandemMapState {
     val imageIds = mutableSetOf<String>()
     var lastFollowPoint: GeoPoint? = null
     var lastRecenterSignal: Int = 0
-    var fittedOnce: Boolean = false
+    var fittedMemberIds: Set<Long> = emptySet()
+    var userMovedCamera: Boolean = false
+    var lastMembersGeoJson: String? = null
+    var lastTrailGeoJson: String? = null
+    var lastAccuracyGeoJson: String? = null
+    var lastLoggedMemberCount: Int = -1
+    var mapViewWidthPx: Int = 0
+    var mapViewHeightPx: Int = 0
 }
 
 private val markerPalette = listOf(
@@ -208,6 +215,7 @@ internal fun TandemMapView(
                             .build()
                         map.addOnMoveListener(object : MapLibreMap.OnMoveListener {
                             override fun onMoveBegin(detector: org.maplibre.android.gestures.MoveGestureDetector) {
+                                state.userMovedCamera = true
                                 currentOnUserDrag()
                             }
 
@@ -222,7 +230,7 @@ internal fun TandemMapView(
                                 screenPoint.x + TAP_RADIUS_PX,
                                 screenPoint.y + TAP_RADIUS_PX
                             )
-                            val feature = map.queryRenderedFeatures(tapBox, MARKERS_LAYER)
+                            val feature = map.queryRenderedFeatures(tapBox, MARKERS_LAYER, MARKER_DOTS_LAYER)
                                 .firstOrNull()
                             val userId = feature?.getNumberProperty("userId")?.toLong()
                             if (userId != null) {
@@ -238,7 +246,9 @@ internal fun TandemMapView(
                     }
                 }
             },
-            update = {
+            update = { mapView ->
+                state.mapViewWidthPx = mapView.width
+                state.mapViewHeightPx = mapView.height
                 state.members = members
                 state.selectedUserId = selectedUserId
                 state.trail = trail
@@ -286,6 +296,10 @@ private fun loadStyle(
     state.styleLoaded = false
     // A fresh style discards our sources, layers and marker images.
     state.imageIds.clear()
+    state.lastMembersGeoJson = null
+    state.lastTrailGeoJson = null
+    state.lastAccuracyGeoJson = null
+    state.fittedMemberIds = emptySet()
     map.setStyle(styleUrl) { style ->
         declutterBasemapLabels(style)
         installLayers(style, state.darkStyle)
@@ -323,42 +337,68 @@ private fun declutterBasemapLabels(style: Style) {
 }
 
 private fun installLayers(style: Style, darkStyle: Boolean) {
-    style.addSource(GeoJsonSource(ACCURACY_SOURCE))
-    style.addSource(GeoJsonSource(TRAIL_SOURCE))
-    style.addSource(GeoJsonSource(MEMBERS_SOURCE))
+    // Idempotent and topmost: remove any previous tandem layers first, then
+    // re-add in draw order. A partial reinstall previously threw on the
+    // first duplicate source and silently left marker layers missing.
+    listOf(
+        MARKER_NAMES_LAYER, MARKERS_LAYER, MARKER_DOTS_LAYER,
+        TRAIL_LAYER, ACCURACY_LINE_LAYER, ACCURACY_FILL_LAYER
+    ).forEach { layerId -> runCatching { style.removeLayer(layerId) } }
+    if (style.getSourceAs<GeoJsonSource>(ACCURACY_SOURCE) == null) {
+        style.addSource(GeoJsonSource(ACCURACY_SOURCE))
+    }
+    if (style.getSourceAs<GeoJsonSource>(TRAIL_SOURCE) == null) {
+        style.addSource(GeoJsonSource(TRAIL_SOURCE))
+    }
+    if (style.getSourceAs<GeoJsonSource>(MEMBERS_SOURCE) == null) {
+        style.addSource(GeoJsonSource(MEMBERS_SOURCE))
+    }
     style.addLayer(
         FillLayer(ACCURACY_FILL_LAYER, ACCURACY_SOURCE).withProperties(
             PropertyFactory.fillColor(0x2E0B7BC0),
-            PropertyFactory.fillOpacity(0.18f)
+            PropertyFactory.fillOpacity(0.18f),
+            PropertyFactory.visibility(Property.VISIBLE)
         )
     )
     style.addLayer(
         LineLayer(ACCURACY_LINE_LAYER, ACCURACY_SOURCE).withProperties(
             PropertyFactory.lineColor(0x660B7BC0),
-            PropertyFactory.lineWidth(1.5f)
+            PropertyFactory.lineWidth(1.5f),
+            PropertyFactory.lineOpacity(1f),
+            PropertyFactory.visibility(Property.VISIBLE)
         )
     )
     style.addLayer(
         LineLayer(TRAIL_LAYER, TRAIL_SOURCE).withProperties(
             PropertyFactory.lineColor(0xFF0B7BC0.toInt()),
             PropertyFactory.lineWidth(4f),
+            PropertyFactory.lineOpacity(1f),
             PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
-            PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND)
+            PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
+            PropertyFactory.visibility(Property.VISIBLE)
         )
     )
-    // Guaranteed-visible member dots. The initials icon is a SymbolLayer
-    // image; if image registration or glyph rendering fails on a device,
-    // this circle layer still shows every member at the right coordinate.
+    // Guaranteed-visible member dots. circle-color is a colour-typed paint
+    // property: a bare ["get","color"] returns a string and MapLibre drops
+    // the value, so coerce explicitly with to-color.
     style.addLayer(
         CircleLayer(MARKER_DOTS_LAYER, MEMBERS_SOURCE).withProperties(
-            PropertyFactory.circleColor(Expression.get("color")),
-            PropertyFactory.circleRadius(12f),
+            PropertyFactory.circleColor(Expression.toColor(Expression.get("color"))),
+            PropertyFactory.circleRadius(
+                Expression.switchCase(
+                    Expression.eq(Expression.get("selected"), Expression.literal(1)),
+                    Expression.literal(16f),
+                    Expression.literal(13f)
+                )
+            ),
             PropertyFactory.circleStrokeColor(0xFFFFFFFF.toInt()),
             PropertyFactory.circleStrokeWidth(3f),
+            PropertyFactory.circleStrokeOpacity(1f),
             PropertyFactory.circleOpacity(1f),
             PropertyFactory.visibility(Property.VISIBLE)
         )
     )
+    // Icon-only layer: no text, so missing glyphs can never hide markers.
     style.addLayer(
         SymbolLayer(MARKERS_LAYER, MEMBERS_SOURCE).withProperties(
             PropertyFactory.iconImage(Expression.get("icon")),
@@ -366,12 +406,16 @@ private fun installLayers(style: Style, darkStyle: Boolean) {
             PropertyFactory.iconAllowOverlap(true),
             PropertyFactory.iconIgnorePlacement(true),
             PropertyFactory.iconOpacity(1f),
-            PropertyFactory.visibility(Property.VISIBLE),
-            // Name under the pin, as in the approved preview. Optional and
-            // collision-aware so names never stack on each other.
+            PropertyFactory.visibility(Property.VISIBLE)
+        )
+    )
+    // Names separate, with a font OpenFreeMap actually serves.
+    style.addLayer(
+        SymbolLayer(MARKER_NAMES_LAYER, MEMBERS_SOURCE).withProperties(
             PropertyFactory.textField(Expression.get("name")),
+            PropertyFactory.textFont(TANDEM_MAP_TEXT_FONT),
             PropertyFactory.textAnchor(Property.TEXT_ANCHOR_TOP),
-            PropertyFactory.textOffset(arrayOf(0f, 1.5f)),
+            PropertyFactory.textOffset(arrayOf(0f, 1.6f)),
             PropertyFactory.textSize(12f),
             PropertyFactory.textColor(
                 if (darkStyle) 0xFFFFFFFF.toInt() else 0xFF1B2430.toInt()
@@ -380,10 +424,11 @@ private fun installLayers(style: Style, darkStyle: Boolean) {
                 if (darkStyle) 0xFF10151D.toInt() else 0xFFFFFFFF.toInt()
             ),
             PropertyFactory.textHaloWidth(1.4f),
-            PropertyFactory.textAllowOverlap(false),
-            PropertyFactory.textIgnorePlacement(false),
+            PropertyFactory.textAllowOverlap(true),
+            PropertyFactory.textIgnorePlacement(true),
             PropertyFactory.textOptional(true),
-            PropertyFactory.textPadding(3f)
+            PropertyFactory.textOpacity(1f),
+            PropertyFactory.visibility(Property.VISIBLE)
         )
     )
 }
@@ -393,15 +438,24 @@ private fun syncMap(context: android.content.Context, state: TandemMapState) {
     val style = map.style ?: return
     if (style.getSourceAs<GeoJsonSource>(MEMBERS_SOURCE) == null ||
         style.getLayer(MARKER_DOTS_LAYER) == null ||
-        style.getLayer(MARKERS_LAYER) == null
+        style.getLayer(MARKERS_LAYER) == null ||
+        style.getLayer(MARKER_NAMES_LAYER) == null
     ) {
         // A style reload can finish after the last sync; reinstall our
         // sources/layers instead of silently writing into a wiped style.
         state.imageIds.clear()
         runCatching { installLayers(style, state.darkStyle) }
     }
-    val members = state.members
-    android.util.Log.i("TandemSharing", "map_sync_members count=${members.size}")
+    val members = validMapMembers(state.members)
+    if (members.size != state.lastLoggedMemberCount) {
+        state.lastLoggedMemberCount = members.size
+        android.util.Log.i(
+            "TandemSharing",
+            "map_sync_members count=${members.size} camera=" +
+                "${map.cameraPosition.target?.latitude},${map.cameraPosition.target?.longitude}" +
+                " zoom=${map.cameraPosition.zoom}"
+        )
+    }
 
     // Marker images: add new variants, drop ones no longer drawn.
     val wantedImages = mutableSetOf<String>()
@@ -420,33 +474,57 @@ private fun syncMap(context: android.content.Context, state: TandemMapState) {
         state.imageIds -= staleId
     }
 
-    style.getSourceAs<GeoJsonSource>(MEMBERS_SOURCE)
-        ?.setGeoJson(membersGeoJson(members, state.selectedUserId))
-    style.getSourceAs<GeoJsonSource>(TRAIL_SOURCE)
-        ?.setGeoJson(trailGeoJson(state.trail))
+    val membersJson = membersGeoJson(members, state.selectedUserId)
+    if (membersJson != state.lastMembersGeoJson) {
+        state.lastMembersGeoJson = membersJson
+        style.getSourceAs<GeoJsonSource>(MEMBERS_SOURCE)?.setGeoJson(membersJson)
+    }
+    val trailJson = trailGeoJson(state.trail)
+    if (trailJson != state.lastTrailGeoJson) {
+        state.lastTrailGeoJson = trailJson
+        style.getSourceAs<GeoJsonSource>(TRAIL_SOURCE)?.setGeoJson(trailJson)
+    }
     val selectedMember = members.firstOrNull { it.userId == state.selectedUserId }
-    style.getSourceAs<GeoJsonSource>(ACCURACY_SOURCE)
-        ?.setGeoJson(accuracyGeoJson(selectedMember?.point, selectedMember?.accuracyMeters))
+    val accuracyJson = accuracyGeoJson(selectedMember?.point, selectedMember?.accuracyMeters)
+    if (accuracyJson != state.lastAccuracyGeoJson) {
+        state.lastAccuracyGeoJson = accuracyJson
+        style.getSourceAs<GeoJsonSource>(ACCURACY_SOURCE)?.setGeoJson(accuracyJson)
+    }
 
-    if (!state.fittedOnce && members.isNotEmpty()) {
-        state.fittedOnce = true
-        if (members.size == 1) {
-            val only = members.first().point
-            map.moveCamera(
-                CameraUpdateFactory.newLatLngZoom(LatLng(only.latitude, only.longitude), 16.0)
-            )
-        } else {
-            val bounds = LatLngBounds.Builder().apply {
-                members.forEach { include(LatLng(it.point.latitude, it.point.longitude)) }
-            }.build()
-            runCatching {
-                map.moveCamera(CameraUpdateFactory.newLatLngBounds(bounds, 90))
+    // Fit on load, and refit if more members arrive before the user moves
+    // the camera (count 1 -> 2 during startup previously left member 2
+    // off-screen forever). Only mark fitted after a successful move with a
+    // laid-out map view, so a zero-size first frame retries next sync.
+    val memberIds = members.map { it.userId }.toSet()
+    if (!state.userMovedCamera && members.isNotEmpty() &&
+        memberIds != state.fittedMemberIds &&
+        state.mapViewWidthPx > 0 && state.mapViewHeightPx > 0
+    ) {
+        val plan = mapCameraPlan(members)
+        val fitted = plan != null && runCatching {
+            if (plan.bounds == null) {
+                map.moveCamera(
+                    CameraUpdateFactory.newLatLngZoom(
+                        LatLng(plan.center.latitude, plan.center.longitude),
+                        plan.zoom ?: 16.0
+                    )
+                )
+            } else {
+                val bounds = LatLngBounds.Builder().apply {
+                    plan.bounds.forEach { include(LatLng(it.latitude, it.longitude)) }
+                }.build()
+                val pad = (72 * context.resources.displayMetrics.density).toInt()
+                map.moveCamera(CameraUpdateFactory.newLatLngBounds(bounds, pad, pad, pad, pad))
+                if (map.cameraPosition.zoom > 16.0) {
+                    map.moveCamera(CameraUpdateFactory.zoomTo(16.0))
+                }
             }
-        }
+        }.isSuccess
+        if (fitted) state.fittedMemberIds = memberIds
     }
 
     val followPoint = state.followPoint
-    if (followPoint != null && followPoint != state.lastFollowPoint) {
+    if (followPoint != null && followPoint.isValidMapPoint() && followPoint != state.lastFollowPoint) {
         state.lastFollowPoint = followPoint
         // Displayed positions are already interpolated by the screen, so an
         // instant camera move tracks smoothly without queueing animations.
@@ -463,6 +541,8 @@ private fun syncMap(context: android.content.Context, state: TandemMapState) {
     }
     if (state.recenterSignal != state.lastRecenterSignal) {
         state.lastRecenterSignal = state.recenterSignal
+        state.userMovedCamera = false
+        state.fittedMemberIds = emptySet()
         val target = selectedMember?.point ?: followPoint ?: members.firstOrNull()?.point
         if (target != null) {
             map.animateCamera(
@@ -477,6 +557,7 @@ private const val MEMBERS_SOURCE = "tandem-members"
 private const val TRAIL_SOURCE = "tandem-trail"
 private const val ACCURACY_SOURCE = "tandem-accuracy"
 private const val MARKERS_LAYER = "tandem-markers"
+private const val MARKER_NAMES_LAYER = "tandem-marker-names"
 private const val MARKER_DOTS_LAYER = "tandem-marker-dots"
 private const val TRAIL_LAYER = "tandem-trail-line"
 private const val ACCURACY_FILL_LAYER = "tandem-accuracy-fill"

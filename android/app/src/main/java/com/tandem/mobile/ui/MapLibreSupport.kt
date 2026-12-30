@@ -79,7 +79,7 @@ internal fun memberMarkerImageId(userId: Long, signature: String): String =
 internal fun membersGeoJson(members: List<MapMember>, selectedUserId: Long?): String =
     buildString {
         append("{\"type\":\"FeatureCollection\",\"features\":[")
-        members.forEachIndexed { index, member ->
+        validMapMembers(members).forEachIndexed { index, member ->
             if (index > 0) append(',')
             val selected = member.userId == selectedUserId
             val signature = "${member.displayName}|${member.stale}|$selected"
@@ -98,12 +98,12 @@ internal fun membersGeoJson(members: List<MapMember>, selectedUserId: Long?): St
 
 /** GeoJSON LineString for the selected member's trail (empty when < 2 points). */
 internal fun trailGeoJson(trail: List<GeoPoint>): String =
-    if (trail.size < 2) {
+    if (trail.filter { it.isValidMapPoint() }.size < 2) {
         EMPTY_FEATURE_COLLECTION
     } else {
         buildString {
             append("{\"type\":\"Feature\",\"geometry\":{\"type\":\"LineString\",\"coordinates\":[")
-            trail.forEachIndexed { index, point ->
+            trail.filter { it.isValidMapPoint() }.forEachIndexed { index, point ->
                 if (index > 0) append(',')
                 append('[').append(point.longitude).append(',').append(point.latitude).append(']')
             }
@@ -113,7 +113,7 @@ internal fun trailGeoJson(trail: List<GeoPoint>): String =
 
 /** GeoJSON Polygon approximating the accuracy circle around [center]. */
 internal fun accuracyGeoJson(center: GeoPoint?, accuracyMeters: Double?): String {
-    if (center == null || accuracyMeters == null || accuracyMeters <= 5.0) {
+    if (center == null || !center.isValidMapPoint() || accuracyMeters == null || accuracyMeters <= 5.0) {
         return EMPTY_FEATURE_COLLECTION
     }
     val points = accuracyCirclePoints(center, accuracyMeters)
@@ -192,4 +192,39 @@ internal fun withLocalSelfMarker(
     )
     return if (serverSelf == null) listOf(local) + members
     else members.map { if (it.userId == accountId) local else it }
+}
+
+/** Font actually served by OpenFreeMap glyphs; MapLibre's default is not. */
+internal val TANDEM_MAP_TEXT_FONT = arrayOf("Noto Sans Bold")
+
+/** Reject NaN/out-of-range fixes before they can poison GeoJSON or camera. */
+internal fun GeoPoint.isValidMapPoint(): Boolean =
+    latitude.isFinite() && longitude.isFinite() &&
+        latitude in -90.0..90.0 && longitude in -180.0..180.0 &&
+        !(latitude == 0.0 && longitude == 0.0)
+
+internal fun validMapMembers(members: List<MapMember>): List<MapMember> =
+    members.filter { it.point.isValidMapPoint() }
+
+/** Camera target for first load: center+zoom for close members, bounds otherwise. */
+internal data class MapCameraPlan(
+    val center: GeoPoint,
+    val zoom: Double?,
+    val bounds: List<GeoPoint>?
+)
+
+internal fun mapCameraPlan(members: List<MapMember>): MapCameraPlan? {
+    val points = validMapMembers(members).map { it.point }
+    if (points.isEmpty()) return null
+    val center = GeoPoint(
+        latitude = points.map { it.latitude }.average(),
+        longitude = points.map { it.longitude }.average()
+    )
+    val latSpread = points.maxOf { it.latitude } - points.minOf { it.latitude }
+    val lngSpread = points.maxOf { it.longitude } - points.minOf { it.longitude }
+    return if (points.size == 1 || (latSpread < 0.004 && lngSpread < 0.004)) {
+        MapCameraPlan(center = center, zoom = 16.0, bounds = null)
+    } else {
+        MapCameraPlan(center = center, zoom = null, bounds = points)
+    }
 }

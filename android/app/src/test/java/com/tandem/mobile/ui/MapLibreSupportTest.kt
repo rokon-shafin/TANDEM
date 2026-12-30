@@ -132,6 +132,35 @@ class MapLibreSupportTest {
     }
 
     @Test
+    fun invalidMembersAreExcludedFromGeoJsonAndCamera() {
+        val invalid = member.copy(userId = 8L, point = GeoPoint(Double.NaN, 90.4))
+        val zero = member.copy(userId = 9L, point = GeoPoint(0.0, 0.0))
+        val json = membersGeoJson(listOf(member, invalid, zero), selectedUserId = null)
+        assertTrue(json.contains("\"userId\":7"))
+        assertEquals(false, json.contains("\"userId\":8"))
+        assertEquals(false, json.contains("\"userId\":9"))
+        assertEquals(listOf(member), validMapMembers(listOf(member, invalid, zero)))
+    }
+
+    @Test
+    fun cameraPlanCentersCloseMembersAndBoundsDistantMembers() {
+        val close = member.copy(userId = 8L, point = GeoPoint(23.8113, 90.4135))
+        val closePlan = mapCameraPlan(listOf(member, close))!!
+        assertEquals(16.0, closePlan.zoom)
+        assertEquals(null, closePlan.bounds)
+        val distant = member.copy(userId = 9L, point = GeoPoint(22.3569, 91.7832))
+        val distantPlan = mapCameraPlan(listOf(member, distant))!!
+        assertEquals(null, distantPlan.zoom)
+        assertEquals(2, distantPlan.bounds?.size)
+        assertEquals(null, mapCameraPlan(emptyList()))
+    }
+
+    @Test
+    fun markerTextFontIsServedByOpenFreeMap() {
+        assertEquals(listOf("Noto Sans Bold"), TANDEM_MAP_TEXT_FONT.toList())
+    }
+
+    @Test
     fun fresherServerSelfWinsOverLocalFix() {
         val merged = withLocalSelfMarker(
             members = listOf(member),
