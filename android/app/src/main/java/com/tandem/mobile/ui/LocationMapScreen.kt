@@ -235,9 +235,9 @@ internal fun LocationMapScreen(state: AppState, vm: AppViewModel) {
         }
     }
 
-    // Animate markers between polled fixes over ~600 ms at ~30fps. Each
-    // frame writes state read by the whole screen, so 60fps for 900ms was
-    // ~56 full recompositions per poll; identical fixes skip animation.
+    // Animate markers between polled fixes over ~600 ms at ~10fps. Each
+    // frame writes state read by the whole screen and re-syncs GeoJSON;
+    // 33ms frames starved MapLibre source parsing. Identical fixes skip.
     var displayed by remember { mutableStateOf<Map<Long, GeoPoint>>(emptyMap()) }
     LaunchedEffect(state.liveLocations) {
         val targets = state.liveLocations.associate {
@@ -256,7 +256,7 @@ internal fun LocationMapScreen(state: AppState, vm: AppViewModel) {
                 interpolateGeoPoint(from, target, fraction)
             }
             if (fraction >= 1f) break
-            delay(33L)
+            delay(100L)
         }
     }
 
