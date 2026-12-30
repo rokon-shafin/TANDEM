@@ -528,7 +528,7 @@ internal class AppViewModel(
             }
         }
     }
-    fun updateAppearance(theme: String? = null, accent: String? = null, background: String? = null, compact: Boolean? = null, reduceMotion: Boolean? = null, indigoPromptDismissed: Boolean? = null) {
+    fun updateAppearance(theme: String? = null, accent: String? = null, background: String? = null, compact: Boolean? = null, reduceMotion: Boolean? = null, indigoPromptDismissed: Boolean? = null, useSystemFont: Boolean? = null) {
         val current = state.value.deviceAppearance
         val next = current.copy(
             theme = theme ?: current.theme,
@@ -536,7 +536,8 @@ internal class AppViewModel(
             background = background ?: current.background,
             compact = compact ?: current.compact,
             reduceMotion = reduceMotion ?: current.reduceMotion,
-            indigoPromptDismissed = indigoPromptDismissed ?: current.indigoPromptDismissed
+            indigoPromptDismissed = indigoPromptDismissed ?: current.indigoPromptDismissed,
+            useSystemFont = useSystemFont ?: current.useSystemFont
         )
         tokens.writeDeviceAppearance(next)
         mutable.value = state.value.copy(deviceAppearance = next)

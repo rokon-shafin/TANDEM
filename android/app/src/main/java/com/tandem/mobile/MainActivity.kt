@@ -156,7 +156,7 @@ class MainActivity : ComponentActivity() {
     // only Focus (and login) keep a hero band. The status bar follows.
     val plainTop = state.signedIn && state.accessLoaded &&
         state.navigationModule != "Focus"
-    TandemTheme(appearanceSettings, plainTop = plainTop) {
+    TandemTheme(appearanceSettings, plainTop = plainTop, useSystemFont = state.deviceAppearance.useSystemFont) {
         TandemAppBackground {
         Surface(Modifier.fillMaxSize(), color = Color.Transparent) {
             Box(Modifier.fillMaxSize()) {
@@ -455,6 +455,7 @@ class MainActivity : ComponentActivity() {
         }
     })) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
+            com.tandem.mobile.ui.ConnectionStatusBanner()
             state.error?.let { error ->
                 Row(
                     Modifier
@@ -926,7 +927,7 @@ class MainActivity : ComponentActivity() {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
         count?.let { PreviewChipLabel(it, MaterialTheme.colorScheme.primary) }
         Spacer(Modifier.weight(1f))
         if (actionLabel != null && onAction != null) {
@@ -2800,10 +2801,10 @@ private fun todayClassesLabel(overview: OverviewDto): String {
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            IconButton(onClick = onPrevious, modifier = Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.surface)) { Icon(Icons.Default.ChevronLeft, "Previous ${if (calendarMode) "month" else "day"}") }
+            IconButton(onClick = onPrevious, modifier = Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.surface)) { Icon(Icons.Default.ChevronLeft, "Previous ${if (calendarMode) "month" else "day"}", tint = MaterialTheme.colorScheme.onSurface) }
             TextButton(onClick = onToday, modifier = Modifier.weight(1f)) { Text(if (selected == today) "Today" else "Go to today", fontWeight = FontWeight.Bold) }
             if (!calendarMode) onAdd?.let { FilledTonalButton(onClick = it) { Icon(Icons.Default.Add, null); Text("Plan") } }
-            IconButton(onClick = onNext, modifier = Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.surface)) { Icon(Icons.Default.ChevronRight, "Next ${if (calendarMode) "month" else "day"}") }
+            IconButton(onClick = onNext, modifier = Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.surface)) { Icon(Icons.Default.ChevronRight, "Next ${if (calendarMode) "month" else "day"}", tint = MaterialTheme.colorScheme.onSurface) }
         }
     }
 }
@@ -4006,6 +4007,7 @@ visibleUsers.forEach { user ->
             OptionRow("Background", background, listOf("CLOUD", "DUSK", "PAPER"), ::appearanceOptionLabel) { selected -> background = selected; vm.updateAppearance(background = selected) }
             PermissionSwitch("Compact layout", compact) { enabled -> compact = enabled; vm.updateAppearance(compact = enabled) }
             PermissionSwitch("Reduce motion", reduceMotion) { enabled -> reduceMotion = enabled; vm.updateAppearance(reduceMotion = enabled) }
+            PermissionSwitch("Use device font", deviceAppearance.useSystemFont) { enabled -> vm.updateAppearance(useSystemFont = enabled) }
         } }
         PreviewSectionHead("Notifications & reminders")
         TandemCard { Column(Modifier.padding(LocalTandemSpacing.current.cardPadding), verticalArrangement = Arrangement.spacedBy(LocalTandemSpacing.current.pageGap)) {

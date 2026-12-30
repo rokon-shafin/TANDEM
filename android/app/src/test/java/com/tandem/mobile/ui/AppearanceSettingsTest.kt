@@ -1,6 +1,7 @@
 package com.tandem.mobile.ui
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import androidx.compose.ui.graphics.Color
@@ -158,7 +159,8 @@ class AppearanceSettingsTest {
         assertEquals(24.sp, type.headlineLarge.fontSize); assertEquals(30.sp, type.headlineLarge.lineHeight)
         assertEquals(15.5.sp, type.bodyLarge.fontSize); assertEquals(22.sp, type.bodyLarge.lineHeight)
         assertEquals(12.sp, type.labelMedium.fontSize); assertEquals(16.sp, type.labelMedium.lineHeight)
-        assertEquals(11.sp, type.labelSmall.fontSize); assertEquals(14.sp, type.labelSmall.lineHeight)
+        assertEquals(12.sp, type.labelSmall.fontSize); assertEquals(16.sp, type.labelSmall.lineHeight)
+        assertNotEquals(type.bodyLarge.fontFamily, tandemTypography(useSystemFont = true).bodyLarge.fontFamily)
         assertEquals("tnum", type.bodyLarge.fontFeatureSettings)
         val spacing = tandemSpacing(false)
         assertEquals(20.dp, spacing.pagePadding)

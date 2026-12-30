@@ -453,6 +453,8 @@ internal fun LocationMapScreen(state: AppState, vm: AppViewModel) {
                             append(
                                 if (freshestMillis == null) {
                                     "No live points yet"
+                                } else if (liveCount == 0) {
+                                    "Last seen " + lastSeenLabel(freshestMillis, nowMillis).lowercase()
                                 } else {
                                     "Live · updated " +
                                         lastSeenLabel(freshestMillis, nowMillis).lowercase()

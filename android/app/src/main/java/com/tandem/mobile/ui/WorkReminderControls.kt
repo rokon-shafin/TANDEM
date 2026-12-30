@@ -22,6 +22,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -43,6 +44,7 @@ import com.tandem.mobile.notifications.ReminderCompletionStore
 import com.tandem.mobile.notifications.ReminderCompletionWorker
 import com.tandem.mobile.notifications.WorkReminderSettings
 import com.tandem.mobile.notifications.NotificationHealthStore
+import com.tandem.mobile.notifications.PollOutcome
 import com.tandem.mobile.notifications.NotificationPollWorker
 import com.tandem.mobile.notifications.channelImportanceLabel
 import com.tandem.mobile.notifications.notificationChannelHealth
@@ -53,6 +55,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import kotlinx.coroutines.delay
 
 /**
  * The three user-set work alerts, shared by the task/planner sheets and Settings:
@@ -211,12 +214,16 @@ internal fun WorkReminderSettingsCard(onRequestNotificationPermission: () -> Uni
                 ?.canUseFullScreenIntent() == true
     }
     val channelHealth = remember(resumeTick) { notificationChannelHealth(context) }
-    val pollMessage = remember(resumeTick) {
-        pollHealthMessage(
-            NotificationHealthStore.read(context),
-            WorkReminderScheduler.currentAccountId(context)
-        )
+    var pollHealth by remember { mutableStateOf(NotificationHealthStore.read(context)) }
+    LaunchedEffect(resumeTick) {
+        while (true) {
+            pollHealth = NotificationHealthStore.read(context)
+            delay(5_000)
+        }
     }
+    val accountId = WorkReminderScheduler.currentAccountId(context)
+    val accountPoll = pollHealth?.takeIf { it.accountId == accountId }
+    val pollMessage = pollHealthMessage(accountPoll, accountId)
 
     FeatureCard(Modifier.fillMaxWidth()) {
         Column(
@@ -368,6 +375,16 @@ internal fun WorkReminderSettingsCard(onRequestNotificationPermission: () -> Uni
                     }
                 )
             }
+            Text(
+                accountPoll?.let {
+                    val time = java.text.DateFormat.getDateTimeInstance()
+                        .format(java.util.Date(it.atMillis))
+                    "Last server reminder check · $time" +
+                        if (it.outcome == PollOutcome.OK) " · Succeeded" else " · Needs attention"
+                } ?: "No server reminder check recorded for this account yet.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
             if (pollMessage != null) {
                 Text(
                     pollMessage,

@@ -132,5 +132,6 @@ data class DeviceAppearance(
     val reduceMotion: Boolean = false,
     // One-time Indigo Dusk prompt: shown once to devices whose saved accent
     // predates the theme, never overrides that saved choice by itself.
-    val indigoPromptDismissed: Boolean = false
+    val indigoPromptDismissed: Boolean = false,
+    val useSystemFont: Boolean = false
 )

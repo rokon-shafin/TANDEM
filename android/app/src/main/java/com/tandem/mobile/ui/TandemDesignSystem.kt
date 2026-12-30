@@ -28,6 +28,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -392,7 +393,7 @@ internal val TandemDeepNavy = Color(0xFF013561)
 internal val TandemPageGround = Color(0xFFF3F5FE)
 
 @Composable
-fun TandemTheme(settings: TandemSettings?, plainTop: Boolean = false, content: @Composable () -> Unit) {
+fun TandemTheme(settings: TandemSettings?, plainTop: Boolean = false, useSystemFont: Boolean = false, content: @Composable () -> Unit) {
     val systemDark = isSystemInDarkTheme()
     val appearance = remember(settings, systemDark) {
         resolveAppearance(
@@ -405,7 +406,7 @@ fun TandemTheme(settings: TandemSettings?, plainTop: Boolean = false, content: @
         )
     }
     val colors = remember(appearance) { tandemColorScheme(appearance) }
-    val typography = remember { tandemTypography() }
+    val typography = remember(useSystemFont) { tandemTypography(useSystemFont) }
     val shapes = remember { tandemShapes() }
     val spacing = remember(appearance.compact) { tandemSpacing(appearance.compact) }
     val elevation = remember(appearance.compact) { tandemElevation(appearance.compact) }
@@ -426,13 +427,19 @@ fun TandemTheme(settings: TandemSettings?, plainTop: Boolean = false, content: @
  *
  * <p>Preview scale, applied across every palette: hero 28/34, screen title 24/30, card title
  * 17/23, body 15.5/22, secondary 13.5/19, label 12/16 and bottom nav 11/14, with tabular
- * figures throughout so times and totals align. No font is bundled, so [FontFamily.Default]
- * carries the weight and tracking structure (800 headlines/buttons, 700 titles/labels, 600 row
- * titles, 500 body/secondary).
+ * figures throughout so times and totals align. Bundled Lato provides consistent typography
+ * across devices, with an optional device font preference.
  */
-internal fun tandemTypography(): Typography {
+internal fun tandemTypography(useSystemFont: Boolean = false): Typography {
+    val family = if (useSystemFont) FontFamily.Default else FontFamily(
+        Font(R.font.lato_regular, FontWeight.Normal),
+        Font(R.font.lato_medium, FontWeight.Medium),
+        Font(R.font.lato_semibold, FontWeight.SemiBold),
+        Font(R.font.lato_bold, FontWeight.Bold),
+        Font(R.font.lato_heavy, FontWeight.ExtraBold)
+    )
     fun style(size: Double, lineHeight: Double, weight: FontWeight, tracking: Double = 0.0) = TextStyle(
-        fontFamily = FontFamily.Default,
+        fontFamily = family,
         fontWeight = weight,
         fontSize = size.sp,
         lineHeight = lineHeight.sp,
@@ -467,7 +474,7 @@ internal fun tandemTypography(): Typography {
         // Label (12/16, 700).
         labelMedium = style(12.0, 16.0, FontWeight.Bold),
         // Bottom nav / badge (11/14, 700).
-        labelSmall = style(11.0, 14.0, FontWeight.Bold, 0.44)
+        labelSmall = style(12.0, 16.0, FontWeight.Bold, 0.24)
     )
 }
 
