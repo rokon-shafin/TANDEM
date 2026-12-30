@@ -208,7 +208,7 @@ public class AdminApiController extends ApiController {
         target.setFeatureAccess(encoded);
         users.save(target);
         audit.save(new AuditLog(admin, target, "USER_FEATURE_ACCESS", target.getId(), "UPDATE",
-                null, encoded.isBlank() ? "no optional features" : encoded,
+                null, FeatureAccessService.NONE.equals(encoded) ? "no optional features" : encoded,
                 "Master Admin updated member feature access"));
         return ResponseEntity.noContent().build();
     }

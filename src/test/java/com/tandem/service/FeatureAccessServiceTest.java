@@ -80,4 +80,42 @@ class FeatureAccessServiceTest {
         assertEquals("ACHIEVEMENTS", FeatureAccessService.Feature.ACHIEVEMENTS.id());
         assertEquals("CHALLENGES", FeatureAccessService.Feature.CHALLENGES.id());
     }
+
+    @Test
+    void blankFeatureAccessMeansAllModulesForExistingMembers() {
+        UserAccount user = new UserAccount();
+        user.setFeatureAccess("");
+        assertTrue(access.enabled(user, FeatureAccessService.Feature.NOTIFICATIONS));
+        assertTrue(access.enabled(user, FeatureAccessService.Feature.TASKS));
+        assertTrue(user.hasFeature("NOTIFICATIONS"));
+
+        user.setFeatureAccess(null);
+        assertTrue(access.enabled(user, FeatureAccessService.Feature.NOTIFICATIONS));
+    }
+
+    @Test
+    void explicitRestrictionToNothingIsNotBlank() {
+        assertEquals(FeatureAccessService.NONE, access.encode(List.of()));
+        UserAccount user = new UserAccount();
+        user.setFeatureAccess(access.encode(List.of()));
+        assertFalse(access.enabled(user, FeatureAccessService.Feature.NOTIFICATIONS));
+        assertFalse(user.hasFeature("NOTIFICATIONS"));
+        // Settings still belongs to every signed-in account.
+        assertTrue(access.enabled(user, FeatureAccessService.Feature.SETTINGS));
+    }
+
+    @Test
+    void explicitInvitationListsGainNotificationsAndSharingModules() {
+        String ensured = FeatureAccessService.ensureSharingModules("TASKS,CALENDAR");
+        assertTrue(ensured.contains("TASKS"));
+        assertTrue(ensured.contains("LOCATION"));
+        assertTrue(ensured.contains("SCREEN_TIME"));
+        assertTrue(ensured.contains("NOTIFICATIONS"));
+
+        assertEquals("ALL", FeatureAccessService.ensureSharingModules(""));
+        assertEquals("ALL", FeatureAccessService.ensureSharingModules(null));
+        String fromNone = FeatureAccessService.ensureSharingModules(FeatureAccessService.NONE);
+        assertTrue(fromNone.contains("NOTIFICATIONS"));
+        assertFalse(fromNone.contains("TASKS"));
+    }
 }

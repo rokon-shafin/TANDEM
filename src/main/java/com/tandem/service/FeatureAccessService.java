@@ -38,6 +38,12 @@ public class FeatureAccessService {
         if (feature == Feature.USER_MANAGEMENT) return user.getRole() == UserAccount.Role.MASTER_ADMIN;
         if (user.getRole() == UserAccount.Role.MASTER_ADMIN) return true;
         String value = user.getFeatureAccess() == null ? "" : user.getFeatureAccess().trim();
+        // Blank is the legacy "never backfilled" state, not a restriction:
+        // existing members with a blank value keep every module (V39 also
+        // backfills them to ALL). An admin who explicitly restricts a
+        // member to nothing stores the NONE sentinel from encode(), which
+        // matches no feature, so explicit restriction still works.
+        if (value.isEmpty()) return true;
         return "ALL".equalsIgnoreCase(value)
                 || Arrays.stream(value.split(",")).map(String::trim).anyMatch(feature.name()::equalsIgnoreCase);
     }
@@ -56,32 +62,48 @@ public class FeatureAccessService {
     public static final List<Feature> SHARING_MODULES = List.of(Feature.LOCATION, Feature.SCREEN_TIME);
 
     /**
+     * Modules every explicit invitation list gains: the sharing modules plus
+     * NOTIFICATIONS, without which a member's reminders and alarms are
+     * rejected by the API (403) and silently never arrive.
+     */
+    public static final List<Feature> ESSENTIAL_MODULES =
+            List.of(Feature.LOCATION, Feature.SCREEN_TIME, Feature.NOTIFICATIONS);
+
+    /** Stored value for an explicit admin restriction to no optional modules. */
+    public static final String NONE = "NONE";
+
+    /**
      * Normalises a stored feature list for a newly registered member.
      * Blank (an invitation created with no feature selection) and ALL mean
      * every module; an explicit list — typically chosen before the sharing
-     * modules existed — gains LOCATION and SCREEN_TIME so consenting to
-     * sharing is never silently blocked by module access. The Master Admin
-     * can still revoke either module afterwards per member; that explicit
-     * later choice is stored as-is and not re-added here.
+     * modules existed — gains LOCATION, SCREEN_TIME and NOTIFICATIONS so
+     * consenting to sharing and receiving reminders are never silently
+     * blocked by module access. The Master Admin can still revoke any of
+     * them afterwards per member; that explicit later choice is stored
+     * as-is and not re-added here.
      */
     public static String ensureSharingModules(String encoded) {
         if (encoded == null || encoded.isBlank() || "ALL".equalsIgnoreCase(encoded.trim())) {
             return "ALL";
         }
         EnumSet<Feature> parsed = EnumSet.noneOf(Feature.class);
-        for (String value : encoded.split(",")) {
-            try {
-                parsed.add(Feature.valueOf(value.trim().toUpperCase(Locale.ROOT)));
-            } catch (RuntimeException ignored) {
-                // Drop unknown names rather than failing registration.
+        if (!NONE.equalsIgnoreCase(encoded.trim())) {
+            for (String value : encoded.split(",")) {
+                try {
+                    parsed.add(Feature.valueOf(value.trim().toUpperCase(Locale.ROOT)));
+                } catch (RuntimeException ignored) {
+                    // Drop unknown names rather than failing registration.
+                }
             }
         }
-        parsed.addAll(SHARING_MODULES);
+        parsed.addAll(ESSENTIAL_MODULES);
         return String.join(",", parsed.stream().map(Feature::name).toList());
     }
 
     public String encode(Collection<String> selected) {
-        if (selected == null || selected.isEmpty()) return "";
+        // Explicit empty selection = restrict to nothing. It must not be
+        // stored blank: blank is the legacy all-modules state (see enabled).
+        if (selected == null || selected.isEmpty()) return NONE;
         EnumSet<Feature> parsed = EnumSet.noneOf(Feature.class);
         for (String value : selected) {
             try { parsed.add(Feature.valueOf(value.trim().toUpperCase(Locale.ROOT))); }

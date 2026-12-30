@@ -94,7 +94,13 @@ public class AdminController {
         if (expiryDays != null && (expiryDays < 1 || expiryDays > 90))
             throw new IllegalArgumentException("Invitation expiry must be between 1 and 90 days, or never.");
         UserAccount creator = users.findByEmailIgnoreCase(authentication.getName()).orElseThrow();
-        String selectedFeatures = featureAccess.encode(features);
+        // Mirror the API invitation path: no selection means all modules,
+        // an explicit selection gains the essential sharing/notification
+        // modules. Storing a blank/NONE here would register the member
+        // with modules silently denied.
+        String selectedFeatures = features == null || features.isEmpty()
+                ? "ALL"
+                : FeatureAccessService.ensureSharingModules(featureAccess.encode(features));
         byte[] bytes = new byte[24];
         random.nextBytes(bytes);
         Invitation invitation = new Invitation();
@@ -122,7 +128,7 @@ public class AdminController {
         users.save(target);
         UserAccount administrator = users.findByEmailIgnoreCase(authentication.getName()).orElseThrow();
         audit.save(new AuditLog(administrator, target, "USER_FEATURE_ACCESS", target.getId(), "UPDATE",
-                null, encoded.isBlank() ? "no optional features" : encoded,
+                null, FeatureAccessService.NONE.equals(encoded) ? "no optional features" : encoded,
                 "Master Admin updated member feature access"));
         return "redirect:/admin?featuresUpdated";
     }

@@ -29,7 +29,7 @@ public class UserAccount {
     public Long getId(){return id;} public String getEmail(){return email;} public void setEmail(String v){email=v;}
     public String getDisplayName(){return displayName;} public void setDisplayName(String v){displayName=v;}
     public String getFeatureAccess(){return featureAccess;} public void setFeatureAccess(String v){featureAccess=v==null?"":v;}
-    public boolean hasFeature(String name){return role==Role.MASTER_ADMIN||"ALL".equalsIgnoreCase(featureAccess==null?"":featureAccess.trim())||java.util.Arrays.stream(featureAccess==null?new String[0]:featureAccess.split(",")).map(String::trim).anyMatch(value->value.equalsIgnoreCase(name));}
+    public boolean hasFeature(String name){String value=featureAccess==null?"":featureAccess.trim();return role==Role.MASTER_ADMIN||value.isEmpty()||"ALL".equalsIgnoreCase(value)||java.util.Arrays.stream(value.split(",")).map(String::trim).anyMatch(entry->entry.equalsIgnoreCase(name));}
     public String getPasswordHash(){return passwordHash;} public void setPasswordHash(String v){passwordHash=v;}
     public Role getRole(){return role;} public void setRole(Role v){role=v;}
     public boolean isActive(){return active;} public void setActive(boolean v){active=v;}
