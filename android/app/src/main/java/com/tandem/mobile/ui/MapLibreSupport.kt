@@ -15,6 +15,59 @@ import kotlin.math.sin
  * ever outgrows the public instance.
  */
 internal const val TANDEM_MAP_STYLE_URL = "https://tiles.openfreemap.org/styles/liberty"
+internal const val TANDEM_MAP_DARK_STYLE_URL = "https://tiles.openfreemap.org/styles/dark"
+
+/** Light/dark OpenFreeMap style for the app theme (both free, no key). */
+internal fun tandemMapStyleUrl(dark: Boolean): String =
+    if (dark) TANDEM_MAP_DARK_STYLE_URL else TANDEM_MAP_STYLE_URL
+
+/**
+ * Label declutter by zoom, applied over the stock style on the phone.
+ *
+ * The stock Liberty style stacks a Latin name over a non-Latin name (in
+ * Dhaka that is English over Bengali on every road/place) and shows POI and
+ * minor-road labels from zoom 15, which in a phone-width map reads as
+ * broken, overlapping names. The view rewrites label text to a single
+ * Latin/English line and raises these layers' minimum zooms so small
+ * street/POI names only appear when zoomed in, as in the approved preview
+ * (city: areas + main roads, street: minor names). Returns null to keep
+ * the style's own minimum zoom.
+ */
+internal fun declutteredLabelMinZoom(layerId: String, currentMinZoom: Float): Float? {
+    val id = layerId.lowercase()
+    val floor = when {
+        id.startsWith("poi") -> 16.5f
+        id.contains("housenumber") -> 17.5f
+        id.contains("highway-name-minor") || id.contains("highway-name-path") -> 16.5f
+        id.contains("waterway") && id.contains("label") -> 14f
+        id.contains("airport") -> 12f
+        else -> return null
+    }
+    return maxOf(currentMinZoom, floor)
+}
+
+/** True for basemap label layers whose text should be one Latin line. */
+internal fun isBasemapLabelLayer(layerId: String): Boolean {
+    val id = layerId.lowercase()
+    if (id.startsWith("tandem-") || id.contains("shield")) return false
+    return id.startsWith("label_") || id.startsWith("poi") ||
+        id.contains("highway-name") || id.contains("waterway") ||
+        id.contains("airport") || id.contains("housenumber")
+}
+
+/** Minimal JSON string escaping for member names in GeoJSON properties. */
+internal fun jsonEscape(value: String): String = buildString {
+    value.forEach { ch ->
+        when (ch) {
+            '"' -> append("\\\"")
+            '\\' -> append("\\\\")
+            '\n' -> append("\\n")
+            '\r' -> append("\\r")
+            '\t' -> append("\\t")
+            else -> if (ch.code < 0x20) append("\\u%04x".format(ch.code)) else append(ch)
+        }
+    }
+}
 internal const val TANDEM_MAP_ATTRIBUTION =
     "OpenFreeMap © OpenMapTiles © OpenStreetMap contributors"
 
@@ -33,6 +86,7 @@ internal fun membersGeoJson(members: List<MapMember>, selectedUserId: Long?): St
             append("{\"type\":\"Feature\",\"geometry\":{\"type\":\"Point\",\"coordinates\":[")
             append(member.point.longitude).append(',').append(member.point.latitude)
             append("]},\"properties\":{\"userId\":").append(member.userId)
+            append(",\"name\":\"").append(jsonEscape(member.displayName)).append("\"")
             append(",\"icon\":\"").append(memberMarkerImageId(member.userId, signature))
             append("\"}}")
         }

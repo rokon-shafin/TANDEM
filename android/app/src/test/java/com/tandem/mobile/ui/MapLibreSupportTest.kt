@@ -68,4 +68,42 @@ class MapLibreSupportTest {
         assertTrue(accuracyGeoJson(GeoPoint(23.8, 90.4), 3.0).contains("\"features\":[]"))
         assertTrue(accuracyGeoJson(GeoPoint(23.8, 90.4), 50.0).contains("\"Polygon\""))
     }
+
+    @Test
+    fun darkThemeUsesDarkOpenFreeMapStyle() {
+        assertEquals(TANDEM_MAP_STYLE_URL, tandemMapStyleUrl(dark = false))
+        assertEquals(
+            "https://tiles.openfreemap.org/styles/dark",
+            tandemMapStyleUrl(dark = true)
+        )
+    }
+
+    @Test
+    fun labelsDeclutterByZoom() {
+        // Minor street/POI names only at street zoom; main labels untouched.
+        assertEquals(16.5f, declutteredLabelMinZoom("highway-name-minor", 15f))
+        assertEquals(16.5f, declutteredLabelMinZoom("poi_r1", 15f))
+        assertEquals(17.5f, declutteredLabelMinZoom("housenumber", 14f))
+        assertEquals(null, declutteredLabelMinZoom("highway-name-major", 12.2f))
+        assertEquals(null, declutteredLabelMinZoom("label_city", 3f))
+        // Never lowers a style minimum that is already stricter.
+        assertEquals(18f, declutteredLabelMinZoom("poi_r20", 18f))
+    }
+
+    @Test
+    fun basemapLabelLayersExcludeMarkersAndShields() {
+        assertTrue(isBasemapLabelLayer("label_city"))
+        assertTrue(isBasemapLabelLayer("highway-name-minor"))
+        assertTrue(isBasemapLabelLayer("poi_r7"))
+        assertEquals(false, isBasemapLabelLayer("tandem-markers"))
+        assertEquals(false, isBasemapLabelLayer("highway-shield-non-us"))
+        assertEquals(false, isBasemapLabelLayer("building"))
+    }
+
+    @Test
+    fun memberNameIsCarriedAndEscapedInGeoJson() {
+        val named = member.copy(displayName = "A \"quoted\" name")
+        val json = membersGeoJson(listOf(named), selectedUserId = null)
+        assertTrue(json.contains("\"name\":\"A \\\"quoted\\\" name\""))
+    }
 }
