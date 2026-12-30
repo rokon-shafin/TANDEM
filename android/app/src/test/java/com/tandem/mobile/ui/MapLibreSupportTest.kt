@@ -106,4 +106,42 @@ class MapLibreSupportTest {
         val json = membersGeoJson(listOf(named), selectedUserId = null)
         assertTrue(json.contains("\"name\":\"A \\\"quoted\\\" name\""))
     }
+
+    @Test
+    fun membersGeoJsonCarriesCircleColourAndSelectedFlag() {
+        val json = membersGeoJson(listOf(member), selectedUserId = member.userId)
+        assertTrue(json.contains("\"color\":\"#312E81\""))
+        assertTrue(json.contains("\"selected\":1"))
+        assertTrue(json.contains("[90.4125,23.8103]"))
+    }
+
+    @Test
+    fun localSelfMarkerAppearsWhenServerListHasNoSelf() {
+        val other = member.copy(userId = 9L, displayName = "Member")
+        val merged = withLocalSelfMarker(
+            members = listOf(other),
+            accountId = 7L,
+            displayName = "Rokon",
+            localPoint = GeoPoint(23.81, 90.41),
+            localAccuracyMeters = 12.0,
+            serverSelfRecordedAtMillis = null,
+            localRecordedAtMillis = 2_000L
+        )
+        assertEquals(listOf(7L, 9L), merged.map { it.userId })
+        assertEquals(GeoPoint(23.81, 90.41), merged.first().point)
+    }
+
+    @Test
+    fun fresherServerSelfWinsOverLocalFix() {
+        val merged = withLocalSelfMarker(
+            members = listOf(member),
+            accountId = member.userId,
+            displayName = "Rokon",
+            localPoint = GeoPoint(24.0, 91.0),
+            localAccuracyMeters = 5.0,
+            serverSelfRecordedAtMillis = 3_000L,
+            localRecordedAtMillis = 2_000L
+        )
+        assertEquals(listOf(member), merged)
+    }
 }

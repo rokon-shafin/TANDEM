@@ -88,7 +88,10 @@ internal fun membersGeoJson(members: List<MapMember>, selectedUserId: Long?): St
             append("]},\"properties\":{\"userId\":").append(member.userId)
             append(",\"name\":\"").append(jsonEscape(member.displayName)).append("\"")
             append(",\"icon\":\"").append(memberMarkerImageId(member.userId, signature))
-            append("\"}}")
+            append("\",\"color\":\"")
+                .append(memberMarkerColorHex(member.userId, member.stale, selected))
+            append("\",\"selected\":").append(if (selected) 1 else 0)
+            append("}}")
         }
         append("]}")
     }
@@ -145,3 +148,48 @@ internal fun accuracyCirclePoints(
 private const val EMPTY_FEATURE_COLLECTION =
     "{\"type\":\"FeatureCollection\",\"features\":[]}"
 private const val METERS_PER_DEGREE_LATITUDE = 111_320.0
+
+/** Colour used by the always-visible circle under each member icon. */
+internal fun memberMarkerColorHex(userId: Long, stale: Boolean, selected: Boolean): String =
+    when {
+        stale -> "#8A94A6"
+        selected -> "#312E81"
+        else -> MARKER_COLOR_HEX[(userId.mod(MARKER_COLOR_HEX.size.toLong())).toInt()]
+    }
+
+private val MARKER_COLOR_HEX = listOf(
+    "#0B7BC0", "#0E9F6E", "#6D5EF0", "#E07B24", "#D64570", "#0E7490"
+)
+
+/**
+ * Adds this phone's own fix when the server list has no self row (upload
+ * still in flight, backend unreachable, or sharing just turned on). This is
+ * display-only: it never uploads anything and never invents other members.
+ * A fresher server self row wins so the shared position stays authoritative.
+ */
+internal fun withLocalSelfMarker(
+    members: List<MapMember>,
+    accountId: Long?,
+    displayName: String,
+    localPoint: GeoPoint?,
+    localAccuracyMeters: Double?,
+    serverSelfRecordedAtMillis: Long?,
+    localRecordedAtMillis: Long?
+): List<MapMember> {
+    if (accountId == null || localPoint == null) return members
+    val serverSelf = members.firstOrNull { it.userId == accountId }
+    if (serverSelf != null && serverSelfRecordedAtMillis != null &&
+        (localRecordedAtMillis == null || serverSelfRecordedAtMillis >= localRecordedAtMillis)
+    ) {
+        return members
+    }
+    val local = MapMember(
+        userId = accountId,
+        displayName = displayName.ifBlank { "You" },
+        point = localPoint,
+        accuracyMeters = localAccuracyMeters,
+        stale = false
+    )
+    return if (serverSelf == null) listOf(local) + members
+    else members.map { if (it.userId == accountId) local else it }
+}
