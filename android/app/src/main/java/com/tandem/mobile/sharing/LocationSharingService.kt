@@ -19,6 +19,12 @@ import android.os.IBinder
 import android.os.Looper
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
+import com.google.android.gms.location.FusedLocationProviderClient
+import com.google.android.gms.location.LocationCallback
+import com.google.android.gms.location.LocationRequest
+import com.google.android.gms.location.LocationResult
+import com.google.android.gms.location.LocationServices
+import com.google.android.gms.location.Priority
 import com.tandem.mobile.MainActivity
 import com.tandem.mobile.R
 import com.tandem.mobile.TandemApplication
@@ -52,7 +58,9 @@ class LocationSharingService : Service() {
     private val mainHandler = Handler(Looper.getMainLooper())
     private lateinit var store: SharingStore
     private var locationManager: LocationManager? = null
+    private var fusedClient: FusedLocationProviderClient? = null
     private var updatesRequested = false
+    private var fusedActive = false
     private var lastUploaded: UploadedPoint? = null
     private var uploadInFlight = false
     private var accountId: Long? = null
@@ -77,6 +85,12 @@ class LocationSharingService : Service() {
 
         override fun onProviderEnabled(provider: String) {
             // A provider came back; updates were never unregistered.
+        }
+    }
+
+    private val fusedCallback = object : LocationCallback() {
+        override fun onLocationResult(result: LocationResult) {
+            result.lastLocation?.let { onFix(it) }
         }
     }
 
@@ -134,17 +148,69 @@ class LocationSharingService : Service() {
     }
 
     /**
-     * Android [LocationManager] updates, no Play Services dependency.
-     *
-     * Requests GPS and network providers (plus the platform fused provider
-     * on Android 12+) at the same cadence the fused client used: a fix
-     * every [INTERVAL_MILLIS], no more often than the upload gate allows in
-     * practice via [shouldUploadLocation], and only after moving
-     * [MIN_DISTANCE_METERS]. Upload gating (moved >=15 m and >=10 s, else
-     * 60 s heartbeat) is unchanged in [onFix]/[shouldUploadLocation].
+     * Live fixes from the Fused Location Provider when Play services is
+     * available (steadier indoors and kinder to battery than raw GPS),
+     * falling back to Android [LocationManager] providers when it is not.
+     * Either way the cadence and upload gate are unchanged: a fix every
+     * [INTERVAL_MILLIS], upload after moving >=15 m and >=10 s, else a
+     * 60 s heartbeat, all enforced in [onFix]/[shouldUploadLocation].
+     * Consent, permission and the visible notification are untouched.
      */
     private fun startLocationUpdates() {
         if (updatesRequested) return
+        updatesRequested = true
+        if (!startFusedUpdates()) {
+            startLocationManagerUpdates()
+        }
+    }
+
+    private fun startFusedUpdates(): Boolean {
+        val client = runCatching { LocationServices.getFusedLocationProviderClient(this) }
+            .getOrNull() ?: return false
+        val request = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, INTERVAL_MILLIS)
+            .setMinUpdateIntervalMillis(MIN_INTERVAL_MILLIS)
+            .setMinUpdateDistanceMeters(MIN_DISTANCE_METERS)
+            .setWaitForAccurateLocation(false)
+            .build()
+        return try {
+            client.requestLocationUpdates(request, fusedCallback, Looper.getMainLooper())
+                .addOnFailureListener {
+                    // Play services unavailable or refusing: fall back once.
+                    if (fusedActive) {
+                        fusedActive = false
+                        fusedClient = null
+                        android.util.Log.w(LOG_TAG, "location_fused_unavailable_fallback")
+                        startLocationManagerUpdates()
+                    }
+                }
+            fusedClient = client
+            fusedActive = true
+            // Seed with the freshest last-known fix so the first upload
+            // does not wait for a cold lock; stale fixes are gated by
+            // shouldUploadLocation like any other fix.
+            runCatching { client.lastLocation }
+                .getOrNull()
+                ?.addOnSuccessListener { location ->
+                    if (location != null &&
+                        System.currentTimeMillis() - location.time < LAST_KNOWN_MAX_AGE_MILLIS
+                    ) {
+                        onFix(location)
+                    }
+                }
+            true
+        } catch (denied: SecurityException) {
+            stopSelf()
+            true
+        } catch (failure: Exception) {
+            android.util.Log.w(
+                LOG_TAG,
+                "location_fused_start_failed type=${failure.javaClass.simpleName}"
+            )
+            false
+        }
+    }
+
+    private fun startLocationManagerUpdates() {
         val manager = getSystemService(LocationManager::class.java) ?: run {
             stopSelf()
             return
@@ -171,9 +237,6 @@ class LocationSharingService : Service() {
                     Looper.getMainLooper()
                 )
                 registered++
-                // Seed with the freshest last-known fix so the first upload
-                // does not wait for a cold GPS lock; stale fixes are gated
-                // by shouldUploadLocation like any other fix.
                 runCatching { manager.getLastKnownLocation(provider) }
                     .getOrNull()
                     ?.takeIf { System.currentTimeMillis() - it.time < LAST_KNOWN_MAX_AGE_MILLIS }
@@ -191,10 +254,8 @@ class LocationSharingService : Service() {
             // user turning location on resumes sharing without reopening
             // the app. Consent/permission loss is still checked per fix
             // and on every start command.
-            mainHandler.postDelayed({ startLocationUpdates() }, RETRY_MILLIS)
-            return
+            mainHandler.postDelayed({ startLocationManagerUpdates() }, RETRY_MILLIS)
         }
-        updatesRequested = true
     }
 
     /**
@@ -235,6 +296,9 @@ class LocationSharingService : Service() {
     private fun stopLocationUpdates() {
         if (!updatesRequested) return
         updatesRequested = false
+        fusedActive = false
+        runCatching { fusedClient?.removeLocationUpdates(fusedCallback) }
+        fusedClient = null
         runCatching { locationManager?.removeUpdates(locationListener) }
     }
 
@@ -355,6 +419,7 @@ class LocationSharingService : Service() {
         private const val NOTIFICATION_ID = 4711
         private const val EXTRA_ACCOUNT_ID = "account_id"
         private const val INTERVAL_MILLIS = 15_000L
+        private const val MIN_INTERVAL_MILLIS = 5_000L
         private const val LAST_KNOWN_MAX_AGE_MILLIS = 120_000L
         private const val MIN_DISTANCE_METERS = 10f
         private const val RETRY_MILLIS = 60_000L
