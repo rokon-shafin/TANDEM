@@ -284,6 +284,11 @@ object WorkReminderScheduler {
         // submission if parking failed.
         runCatching { ReminderCompletionWorker.parkForSessionEnd(context) }
         val existing = load(context)
+        // Park weekly class rules (no titles, account-bound) before deleting
+        // stored reminders, so signing back in restores them via sync
+        // instead of losing them forever. Uses each reminder's own
+        // accountId: on session expiry the token vault is already cleared.
+        runCatching { ParkedWeeklyRuleStore.parkFrom(context, existing) }
         existing.forEach { reminder ->
             cancelAlarm(context, reminder)
             NotificationManagerCompat.from(context)
