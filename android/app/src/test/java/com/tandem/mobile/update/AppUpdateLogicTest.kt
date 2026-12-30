@@ -167,4 +167,35 @@ class AppUpdateLogicTest {
                 is UpdateOffer.Approved
         )
     }
+
+    @Test
+    fun popupShowsOncePerApprovedVersion() {
+        val offer = memberOffer(
+            MemberUpdateCheckDto(true, 142L, metadata(143L)), 142L
+        )
+        val now = 1_000L
+        assertTrue(shouldShowPopupOnce(offer, null, null, 0L, now))
+        // Same version already popped up: not again on every open.
+        assertFalse(shouldShowPopupOnce(offer, 143L, null, 0L, now))
+        // A newer approved version pops up again.
+        val newer = memberOffer(
+            MemberUpdateCheckDto(true, 142L, metadata(144L)), 142L
+        )
+        assertTrue(shouldShowPopupOnce(newer, 143L, null, 0L, now))
+        // Later snooze still defers the first popup for that version.
+        assertFalse(
+            shouldShowPopupOnce(offer, null, 143L, laterSnoozeUntil(now), now + 1L)
+        )
+    }
+
+    @Test
+    fun notificationOncePerVersionSeparateFromPopup() {
+        val offer = memberOffer(
+            MemberUpdateCheckDto(true, 142L, metadata(143L)), 142L
+        )
+        assertTrue(shouldNotifyOnce(offer, null))
+        assertFalse(shouldNotifyOnce(offer, 143L))
+        assertTrue(shouldNotifyOnce(offer, 142L))
+        assertFalse(shouldNotifyOnce(UpdateOffer.None, null))
+    }
 }
