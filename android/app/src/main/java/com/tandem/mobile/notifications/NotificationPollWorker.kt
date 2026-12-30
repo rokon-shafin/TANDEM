@@ -21,7 +21,10 @@ class NotificationPollWorker(context: Context, params: WorkerParameters) : Corou
         val app = applicationContext as? TandemApplication ?: return Result.failure()
         val account = app.tokens.read()?.accountId ?: return Result.success()
         val runtimeGranted = Build.VERSION.SDK_INT < 33 || ContextCompat.checkSelfPermission(applicationContext, android.Manifest.permission.POST_NOTIFICATIONS) == android.content.pm.PackageManager.PERMISSION_GRANTED
-        if (!shouldPostDeviceNotification(NotificationManagerCompat.from(applicationContext).areNotificationsEnabled(), runtimeGranted)) return Result.success()
+        if (!shouldPostDeviceNotification(NotificationManagerCompat.from(applicationContext).areNotificationsEnabled(), runtimeGranted)) {
+            record(account, PollOutcome.PERMISSION_OFF)
+            return Result.success()
+        }
         return try {
             val notices = mutableListOf<com.tandem.mobile.data.NoticeDto>()
             for (page in 0..9) {
@@ -53,13 +56,37 @@ class NotificationPollWorker(context: Context, params: WorkerParameters) : Corou
                     }
                 }
             }
+            record(account, PollOutcome.OK)
             Result.success()
-        } catch (_: java.io.IOException) { Result.retry() }
+        } catch (_: java.io.IOException) {
+            record(account, PollOutcome.NETWORK)
+            Result.retry()
+        }
         catch (failure: retrofit2.HttpException) {
+            // Recorded for Settings instead of silent success: a 403 means
+            // the Notifications module is not granted to this member, which
+            // only the Master Admin can fix. Not retried aggressively; the
+            // periodic poll (or Settings > Retry check) rechecks.
+            record(account, pollOutcomeForHttp(failure.code()), failure.code())
             if (failure.code() == 401) app.tokens.clear()
             if (failure.code() in 500..599 || failure.code() == 429) Result.retry() else Result.success()
-        } catch (_: SecurityException) { Result.success() }
-        catch (_: IllegalStateException) { Result.retry() }
+        } catch (_: SecurityException) {
+            record(account, PollOutcome.PERMISSION_OFF)
+            Result.success()
+        }
+        catch (_: IllegalStateException) {
+            record(account, PollOutcome.ERROR)
+            Result.retry()
+        }
+    }
+
+    private fun record(account: Long, outcome: PollOutcome, httpCode: Int = 0) {
+        runCatching {
+            NotificationHealthStore.record(
+                applicationContext,
+                PollHealth(account, System.currentTimeMillis(), outcome, httpCode)
+            )
+        }
     }
 
     private fun createChannel(channelId: String) {
@@ -70,6 +97,24 @@ class NotificationPollWorker(context: Context, params: WorkerParameters) : Corou
             channel.setSound(NotificationSoundStore.uri(applicationContext, selection),
                 android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_NOTIFICATION).setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
             applicationContext.getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+        }
+    }
+
+    companion object {
+        /** Settings > Retry check: one immediate poll. */
+        fun enqueueOnce(context: Context) {
+            val request = androidx.work.OneTimeWorkRequestBuilder<NotificationPollWorker>()
+                .setConstraints(
+                    androidx.work.Constraints.Builder()
+                        .setRequiredNetworkType(androidx.work.NetworkType.CONNECTED)
+                        .build()
+                )
+                .build()
+            androidx.work.WorkManager.getInstance(context).enqueueUniqueWork(
+                "tandem-notification-poll-once",
+                androidx.work.ExistingWorkPolicy.REPLACE,
+                request
+            )
         }
     }
 }

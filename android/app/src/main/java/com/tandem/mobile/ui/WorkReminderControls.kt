@@ -21,6 +21,8 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -40,6 +42,14 @@ import com.tandem.mobile.notifications.CompletionState
 import com.tandem.mobile.notifications.ReminderCompletionStore
 import com.tandem.mobile.notifications.ReminderCompletionWorker
 import com.tandem.mobile.notifications.WorkReminderSettings
+import com.tandem.mobile.notifications.NotificationHealthStore
+import com.tandem.mobile.notifications.NotificationPollWorker
+import com.tandem.mobile.notifications.channelImportanceLabel
+import com.tandem.mobile.notifications.notificationChannelHealth
+import com.tandem.mobile.notifications.pollHealthMessage
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -170,13 +180,42 @@ internal fun WorkReminderSettingsCard(onRequestNotificationPermission: () -> Uni
         }, hour, minute, false).show()
     }
 
-    val notificationsAllowed = Build.VERSION.SDK_INT < 33 ||
-        ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) ==
-        PackageManager.PERMISSION_GRANTED
-    val exactAllowed = WorkReminderScheduler.hasExactAlarmAccess(context)
-    val batteryUnrestricted = remember {
+    // Health rows re-read on resume so returning from Android Settings
+    // shows the fixed state instead of a stale "not allowed".
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var resumeTick by remember { mutableIntStateOf(0) }
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) resumeTick++
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    val notificationsAllowed = remember(resumeTick) {
+        (Build.VERSION.SDK_INT < 33 ||
+            ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) ==
+            PackageManager.PERMISSION_GRANTED) &&
+            androidx.core.app.NotificationManagerCompat.from(context)
+                .areNotificationsEnabled()
+    }
+    val exactAllowed = remember(resumeTick) {
+        WorkReminderScheduler.hasExactAlarmAccess(context)
+    }
+    val batteryUnrestricted = remember(resumeTick) {
         val power = context.getSystemService(PowerManager::class.java)
         power?.isIgnoringBatteryOptimizations(context.packageName) ?: true
+    }
+    val fullScreenAllowed = remember(resumeTick) {
+        Build.VERSION.SDK_INT < 34 ||
+            context.getSystemService(android.app.NotificationManager::class.java)
+                ?.canUseFullScreenIntent() == true
+    }
+    val channelHealth = remember(resumeTick) { notificationChannelHealth(context) }
+    val pollMessage = remember(resumeTick) {
+        pollHealthMessage(
+            NotificationHealthStore.read(context),
+            WorkReminderScheduler.currentAccountId(context)
+        )
     }
 
     FeatureCard(Modifier.fillMaxWidth()) {
@@ -284,9 +323,7 @@ internal fun WorkReminderSettingsCard(onRequestNotificationPermission: () -> Uni
             )
             PermissionStatusRow(
                 label = "Full-screen alarm alerts",
-                granted = Build.VERSION.SDK_INT < 34 ||
-                    context.getSystemService(android.app.NotificationManager::class.java)
-                        ?.canUseFullScreenIntent() == true,
+                granted = fullScreenAllowed,
                 actionLabel = "Open settings",
                 onAction = {
                     if (Build.VERSION.SDK_INT >= 34) {
@@ -314,6 +351,41 @@ internal fun WorkReminderSettingsCard(onRequestNotificationPermission: () -> Uni
                         )
                     }
                 }
+            )
+            channelHealth.forEach { channel ->
+                PermissionStatusRow(
+                    label = "${channel.label}: ${channelImportanceLabel(channel.importance)}",
+                    granted = channel.healthy,
+                    actionLabel = "Open settings",
+                    onAction = {
+                        runCatching {
+                            context.startActivity(
+                                Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                                    .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                                    .putExtra(Settings.EXTRA_CHANNEL_ID, channel.channelId)
+                            )
+                        }
+                    }
+                )
+            }
+            if (pollMessage != null) {
+                Text(
+                    pollMessage,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error
+                )
+                TextButton(onClick = {
+                    NotificationPollWorker.enqueueOnce(context)
+                    message = "Checking server reminders again…"
+                }) { Text("Retry check") }
+            }
+            Text(
+                "Tasks due on a date with no set time and all-day planner " +
+                    "blocks alert at 9:00 AM account time. Your own synced " +
+                    "tasks, planner blocks and weekly classes alert on this " +
+                    "phone even when created on the web or another device.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Button(
                 onClick = {
