@@ -124,7 +124,7 @@ class MainActivity : ComponentActivity() {
             com.tandem.mobile.notifications.ReminderCompletionWorker.recover(appContext.applicationContext)
         }
     }
-    val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted -> if (!granted) NotificationPromptStore.recordDismissed(appContext) }
     LaunchedEffect(openNotifications, state.signedIn, state.accessLoaded) { if (openNotifications && state.signedIn && state.accessLoaded) vm.select("Notifications") }
     LaunchedEffect(openLocation, state.signedIn, state.accessLoaded) { if (openLocation && state.signedIn && state.accessLoaded) vm.select("Location") }
     LaunchedEffect(openUpdates, state.signedIn, state.accessLoaded) { if (openUpdates && state.signedIn && state.accessLoaded) vm.select("Settings") }
@@ -183,8 +183,16 @@ class MainActivity : ComponentActivity() {
                             onboardingDismissedFor = state.accountId
                         }
                     }
-                    else -> WorkspaceScreen(state, vm, openUpdates || openUpdatesRequest > 0, openUpdatesRequest) { if (android.os.Build.VERSION.SDK_INT >= 33) notificationPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS) else appContext.startActivity(android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, appContext.packageName)) }
+                    else -> WorkspaceScreen(state, vm, openUpdates || openUpdatesRequest > 0, openUpdatesRequest) { if (android.os.Build.VERSION.SDK_INT >= 33) { NotificationPromptStore.recordAsked(appContext); notificationPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS) } else appContext.startActivity(android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, appContext.packageName)) }
                 }
+                // App-open notification prompt, independent of sharing
+                // onboarding: skipping onboarding or completing it on
+                // another phone must not leave this phone without the
+                // permission reminders and alarms need. Cooldown and
+                // permanent-denial handling live in the gate.
+                NotificationPermissionPromptGate(
+                    enabled = state.signedIn && state.accessLoaded && !showOnboarding
+                )
                 // Toasts float above everything, including the navigation bar.
                 ToastHost(
                     message = state.toast,
