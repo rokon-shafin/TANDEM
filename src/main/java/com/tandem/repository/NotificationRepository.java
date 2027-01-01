@@ -9,7 +9,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import java.time.Instant;
 import java.util.*;
-public interface NotificationRepository extends JpaRepository<Notification,Long>{@EntityGraph(attributePaths="user") List<Notification> findAllByUserIdOrderByCreatedAtDesc(Long userId,Pageable page);@EntityGraph(attributePaths="user") Page<Notification> findAllByUserIdOrderByCreatedAtDescIdDesc(Long userId,Pageable page);List<Notification> findTop100ByUserIdAndIdGreaterThanOrderByIdAsc(Long userId,Long id);Optional<Notification> findFirstByUserIdOrderByIdDesc(Long userId);long countByUserIdAndReadAtIsNull(Long userId);Optional<Notification> findByIdAndUserId(Long id,Long userId);boolean existsByUserIdAndDedupeKey(Long userId,String key);
+public interface NotificationRepository extends JpaRepository<Notification,Long>{@EntityGraph(attributePaths="user") List<Notification> findAllByUserIdOrderByCreatedAtDesc(Long userId,Pageable page);@EntityGraph(attributePaths="user") Page<Notification> findAllByUserIdOrderByCreatedAtDescIdDesc(Long userId,Pageable page);List<Notification> findTop100ByUserIdAndIdGreaterThanOrderByIdAsc(Long userId,Long id);Optional<Notification> findFirstByUserIdOrderByIdDesc(Long userId);long countByUserIdAndReadAtIsNull(Long userId);Optional<Notification> findByIdAndUserId(Long id,Long userId);boolean existsByUserIdAndDedupeKey(Long userId,String key);Optional<Notification> findByUserIdAndDedupeKey(Long userId,String key);
 @Modifying
 @Query(value = """
     insert into notifications(user_id, title, body, link, notification_type, dedupe_key, created_at)

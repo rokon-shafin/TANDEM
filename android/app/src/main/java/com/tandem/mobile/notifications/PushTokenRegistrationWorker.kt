@@ -28,6 +28,14 @@ class PushTokenRegistrationWorker(context: Context, params: WorkerParameters) : 
         if (!pushRegistrationMatchesSession(accountId, session.accountId, FirebaseApp.getApps(applicationContext).isNotEmpty())) return Result.success()
         return try {
             val token = Tasks.await(FirebaseMessaging.getInstance().token, 20, TimeUnit.SECONDS)
+            val runtimePermission = android.os.Build.VERSION.SDK_INT < 33 ||
+                androidx.core.content.ContextCompat.checkSelfPermission(applicationContext,
+                    android.Manifest.permission.POST_NOTIFICATIONS) == android.content.pm.PackageManager.PERMISSION_GRANTED
+            if (!shouldPostDeviceNotification(
+                    androidx.core.app.NotificationManagerCompat.from(applicationContext).areNotificationsEnabled(), runtimePermission)) {
+                app.repository.removePushToken(token)
+                return Result.success()
+            }
             app.repository.registerPushToken(token)
             Result.success()
         } catch (failure: HttpException) {
