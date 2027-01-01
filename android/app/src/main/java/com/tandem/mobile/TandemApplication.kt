@@ -60,14 +60,14 @@ class TandemApplication : Application() {
         com.tandem.mobile.update.AppUpdateWorker.enqueueDaily(this)
         val work = WorkManager.getInstance(this)
         work.cancelUniqueWork("tandem-notification-poll")
+        work.cancelUniqueWork("tandem-notification-poll-v2")
         val constraints = Constraints.Builder()
             .setRequiredNetworkType(NetworkType.CONNECTED)
-            .setRequiresBatteryNotLow(true)
             .build()
         val refresh = PeriodicWorkRequestBuilder<NotificationPollWorker>(15, TimeUnit.MINUTES, 5, TimeUnit.MINUTES)
             .setConstraints(constraints)
             .build()
-        work.enqueueUniquePeriodicWork("tandem-notification-poll-v2", ExistingPeriodicWorkPolicy.KEEP, refresh)
+        work.enqueueUniquePeriodicWork("tandem-notification-poll-v3", ExistingPeriodicWorkPolicy.KEEP, refresh)
         // Isolated from the recovery steps above so sharing still resumes.
         runIsolatedRecoverySteps(listOf("sharing_resume" to { resumeSharingIfConsented() })) { step, failure ->
             android.util.Log.w("TandemStartup", "recovery_step_failed step=$step type=${failure.javaClass.simpleName}")

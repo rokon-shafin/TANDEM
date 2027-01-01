@@ -181,12 +181,20 @@ internal fun SharingOnboardingScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Text(
-                            "Live location only leaves this phone while its " +
-                                "switch is on, a quiet notification always shows " +
-                                "while location sharing runs, and nobody can turn " +
-                                "your switches back on for you. Until you complete " +
-                                "this setup, none of your data is visible to the " +
-                                "Master Admin or any member.",
+                            if (state.sharingMe?.isOnboardingCompleted() == true) {
+                                "Your account already has saved sharing choices. " +
+                                    "This walkthrough checks Android permissions on " +
+                                    "this phone; your location and screen-time switches " +
+                                    "remain available to change below. A quiet " +
+                                    "notification shows while location sharing runs."
+                            } else {
+                                "Live location only leaves this phone while its " +
+                                    "switch is on, a quiet notification always shows " +
+                                    "while location sharing runs, and nobody can turn " +
+                                    "your switches back on for you. Until you complete " +
+                                    "this setup, none of your data is visible to the " +
+                                    "Master Admin or any member."
+                            },
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

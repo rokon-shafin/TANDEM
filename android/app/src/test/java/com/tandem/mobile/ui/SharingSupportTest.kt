@@ -135,14 +135,13 @@ class SharingSupportTest {
         assertEquals("Screen time", sharingTypeLabel("SCREEN_TIME"))
     }
 
-    @Test fun onboardingShowsOncePerAccountUntilDone() {
-        assertTrue(shouldShowSharingOnboarding(true, 7L, 7L, null, false))
-        assertFalse(shouldShowSharingOnboarding(true, 7L, 7L, null, true))
-        assertFalse(shouldShowSharingOnboarding(true, 7L, 7L, true, false))
+    @Test fun onboardingShowsOncePerAccountOnThisDevice() {
+        assertTrue(shouldShowSharingOnboarding(true, 7L, 7L, false))
+        assertFalse(shouldShowSharingOnboarding(true, 7L, 7L, true))
         // Another account's sharing/me must never trigger or satisfy it.
-        assertFalse(shouldShowSharingOnboarding(true, 8L, 7L, null, false))
-        assertFalse(shouldShowSharingOnboarding(false, 7L, 7L, null, false))
-        assertFalse(shouldShowSharingOnboarding(true, null, null, null, false))
+        assertFalse(shouldShowSharingOnboarding(true, 8L, 7L, false))
+        assertFalse(shouldShowSharingOnboarding(false, 7L, 7L, false))
+        assertFalse(shouldShowSharingOnboarding(true, null, null, false))
         assertEquals(OnboardingStep.AGREEMENT, onboardingSteps.last())
     }
 

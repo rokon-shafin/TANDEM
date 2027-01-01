@@ -229,18 +229,17 @@ internal fun sharingTypeLabel(type: String): String = when (type) {
 
 // ---- onboarding + People visibility (pure, unit-tested) ----------------------
 
-/** Onboarding shows once per account on this phone (or until the server
- *  records it done), never before sign-in and never for another account.
- *  Existing users therefore get the prompt once after the update; choosing
- *  "Not now" records only that device prompt, never server onboarding. */
+/** Permission onboarding is per account and device. Server-side consent from
+ *  another phone does not mean this device's Android permissions were granted.
+ *  Never show it before this account's sharing profile has loaded. Choosing
+ *  "Not now" records only this device's prompt, never server onboarding. */
 internal fun shouldShowSharingOnboarding(
     signedIn: Boolean,
     accountId: Long?,
     sharingMeAccountId: Long?,
-    serverOnboardingCompleted: Boolean?,
     deviceOnboardingDone: Boolean
 ): Boolean = signedIn && accountId != null && sharingMeAccountId == accountId &&
-    serverOnboardingCompleted != true && !deviceOnboardingDone
+    !deviceOnboardingDone
 
 internal enum class OnboardingStep {
     WELCOME, NOTIFICATIONS, PRECISE_LOCATION, BACKGROUND_LOCATION,

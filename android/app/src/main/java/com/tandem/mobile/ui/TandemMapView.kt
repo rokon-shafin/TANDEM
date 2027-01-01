@@ -5,20 +5,33 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
@@ -55,6 +68,7 @@ private class TandemMapState {
     var styleLoaded: Boolean = false
     var members: List<MapMember> = emptyList()
     var selectedUserId: Long? = null
+    var selfUserId: Long? = null
     var trail: List<GeoPoint> = emptyList()
     var followPoint: GeoPoint? = null
     var recenterSignal: Int = 0
@@ -134,6 +148,7 @@ private fun markerBitmap(
 @Composable
 internal fun TandemMapView(
     members: List<MapMember>,
+    selfUserId: Long?,
     selectedUserId: Long?,
     trail: List<GeoPoint>,
     followPoint: GeoPoint?,
@@ -155,6 +170,21 @@ internal fun TandemMapView(
     val currentOnStyleError by rememberUpdatedState(onStyleError)
     val lifecycleOwner = LocalLifecycleOwner.current
     val mapViewRef = remember { arrayOfNulls<MapView>(1) }
+    var selfProjection by remember { mutableStateOf<IntOffset?>(null) }
+    fun updateSelfProjection(map: MapLibreMap) {
+        val member = state.members.firstOrNull { it.userId == state.selfUserId }
+        val point = member?.point?.takeIf { it.isValidMapPoint() }
+        val projected = if (point != null && state.mapViewWidthPx > 0 && state.mapViewHeightPx > 0) {
+            runCatching {
+                map.projection.toScreenLocation(LatLng(point.latitude, point.longitude))
+            }.getOrNull()
+        } else null
+        selfProjection = projected?.takeIf {
+            it.x.isFinite() && it.y.isFinite() &&
+                it.x >= 0 && it.y >= 0 &&
+                it.x < state.mapViewWidthPx && it.y < state.mapViewHeightPx
+        }?.let { IntOffset(it.x.toInt(), it.y.toInt()) }
+    }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -183,6 +213,7 @@ internal fun TandemMapView(
             modifier = Modifier.matchParentSize(),
             factory = { ctx ->
                 state.members = members
+                state.selfUserId = selfUserId
                 state.selectedUserId = selectedUserId
                 state.trail = trail
                 state.followPoint = followPoint
@@ -198,6 +229,11 @@ internal fun TandemMapView(
                     onCreate(null)
                     onStart()
                     onResume()
+                    addOnLayoutChangeListener { _, left, top, right, bottom, _, _, _, _ ->
+                        state.mapViewWidthPx = right - left
+                        state.mapViewHeightPx = bottom - top
+                        state.map?.let { updateSelfProjection(it) }
+                    }
                     getMapAsync { map ->
                         state.map = map
                         map.uiSettings.isCompassEnabled = false
@@ -222,6 +258,8 @@ internal fun TandemMapView(
                             override fun onMove(detector: org.maplibre.android.gestures.MoveGestureDetector) = Unit
                             override fun onMoveEnd(detector: org.maplibre.android.gestures.MoveGestureDetector) = Unit
                         })
+                        map.addOnCameraMoveListener { updateSelfProjection(map) }
+                        map.addOnCameraIdleListener { updateSelfProjection(map) }
                         map.addOnMapClickListener { latLng ->
                             val screenPoint = map.projection.toScreenLocation(latLng)
                             val tapBox = RectF(
@@ -241,6 +279,7 @@ internal fun TandemMapView(
                             }
                         }
                         loadStyle(ctx, state, map) {
+                            updateSelfProjection(map)
                             currentOnStyleLoaded()
                         }
                     }
@@ -250,6 +289,7 @@ internal fun TandemMapView(
                 state.mapViewWidthPx = mapView.width
                 state.mapViewHeightPx = mapView.height
                 state.members = members
+                state.selfUserId = selfUserId
                 state.selectedUserId = selectedUserId
                 state.trail = trail
                 state.followPoint = followPoint
@@ -268,9 +308,30 @@ internal fun TandemMapView(
                     } else if (state.styleLoaded) {
                         syncMap(context, state)
                     }
+                    updateSelfProjection(map)
                 }
             }
         )
+        // Draw the device owner's marker above the map view. This remains
+        // visible even if the map style's symbol or GeoJSON layer fails.
+        val projected = selfProjection
+        val self = members.firstOrNull { it.userId == selfUserId }
+        if (projected != null && self != null) {
+            val markerSize = 44.dp
+            val markerPx = with(LocalDensity.current) { markerSize.roundToPx() }
+            Box(
+                Modifier.offset { IntOffset(projected.x - markerPx / 2, projected.y - markerPx / 2) }
+                    .size(markerSize)
+                    .clip(CircleShape)
+                    .background(if (self.stale) Color(0xFF586477) else Color(0xFF2456C5))
+                    .border(3.dp, Color.White, CircleShape)
+                    .semantics { contentDescription = "Your location" }
+                    .clickable { currentOnMarkerClick(self.userId) },
+                contentAlignment = Alignment.Center
+            ) {
+                Text("You", color = Color.White, fontWeight = FontWeight.Bold)
+            }
+        }
         Text(
             text = TANDEM_MAP_ATTRIBUTION,
             style = MaterialTheme.typography.labelSmall,
@@ -474,7 +535,7 @@ private fun syncMap(context: android.content.Context, state: TandemMapState) {
         state.imageIds -= staleId
     }
 
-    val membersJson = membersGeoJson(members, state.selectedUserId)
+    val membersJson = membersGeoJson(members.filterNot { it.userId == state.selfUserId }, state.selectedUserId)
     if (membersJson != state.lastMembersGeoJson) {
         state.lastMembersGeoJson = membersJson
         style.getSourceAs<GeoJsonSource>(MEMBERS_SOURCE)?.setGeoJson(membersJson)
@@ -500,7 +561,7 @@ private fun syncMap(context: android.content.Context, state: TandemMapState) {
         memberIds != state.fittedMemberIds &&
         state.mapViewWidthPx > 0 && state.mapViewHeightPx > 0
     ) {
-        val plan = mapCameraPlan(members)
+        val plan = initialMapCameraPlan(members, state.followPoint)
         val fitted = plan != null && runCatching {
             if (plan.bounds == null) {
                 map.moveCamera(

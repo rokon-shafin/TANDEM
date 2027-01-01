@@ -214,6 +214,11 @@ internal data class MapCameraPlan(
     val bounds: List<GeoPoint>?
 )
 
+/** Start on the followed member at street zoom, or fit everyone in overview. */
+internal fun initialMapCameraPlan(members: List<MapMember>, followPoint: GeoPoint?): MapCameraPlan? =
+    followPoint?.takeIf { it.isValidMapPoint() }?.let { MapCameraPlan(it, 16.0, null) }
+        ?: mapCameraPlan(members)
+
 internal fun mapCameraPlan(members: List<MapMember>): MapCameraPlan? {
     val points = validMapMembers(members).map { it.point }
     if (points.isEmpty()) return null

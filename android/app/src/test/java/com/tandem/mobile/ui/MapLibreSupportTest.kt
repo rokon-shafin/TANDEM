@@ -156,6 +156,17 @@ class MapLibreSupportTest {
     }
 
     @Test
+    fun initialCameraFollowsSelectedFixAndFitsEveryoneInOverview() {
+        val distant = member.copy(userId = 9L, point = GeoPoint(22.3569, 91.7832))
+        val followed = initialMapCameraPlan(listOf(member, distant), distant.point)!!
+        assertEquals(distant.point, followed.center)
+        assertEquals(16.0, followed.zoom)
+        assertEquals(null, followed.bounds)
+        assertEquals(2, initialMapCameraPlan(listOf(member, distant), null)?.bounds?.size)
+        assertEquals(2, initialMapCameraPlan(listOf(member, distant), GeoPoint(Double.NaN, 0.0))?.bounds?.size)
+    }
+
+    @Test
     fun markerTextFontIsServedByOpenFreeMap() {
         assertEquals(listOf("Noto Sans Bold"), TANDEM_MAP_TEXT_FONT.toList())
     }

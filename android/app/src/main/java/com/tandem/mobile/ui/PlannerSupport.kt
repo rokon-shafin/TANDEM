@@ -111,7 +111,7 @@ internal fun timelineLanes(blocks: List<PlannerBlock>): List<TimelineLane> {
 
     timed.forEach { block ->
         val start = block.start!!
-        while (active.isNotEmpty() && !active.peek().end.isAfter(start)) {
+        while (active.peek()?.end?.isAfter(start) == false) {
             available.add(active.remove().lane)
         }
         if (active.isEmpty() && group.isNotEmpty()) finishGroup()

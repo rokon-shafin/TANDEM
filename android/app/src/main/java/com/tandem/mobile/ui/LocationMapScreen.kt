@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -36,6 +37,7 @@ import androidx.compose.material.icons.filled.Navigation
 import androidx.compose.material.icons.filled.NotificationsNone
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -69,6 +71,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
 import com.google.android.gms.tasks.CancellationTokenSource
@@ -144,7 +148,23 @@ internal fun LocationMapScreen(state: AppState, vm: AppViewModel) {
     var localSelfAccuracy by remember(state.accountId) { mutableStateOf<Double?>(null) }
     var localSelfAtMillis by remember(state.accountId) { mutableStateOf<Long?>(null) }
     LaunchedEffect(resumed, hasForeground, permissionTick, state.accountId) {
-        if (!resumed || !hasForeground) return@LaunchedEffect
+        if (!hasForeground) {
+            localSelfPoint = null
+            localSelfAccuracy = null
+            localSelfAtMillis = null
+            return@LaunchedEffect
+        }
+        if (!resumed) return@LaunchedEffect
+        val effectJob = coroutineContext[kotlinx.coroutines.Job]
+        fun acceptFix(location: android.location.Location) {
+            if (effectJob?.isActive == false) return
+            val point = GeoPoint(location.latitude, location.longitude)
+            val time = location.time.takeIf { it > 0L } ?: return
+            if (!point.isValidMapPoint() || time < (localSelfAtMillis ?: 0L)) return
+            localSelfPoint = point
+            localSelfAccuracy = if (location.hasAccuracy()) location.accuracy.toDouble() else null
+            localSelfAtMillis = time
+        }
         while (true) {
             runCatching {
                 LocationServices.getFusedLocationProviderClient(context)
@@ -153,16 +173,10 @@ internal fun LocationMapScreen(state: AppState, vm: AppViewModel) {
                         CancellationTokenSource().token
                     )
                     .addOnSuccessListener { location ->
-                        if (location != null) {
-                            localSelfPoint = GeoPoint(location.latitude, location.longitude)
-                            localSelfAccuracy = if (location.hasAccuracy()) {
-                                location.accuracy.toDouble()
-                            } else null
-                            localSelfAtMillis = location.time.takeIf { it > 0L }
-                        }
+                        if (location != null) acceptFix(location)
                     }
             }
-            if (localSelfPoint == null) {
+            run {
                 val manager = context.getSystemService(LocationManager::class.java)
                 val lastKnown = listOf(
                     LocationManager.GPS_PROVIDER,
@@ -170,13 +184,7 @@ internal fun LocationMapScreen(state: AppState, vm: AppViewModel) {
                 ).mapNotNull { provider ->
                     runCatching { manager?.getLastKnownLocation(provider) }.getOrNull()
                 }.maxByOrNull { it.time }
-                if (lastKnown != null) {
-                    localSelfPoint = GeoPoint(lastKnown.latitude, lastKnown.longitude)
-                    localSelfAccuracy = if (lastKnown.hasAccuracy()) {
-                        lastKnown.accuracy.toDouble()
-                    } else null
-                    localSelfAtMillis = lastKnown.time.takeIf { it > 0L }
-                }
+                if (lastKnown != null) acceptFix(lastKnown)
             }
             delay(15_000L)
         }
@@ -184,7 +192,7 @@ internal fun LocationMapScreen(state: AppState, vm: AppViewModel) {
 
     // Keyed by account: a selection from the previous account on this
     // phone must never carry into the next account's map.
-    var selectedUserId by rememberSaveable(state.accountId) { mutableStateOf<Long?>(null) }
+    var selectedUserId by rememberSaveable(state.accountId) { mutableStateOf<Long?>(state.accountId) }
     var follow by rememberSaveable { mutableStateOf(true) }
     var trailHours by rememberSaveable { mutableIntStateOf(24) }
     var recenterSignal by remember { mutableIntStateOf(0) }
@@ -192,6 +200,7 @@ internal fun LocationMapScreen(state: AppState, vm: AppViewModel) {
     var message by remember { mutableStateOf<String?>(null) }
     var trailVisible by rememberSaveable { mutableStateOf(true) }
     var zoomSignal by remember { mutableIntStateOf(0) }
+    var fullScreenMap by rememberSaveable(state.accountId) { mutableStateOf(false) }
     var styleReloadSignal by remember { mutableIntStateOf(0) }
     var mapStyleError by remember { mutableStateOf<String?>(null) }
     var mapStyleLoaded by remember { mutableStateOf(false) }
@@ -364,8 +373,10 @@ internal fun LocationMapScreen(state: AppState, vm: AppViewModel) {
             }
         }
 
-        // Live map first, as in the preview: 320dp, 20dp corners, hairline,
-        // live pill top-left, follow/recenter controls top-right.
+        // Live map first. On short screens the expand control opens the same
+        // map in a full-screen dialog so the map does not compete with the
+        // member and sharing panels for vertical space.
+        if (!fullScreenMap) {
         Box(
             Modifier.fillMaxWidth().height(520.dp)
                 .clip(RoundedCornerShape(TandemRadii.hero))
@@ -401,6 +412,7 @@ internal fun LocationMapScreen(state: AppState, vm: AppViewModel) {
             }
             TandemMapView(
                 members = members,
+                selfUserId = state.accountId,
                 selectedUserId = selectedUserId,
                 trail = trail,
                 // Follow the polled fix, not the animated marker: feeding
@@ -451,7 +463,14 @@ internal fun LocationMapScreen(state: AppState, vm: AppViewModel) {
                     Text(
                         buildString {
                             append(
-                                if (freshestMillis == null) {
+                                if (liveCount == 0 && localSelfPoint != null) {
+                                    when {
+                                        isLocationStale(localSelfAtMillis, nowMillis) ->
+                                            "Device last seen " + lastSeenLabel(localSelfAtMillis, nowMillis).lowercase()
+                                        !sharingOn -> "Device location · sharing off"
+                                        else -> "Device location · awaiting live update"
+                                    }
+                                } else if (freshestMillis == null) {
                                     "No live points yet"
                                 } else if (liveCount == 0) {
                                     "Last seen " + lastSeenLabel(freshestMillis, nowMillis).lowercase()
@@ -478,6 +497,22 @@ internal fun LocationMapScreen(state: AppState, vm: AppViewModel) {
                 Modifier.align(Alignment.TopEnd).padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                Surface(
+                    shape = RoundedCornerShape(TandemRadii.iconButton),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = androidx.compose.foundation.BorderStroke(
+                        1.dp,
+                        MaterialTheme.colorScheme.outlineVariant
+                    ),
+                    shadowElevation = 4.dp
+                ) {
+                    IconButton(
+                        onClick = { fullScreenMap = true },
+                        modifier = Modifier.size(spacing.minTouchTarget)
+                    ) {
+                        Icon(Icons.Default.Fullscreen, contentDescription = "Expand map")
+                    }
+                }
                 listOf(
                     Icons.Default.Add to "Zoom in",
                     Icons.Default.Remove to "Zoom out"
@@ -521,7 +556,10 @@ internal fun LocationMapScreen(state: AppState, vm: AppViewModel) {
                     IconButton(
                         onClick = {
                             follow = !follow
-                            if (follow) recenterSignal++
+                            if (follow) {
+                                if (selectedUserId == null) selectedUserId = state.accountId
+                                recenterSignal++
+                            }
                         },
                         modifier = Modifier.size(spacing.minTouchTarget)
                     ) {
@@ -686,7 +724,7 @@ internal fun LocationMapScreen(state: AppState, vm: AppViewModel) {
                     }
                 }
             }
-            if (state.liveLocations.isEmpty() && mapStyleError == null) {
+            if (state.liveLocations.isEmpty() && localSelfPoint == null && mapStyleError == null) {
                 Surface(
                     shape = RoundedCornerShape(TandemRadii.card),
                     color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
@@ -702,6 +740,7 @@ internal fun LocationMapScreen(state: AppState, vm: AppViewModel) {
                     )
                 }
             }
+        }
         }
 
         // Member chips: 58dp cards, name over freshness, selected ringed.
@@ -975,6 +1014,140 @@ internal fun LocationMapScreen(state: AppState, vm: AppViewModel) {
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
+                }
+            }
+        }
+    }
+
+    if (fullScreenMap) {
+        val serverMembers = state.liveLocations.map { dto ->
+            MapMember(
+                userId = dto.userId,
+                displayName = dto.safeName(),
+                point = displayed[dto.userId] ?: GeoPoint(dto.latitude, dto.longitude),
+                accuracyMeters = dto.accuracyMeters,
+                stale = isLocationStale(parseRecordedAtMillis(dto.recordedAt), nowMillis)
+            )
+        }
+        val members = withLocalSelfMarker(
+            members = serverMembers,
+            accountId = state.accountId,
+            displayName = me?.displayName ?: "You",
+            localPoint = localSelfPoint,
+            localAccuracyMeters = localSelfAccuracy,
+            serverSelfRecordedAtMillis = state.liveLocations
+                .firstOrNull { it.userId == state.accountId }
+                ?.let { parseRecordedAtMillis(it.recordedAt) },
+            localRecordedAtMillis = localSelfAtMillis,
+            nowMillis = nowMillis
+        )
+        val trail = if (trailVisible && selectedUserId != null &&
+            state.locationHistorySubjectId == selectedUserId
+        ) {
+            simplifyTrail(state.locationHistory.map { GeoPoint(it.latitude, it.longitude) })
+        } else {
+            emptyList()
+        }
+        Dialog(
+            onDismissRequest = { fullScreenMap = false },
+            properties = DialogProperties(
+                usePlatformDefaultWidth = false,
+                decorFitsSystemWindows = false
+            )
+        ) {
+            Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
+                TandemMapView(
+                    members = members,
+                    selfUserId = state.accountId,
+                    selectedUserId = selectedUserId,
+                    trail = trail,
+                    followPoint = if (follow && selectedUserId != null) {
+                        if (selectedUserId == state.accountId) {
+                            members.firstOrNull { it.userId == selectedUserId }?.point
+                        } else {
+                            selected?.let { GeoPoint(it.latitude, it.longitude) }
+                        }
+                    } else null,
+                    recenterSignal = recenterSignal,
+                    onMarkerClick = { userId ->
+                        selectedUserId = userId
+                        follow = true
+                    },
+                    onUserDrag = { if (follow) follow = false },
+                    modifier = Modifier.fillMaxSize(),
+                    darkStyle = darkMap,
+                    zoomSignal = zoomSignal,
+                    styleReloadSignal = styleReloadSignal,
+                    onStyleLoaded = {
+                        mapStyleLoaded = true
+                        mapStyleError = null
+                    },
+                    onStyleError = { mapStyleError = it }
+                )
+                Surface(
+                    shape = RoundedCornerShape(TandemRadii.pill),
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+                    shadowElevation = 5.dp,
+                    modifier = Modifier.align(Alignment.TopStart)
+                        .statusBarsPadding().padding(12.dp)
+                ) {
+                    TextButton(onClick = { fullScreenMap = false }) {
+                        Text("Done")
+                    }
+                }
+                Column(
+                    Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    listOf(
+                        Icons.Default.Add to "Zoom in",
+                        Icons.Default.Remove to "Zoom out",
+                        Icons.Default.MyLocation to "Recenter map"
+                    ).forEach { (icon, description) ->
+                        Surface(
+                            shape = RoundedCornerShape(TandemRadii.iconButton),
+                            color = MaterialTheme.colorScheme.surface,
+                            border = androidx.compose.foundation.BorderStroke(
+                                1.dp,
+                                MaterialTheme.colorScheme.outlineVariant
+                            ),
+                            shadowElevation = 4.dp
+                        ) {
+                            IconButton(
+                                onClick = {
+                                    when (description) {
+                                        "Zoom in" -> zoomSignal++
+                                        "Zoom out" -> zoomSignal--
+                                        else -> {
+                                            if (selectedUserId == null) {
+                                                state.accountId?.let { selectedUserId = it }
+                                            }
+                                            follow = true
+                                            recenterSignal++
+                                        }
+                                    }
+                                },
+                                modifier = Modifier.size(spacing.minTouchTarget)
+                            ) {
+                                Icon(icon, contentDescription = description)
+                            }
+                        }
+                    }
+                }
+                Surface(
+                    shape = RoundedCornerShape(TandemRadii.pill),
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+                    shadowElevation = 5.dp,
+                    modifier = Modifier.align(Alignment.BottomStart)
+                        .navigationBarsPadding().padding(12.dp)
+                ) {
+                    Text(
+                        selected?.let {
+                            "${it.safeName()} · ${lastSeenLabel(parseRecordedAtMillis(it.recordedAt), nowMillis)}"
+                        } ?: "Live location · ${state.liveLocations.size} member(s)",
+                        style = MaterialTheme.typography.labelLarge,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                    )
                 }
             }
         }

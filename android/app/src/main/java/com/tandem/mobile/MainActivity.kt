@@ -170,7 +170,6 @@ class MainActivity : ComponentActivity() {
                         signedIn = state.signedIn,
                         accountId = state.accountId,
                         sharingMeAccountId = state.sharingMe?.userId,
-                        serverOnboardingCompleted = state.sharingMe?.isOnboardingCompleted(),
                         deviceOnboardingDone = state.accountId?.let {
                             com.tandem.mobile.sharing.SharingStore(appContext)
                                 .onboardingDone(it)
@@ -602,9 +601,15 @@ class MainActivity : ComponentActivity() {
         }
     }
     }
-    if (taskDialog) CreateTaskDialog(timezone = state.timezone, onDismiss = { taskDialog = false }, onCreate = { title, category, priority, date, onSaved -> vm.createTask(title, category, priority, date, taskRefreshModule, onSaved); taskDialog = false })
-    taskToEdit?.let { selected -> EditTaskDialog(selected, state.timezone, { taskToEdit = null }) { value, onSaved -> vm.updateTask(selected.id, value, onSaved); taskToEdit = null } }
-    if (plannerDialog) PlannerEditorDialog(plannerToEdit, plannerDefaultDate, plannerDefaultStart, plannerDefaultEnd, state.plannerOwners, state.accountId, state.timezone, { plannerDialog = false; plannerToEdit = null }) { id, ownerId, request, onSaved -> vm.savePlanner(id, request, ownerId, plannerRefreshModule, onSaved); plannerDialog = false; plannerToEdit = null }
+    if (taskDialog) CreateTaskDialog(timezone = state.timezone, saving = state.loading, error = state.error, onDismiss = { taskDialog = false }, onCreate = { title, category, priority, date, onSaved ->
+        vm.createTask(title, category, priority, date, taskRefreshModule) { id -> onSaved(id); taskDialog = false }
+    })
+    taskToEdit?.let { selected -> EditTaskDialog(selected, state.timezone, { taskToEdit = null }, saving = state.loading, error = state.error) { value, onSaved ->
+        vm.updateTask(selected.id, value) { id -> onSaved(id); taskToEdit = null }
+    } }
+    if (plannerDialog) PlannerEditorDialog(plannerToEdit, plannerDefaultDate, plannerDefaultStart, plannerDefaultEnd, state.plannerOwners, state.accountId, state.timezone, { plannerDialog = false; plannerToEdit = null }, saving = state.loading, error = state.error) { id, ownerId, request, onSaved ->
+        vm.savePlanner(id, request, ownerId, plannerRefreshModule) { savedId -> onSaved(savedId); plannerDialog = false; plannerToEdit = null }
+    }
     if (habitDialog) HabitEditorDialog(habitToEdit, state.timezone, state.routineOwners, state.accountId, { habitDialog = false; habitToEdit = null }) { ownerId, request -> habitToEdit?.let { vm.updateHabit(it.id, request) } ?: vm.createHabit(request, ownerId); habitDialog = false; habitToEdit = null }
     val routineContext = androidx.compose.ui.platform.LocalContext.current.applicationContext
     if (routineDialog) CreateRoutineDialog(routineToEdit, state.routineOwners, state.accountId, { routineDialog = false; routineToEdit = null }) { request, ownerId, settings, sound ->
@@ -3719,6 +3724,9 @@ private fun notificationTimestamp(value: String, timezone: String?): String = ru
 }.getOrDefault(value)
 
 @Composable private fun AdminScreen(state: AppState, vm: AppViewModel) = PageColumn {
+    LaunchedEffect(state.adminNotice) {
+        state.adminNotice?.let { vm.notify(it, com.tandem.mobile.ui.ToastTone.Success) }
+    }
     ModuleHeading("User Management", "Who's in, and what they can see.")
     ModuleSummaryStrip("Account status", listOf(
         "Accounts" to state.users.size.toString(),
@@ -4645,7 +4653,7 @@ private fun displayTime(value: String?): String = runCatching {
     LocalTime.parse(value).format(cachedMainFormatter("h:mm a"))
 }.getOrDefault(value.orEmpty())
 
-@Composable private fun CreateTaskDialog(timezone: String?, onDismiss: () -> Unit, onCreate: (String,String,String,String?, (Long) -> Unit) -> Unit) {
+@Composable private fun CreateTaskDialog(timezone: String?, saving: Boolean, error: String?, onDismiss: () -> Unit, onCreate: (String,String,String,String?, (Long) -> Unit) -> Unit) {
     val context = rememberTandemDialogContext()
     var title by remember { mutableStateOf("") }; var category by remember { mutableStateOf("Personal") }; var priority by remember { mutableStateOf("MEDIUM") }; var deadline by remember { mutableStateOf("") }
     var dueTime by remember { mutableStateOf("19:00") }
@@ -4656,6 +4664,7 @@ private fun displayTime(value: String?): String = runCatching {
     TandemPopup(onDismissRequest = onDismiss,
         title = { Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) { Icon(Icons.Default.AddTask, null, tint = MaterialTheme.colorScheme.primary); Column { Text("Create a task"); Text("Add a clear next step to your workboard.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) } } },
         text = { Column(Modifier.heightIn(max = 430.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(11.dp)) {
+            error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
             OutlinedTextField(title, { title = it }, Modifier.fillMaxWidth(), label = { Text("Task title") }, leadingIcon = { Icon(Icons.Default.EditNote, null) }, singleLine = true)
             OutlinedTextField(category, { category = it }, Modifier.fillMaxWidth(), label = { Text("Project / category") }, leadingIcon = { Icon(Icons.Default.FolderOpen, null) }, singleLine = true)
             Text("PRIORITY", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
@@ -4679,10 +4688,10 @@ private fun displayTime(value: String?): String = runCatching {
         confirmButton = { Button(onClick = {
             onCreate(title.trim(), category.trim(), priority, if (deadline.isBlank()) null else if (setTime) "$deadline" + "T" + dueTime else deadline) { id ->
                 scheduleWorkAlerts(context.applicationContext, "task:$id", title, deadline, if (setTime) dueTime else null, null, alertSettings, alertSound, timezone)
-            } }, enabled = title.isNotBlank() && category.isNotBlank()) { Icon(Icons.Default.Add, null); Text("Create task") } },
+            } }, enabled = !saving && title.isNotBlank() && category.isNotBlank()) { Icon(Icons.Default.Add, null); Text(if (saving) "Saving…" else "Create task") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } })
 }
-@Composable private fun PlannerEditorDialog(initial: PlannerDto?, defaultDate: String, defaultStart: String, defaultEnd: String, owners: List<PlannerOwnerOption>, accountId: Long?, timezone: String?, onDismiss: () -> Unit, onSave: (Long?, Long?, PlannerCreate, (Long) -> Unit) -> Unit) {
+@Composable private fun PlannerEditorDialog(initial: PlannerDto?, defaultDate: String, defaultStart: String, defaultEnd: String, owners: List<PlannerOwnerOption>, accountId: Long?, timezone: String?, onDismiss: () -> Unit, saving: Boolean, error: String?, onSave: (Long?, Long?, PlannerCreate, (Long) -> Unit) -> Unit) {
     val context = rememberTandemDialogContext()
     var title by remember(initial) { mutableStateOf(initial?.title.orEmpty()) }
     var description by remember(initial) { mutableStateOf(initial?.description.orEmpty()) }
@@ -4718,6 +4727,7 @@ private fun displayTime(value: String?): String = runCatching {
     TandemPopup(onDismissRequest = onDismiss,
         title = { Text(if (initial == null) "Schedule an activity" else "Edit activity series") },
         text = { Column(Modifier.heightIn(max = 540.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
             OutlinedTextField(title, { title = it }, Modifier.fillMaxWidth(), label = { Text("Title") }, singleLine = true)
             if (initial == null && owners.isNotEmpty()) {
                 val selectedLabel = owners.firstOrNull { it.id == selectedOwner }?.let { if (it.id == accountId) "My plan" else "${it.label} (#${it.id})" } ?: "Choose owner"
@@ -4756,7 +4766,7 @@ private fun displayTime(value: String?): String = runCatching {
                     explicitReschedule = initial == null || initial.date != date || initial.allDay != allDay ||
                         (!allDay && (initial.start?.take(5) != start || initial.end?.take(5) != end)))
             }
-        }, enabled = valid) { Text(if (initial == null) "Add activity" else "Save series") } },
+        }, enabled = valid && !saving) { Text(if (saving) "Saving…" else if (initial == null) "Add activity" else "Save series") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } })
 }
 @Composable private fun HabitEditorDialog(initial: HabitDto?, timezone: String?, owners: List<PlannerOwnerOption>, accountId: Long?, onDismiss: () -> Unit, onSave: (Long?, HabitCreate) -> Unit) {
@@ -4859,7 +4869,7 @@ private fun displayTime(value: String?): String = runCatching {
         }
     }, confirmButton = { Button(onClick = { onCreate(RoutineWrite(subject.trim(), weekday, start, end, room.ifBlank { null }, instructor.ifBlank { null }, initial?.color ?: "BLUE"), selectedOwnerId, alertSettings, alertSound) }, enabled = subject.isNotBlank() && selectedOwnerId != null && runCatching { LocalTime.parse(end).isAfter(LocalTime.parse(start)) }.getOrDefault(false)) { Text("Save class") } }, dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } })
 }
-@Composable private fun EditTaskDialog(task: TaskDto, timezone: String?, onDismiss: () -> Unit, onSave: (TaskUpdate, (Long) -> Unit) -> Unit) {
+@Composable private fun EditTaskDialog(task: TaskDto, timezone: String?, onDismiss: () -> Unit, saving: Boolean, error: String?, onSave: (TaskUpdate, (Long) -> Unit) -> Unit) {
     var title by remember(task) { mutableStateOf(task.title) }; var description by remember(task) { mutableStateOf(task.description.orEmpty()) }
     var category by remember(task) { mutableStateOf(task.category) }; var priority by remember(task) { mutableStateOf(task.priority) }
     var deadline by remember(task) { mutableStateOf(task.deadline?.take(10).orEmpty()) }
@@ -4872,6 +4882,7 @@ private fun displayTime(value: String?): String = runCatching {
     TandemPopup(onDismissRequest = onDismiss,
         title = { Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) { Icon(Icons.Default.EditNote, null, tint = MaterialTheme.colorScheme.primary); Column { Text("Edit task"); Text("Update details and priority.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) } } },
         text = { Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
             OutlinedTextField(title, { title = it }, Modifier.fillMaxWidth(), label = { Text("Task title") }, singleLine = true)
             OutlinedTextField(description, { description = it }, Modifier.fillMaxWidth(), label = { Text("Description") }, minLines = 3)
             OutlinedTextField(category, { category = it }, Modifier.fillMaxWidth(), label = { Text("Project / category") }, leadingIcon = { Icon(Icons.Default.FolderOpen, null) }, singleLine = true)
@@ -4896,7 +4907,7 @@ private fun displayTime(value: String?): String = runCatching {
             onSave(TaskUpdate(title.trim(), description.ifBlank { null }, category.trim(), priority, newDeadline, task.estimatedMinutes)) { id ->
                 scheduleWorkAlerts(context.applicationContext, "task:$id", title, deadline.ifBlank { null }, if (setTime) dueTime else null, null, alertSettings, alertSound, timezone,
                     explicitReschedule = task.deadline?.take(16) != newDeadline?.take(16))
-            } }, enabled = title.isNotBlank() && category.isNotBlank()) { Icon(Icons.Default.Check, null); Text("Save changes") } },
+            } }, enabled = !saving && title.isNotBlank() && category.isNotBlank()) { Icon(Icons.Default.Check, null); Text(if (saving) "Saving…" else "Save changes") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } })
 }
 @Composable private fun ChangePasswordDialog(onDismiss: () -> Unit, onChange: (String,String) -> Unit) {

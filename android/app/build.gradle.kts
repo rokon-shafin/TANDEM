@@ -44,9 +44,12 @@ val tandemVersionName = providers.gradleProperty("TANDEM_VERSION_NAME")
     .orElse("1.0.0")
 val productionApiDefault = "https://tandem-35h5.onrender.com/"
 val releaseApiBaseUrl = providers.provider { configuredApiBaseUrl.get().trim().ifBlank { productionApiDefault } }
-// Debug APKs are commonly installed on physical phones, where 10.0.2.2 is not the host laptop.
-// Keep local development available through TANDEM_API_BASE_URL, but make an unconfigured APK usable.
-val debugApiBaseUrl = providers.provider { configuredApiBaseUrl.get().trim().ifBlank { productionApiDefault } }
+// Debug builds must opt in to a non-production endpoint. A placeholder keeps
+// Gradle configuration and IDE sync possible, while the debug build tasks
+// below reject it unless TANDEM_API_BASE_URL is explicitly configured.
+val debugApiBaseUrl = providers.provider {
+    configuredApiBaseUrl.get().trim().ifBlank { "https://debug-api-required.invalid/" }
+}
 val escapedDebugApiBaseUrl = debugApiBaseUrl.get().replace("\\", "\\\\").replace("\"", "\\\"")
 val escapedReleaseApiBaseUrl = releaseApiBaseUrl.get().replace("\\", "\\\\").replace("\"", "\\\"")
 
@@ -81,6 +84,36 @@ android {
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = "17" }
     packaging { resources.excludes += "/META-INF/{AL2.0,LGPL2.1}" }
+}
+
+val debugEndpointRequiredTasks = setOf(
+    "preDebugBuild",
+    "testDebugUnitTest",
+    "lintDebug",
+    "connectedDebugAndroidTest",
+    "assembleDebug",
+    "bundleDebug"
+)
+tasks.configureEach {
+    if (name in debugEndpointRequiredTasks) {
+        doFirst {
+            val endpoint = configuredApiBaseUrl.get().trim()
+            val uri = runCatching { URI(endpoint) }.getOrNull()
+            require(uri != null && !uri.host.isNullOrBlank()) {
+                "Debug builds require an explicit non-production TANDEM_API_BASE_URL. Use a test/staging HTTPS URL or a local development URL."
+            }
+            val host = uri!!.host.lowercase()
+            val isLocalHttp = uri.scheme.equals("http", ignoreCase = true) &&
+                (host == "localhost" || host == "127.0.0.1" || host == "10.0.2.2" ||
+                    host.matches(Regex("192\\.168\\.0\\.(?:[0-9]{1,3})")))
+            require(uri.scheme.equals("https", ignoreCase = true) || isLocalHttp) {
+                "Debug API URLs must use HTTPS, except for supported local development hosts."
+            }
+            require(!host.equals(URI(productionApiDefault).host, ignoreCase = true)) {
+                "Debug builds cannot target the production TANDEM API. Configure a test/staging or local API URL."
+            }
+        }
+    }
 }
 
 tasks.configureEach {
