@@ -1,12 +1,12 @@
 services:
   - type: web
-    name: tandem-new
+    name: TANDEM
     runtime: docker
-    repo: https://github.com/rokon-shafin2974/TANDEM.git
+    repo: https://github.com/rokon-shafin/TANDEM.git
     branch: main
     dockerfilePath: ./Dockerfile
     dockerContext: .
-    autoDeployTrigger: "off"
+    autoDeployTrigger: checksPass
     healthCheckPath: /login
     maxShutdownDelaySeconds: 30
     envVars:
@@ -25,4 +25,6 @@ services:
       - key: TANDEM_ADMIN_EMAIL
         sync: false
       - key: TANDEM_ADMIN_PASSWORD
+        sync: false
+      - key: TANDEM_FIREBASE_SERVICE_ACCOUNT_JSON
         sync: false

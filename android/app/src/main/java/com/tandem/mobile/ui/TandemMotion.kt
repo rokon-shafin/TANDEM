@@ -157,7 +157,7 @@ internal fun Modifier.pressLift(pressed: Boolean, reduced: Boolean = LocalTandem
 /** Fades and lifts content as it scrolls into place. */
 @Composable
 internal fun Modifier.revealModifier(visible: Boolean, reduced: Boolean = LocalTandemAppearance.current.reduceMotion): Modifier {
-    if (reduced) return Modifier
+    if (reduced) return this
     // Read in the draw phase (graphicsLayer) so animation frames redraw
     // instead of recomposing the revealed content every frame.
     val progress = animateFloatAsState(
@@ -165,7 +165,7 @@ internal fun Modifier.revealModifier(visible: Boolean, reduced: Boolean = LocalT
         animationSpec = tween(TandemMotion.SLOW, easing = TandemEaseOut),
         label = "reveal"
     )
-    return Modifier.graphicsLayer {
+    return this.graphicsLayer {
         alpha = progress.value
         translationY = (1f - progress.value) * 18f
     }

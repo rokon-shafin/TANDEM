@@ -41,11 +41,11 @@ Master Admin invitation creation includes a per-module access checklist. New mem
 
 Class Routine uses separate weekly load charts for each member. Times throughout the interface use 12-hour AM/PM display and selection, while form submissions keep the existing `HH:mm` format.
 
-The current unit/web test suite contains 52 tests. Run `mvn test` and `mvn package` before deployment.
+Run `mvn test` and `mvn package` before deployment. CI runs the complete backend and Android suites. See [release readiness](docs/RELEASE_READINESS.md) for current setup requirements, migration constraints, and release limitations.
 
 ## Limitations
 
-Some requested areas remain partial: password reset delivery, WebSocket delivery (browser notices use periodic authenticated polling), Excel export, comprehensive per-user scoring, milestone achievement types, expanded goal/admin recovery controls, cloud attachment storage, and broad browser/integration testing. The service worker only handles notification clicks; it does not cache offline assets or authenticated HTML. See the checklist and the latest audit/test reports for verification limits. Use HTTPS and durable storage in production; filesystem attachments default to local disk. The checked-in remember-me key is for the explicit `dev` profile only; use a unique high-entropy `TANDEM_REMEMBER_ME_KEY` outside `dev`.
+Some requested areas remain partial: password reset delivery, WebSocket delivery (browser notices use periodic authenticated polling), Excel export, comprehensive per-user scoring, milestone achievement types, expanded goal/admin recovery controls, cloud attachment storage, and broad browser/integration testing. The service worker only handles notification clicks; it does not cache offline assets or authenticated HTML. See the checklist and latest audit/test reports for verification limits. Use HTTPS and durable storage in production; filesystem attachments default to local disk. The checked-in remember-me key is for the explicit `dev` profile only; use a unique high-entropy `TANDEM_REMEMBER_ME_KEY` outside `dev`.
 
 
 See [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md) for the current tokens, theme behavior, component reuse, and visual verification gaps.
