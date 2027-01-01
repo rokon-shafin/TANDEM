@@ -7,6 +7,7 @@ import com.tandem.model.UserAccount;
 import com.tandem.repository.ScheduledActivityRepository;
 import com.tandem.repository.UserAccountRepository;
 import com.tandem.service.ScheduleService;
+import com.tandem.service.MemberDataVisibilityService;
 import com.tandem.service.SharingService;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.ResponseEntity;
@@ -27,15 +28,17 @@ public class PlannerApiController extends ApiController {
     private final ScheduledActivityRepository activities;
     private final UserAccountRepository userRepository;
     private final SharingService sharing;
+    private final MemberDataVisibilityService visibility;
 
     public PlannerApiController(UserAccountRepository users, ScheduleService schedule,
                                 ScheduledActivityRepository activities, UserAccountRepository userRepository,
-                                SharingService sharing) {
+                                SharingService sharing, MemberDataVisibilityService visibility) {
         super(users);
         this.schedule = schedule;
         this.activities = activities;
         this.userRepository = userRepository;
         this.sharing = sharing;
+        this.visibility = visibility;
     }
 
     @GetMapping
@@ -132,7 +135,7 @@ public class PlannerApiController extends ApiController {
         if (body == null || body.title() == null || body.title().isBlank()) {
             throw ApiException.badRequest("Enter a title.");
         }
-        ScheduledActivity activity = schedule.create(owner, body.title(), body.description(),
+        ScheduledActivity activity = schedule.create(owner, actor, body.title(), body.description(),
                 parseDate(body.date(), owner), parseTime(body.start()), parseTime(body.end()),
                 Boolean.TRUE.equals(body.allDay()), categoryOf(body.category()), priorityOf(body.priority()),
                 body.notes(), body.taskId(), body.goalId(), recurrenceOf(body.recurrence()),
@@ -183,9 +186,8 @@ public class PlannerApiController extends ApiController {
 
     private ApiDtos.PlannerDto activityDto(ScheduledActivity activity, ScheduledActivity.Status status,
                                           boolean conflict, boolean overdue, UserAccount viewer) {
-        boolean admin = viewer.getRole() == UserAccount.Role.MASTER_ADMIN;
-        boolean owner = activity.getOwner() != null && activity.getOwner().getId().equals(viewer.getId());
-        boolean canEdit = owner || admin;
+        boolean canEdit = visibility.allows(activity.getOwner(), viewer, "PLANNER", MemberDataVisibilityService.Operation.EDIT);
+        boolean canDelete = visibility.allows(activity.getOwner(), viewer, "PLANNER", MemberDataVisibilityService.Operation.DELETE);
         return new ApiDtos.PlannerDto(activity.getId(),
                 activity.getOwner() == null ? null : activity.getOwner().getId(),
                 activity.getOwner() == null ? "" : activity.getOwner().getDisplayName(),
@@ -194,7 +196,7 @@ public class PlannerApiController extends ApiController {
                 activity.getCategory(), activity.getPriority().name(), status.name(), conflict, overdue,
                 activity.getTask() == null ? null : activity.getTask().getId(),
                 activity.getGoal() == null ? null : activity.getGoal().getId(),
-                activity.getRecurrence().name(), canEdit, canEdit, activity.getNotes(),
+                activity.getRecurrence().name(), canEdit, canDelete, activity.getNotes(),
                 activity.getRecurrenceDays(), isoDate(activity.getRecurrenceUntil()),
                 activity.getReminderMinutes());
     }

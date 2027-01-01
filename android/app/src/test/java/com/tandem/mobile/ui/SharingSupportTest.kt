@@ -128,7 +128,7 @@ class SharingSupportTest {
 
     @Test fun sharingTypesCoverTheMatrix() {
         assertEquals(
-            listOf("LOCATION", "SCREEN_TIME", "TASKS", "PLANNER", "CALENDAR", "FOCUS", "HABITS"),
+            listOf("LOCATION", "SCREEN_TIME", "TASKS", "GOALS", "PLANNER", "CALENDAR", "ROUTINE", "JOURNAL", "HABITS", "FOCUS", "TIME_TRACKING", "LEARNING", "KNOWLEDGE", "CHALLENGES", "WEEKLY_PLAN", "DAILY_REVIEW", "ACHIEVEMENTS"),
             sharingTypeKeys
         )
         assertEquals("Live location", sharingTypeLabel("LOCATION"))

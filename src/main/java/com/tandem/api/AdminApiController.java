@@ -67,26 +67,13 @@ public class AdminApiController extends ApiController {
         UserAccount viewer = users.findById(viewerId)
                 .orElseThrow(() -> ApiException.notFound("That account could not be found."));
 
-        List<MemberDataVisibility> configured = visibility.pair(ownerId, viewerId);
-        Set<String> allowed = new LinkedHashSet<>();
-        for (MemberDataVisibility entry : configured) {
-            if (entry.isCanView()) allowed.add(entry.getModule());
-        }
-        // Shared categories may be granted through the sharing matrix
-        // (including the admin sharing their own data, which has no legacy
-        // row); show those grants here so the two screens agree.
-        for (String module : MemberDataVisibilityService.MODULES) {
-            if (visibility.configured(ownerId, viewerId, module)) allowed.add(module);
-        }
-        boolean masterManaged = owner.getRole() == UserAccount.Role.MASTER_ADMIN
-                || viewer.getRole() == UserAccount.Role.MASTER_ADMIN;
-
         return MemberDataVisibilityService.MODULES.stream()
-                .map(module -> {
-                    boolean on = allowed.contains(module);
-                    return new ApiDtos.PermissionDto(module, moduleLabel(module), on, on, on, on,
-                            masterManaged ? "Shared by Master Admin grant" : "Member visibility rule");
-                })
+                .map(module -> new ApiDtos.PermissionDto(module, moduleLabel(module),
+                        visibility.allows(owner, viewer, module, MemberDataVisibilityService.Operation.VIEW),
+                        visibility.allows(owner, viewer, module, MemberDataVisibilityService.Operation.CREATE),
+                        visibility.allows(owner, viewer, module, MemberDataVisibilityService.Operation.EDIT),
+                        visibility.allows(owner, viewer, module, MemberDataVisibilityService.Operation.DELETE),
+                        ownerId.equals(viewerId) ? "Own account defaults" : "Master Admin module grant"))
                 .toList();
     }
 
@@ -98,15 +85,12 @@ public class AdminApiController extends ApiController {
         if (body == null || body.ownerId() == null || body.viewerId() == null) {
             throw ApiException.badRequest("Choose the owner and viewer accounts.");
         }
-        Set<String> selected = new LinkedHashSet<>();
-        if (body.view() != null) selected.addAll(body.view());
-        if (body.create() != null) selected.addAll(body.create());
-        if (body.edit() != null) selected.addAll(body.edit());
-        if (body.delete() != null) selected.addAll(body.delete());
-        visibility.save(body.ownerId(), body.viewerId(), new ArrayList<>(selected));
+        visibility.savePermissions(body.ownerId(), body.viewerId(), body.view(), body.create(),
+                body.edit(), body.delete());
         audit.save(new AuditLog(admin, users.findById(body.ownerId()).orElse(null), "MEMBER_DATA_VISIBILITY",
                 body.ownerId(), "UPDATE", null,
-                "viewer=" + body.viewerId() + ", modules=" + selected,
+                "viewer=" + body.viewerId() + ", view=" + body.view() + ", create=" + body.create()
+                        + ", edit=" + body.edit() + ", delete=" + body.delete(),
                 "Master Admin updated owner/viewer module visibility"));
         return ResponseEntity.noContent().build();
     }

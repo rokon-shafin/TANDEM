@@ -5,6 +5,7 @@ import com.tandem.model.UserAccount;
 import com.tandem.repository.ClassRoutineRepository;
 import com.tandem.repository.UserAccountRepository;
 import com.tandem.service.ClassRoutineService;
+import com.tandem.service.MemberDataVisibilityService;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -21,13 +22,16 @@ public class RoutineApiController extends ApiController {
     private final ClassRoutineService routineService;
     private final ClassRoutineRepository routines;
     private final UserAccountRepository userRepository;
+    private final MemberDataVisibilityService visibility;
 
     public RoutineApiController(UserAccountRepository users, ClassRoutineService routineService,
-                                ClassRoutineRepository routines, UserAccountRepository userRepository) {
+                                ClassRoutineRepository routines, UserAccountRepository userRepository,
+                                MemberDataVisibilityService visibility) {
         super(users);
         this.routineService = routineService;
         this.routines = routines;
         this.userRepository = userRepository;
+        this.visibility = visibility;
     }
 
     @GetMapping
@@ -85,15 +89,14 @@ public class RoutineApiController extends ApiController {
     }
 
     private ApiDtos.RoutineDto dto(ClassRoutine routine, UserAccount viewer) {
-        boolean admin = viewer.getRole() == UserAccount.Role.MASTER_ADMIN;
-        boolean owner = routine.getOwner() != null && routine.getOwner().getId().equals(viewer.getId());
-        boolean canEdit = owner || admin;
+        boolean canEdit = visibility.allows(routine.getOwner(), viewer, "ROUTINE", MemberDataVisibilityService.Operation.EDIT);
+        boolean canDelete = visibility.allows(routine.getOwner(), viewer, "ROUTINE", MemberDataVisibilityService.Operation.DELETE);
         return new ApiDtos.RoutineDto(routine.getId(),
                 routine.getOwner() == null ? null : routine.getOwner().getId(),
                 routine.getOwner() == null ? "" : routine.getOwner().getDisplayName(),
                 routine.getWeekday().name(), isoTime(routine.getStartTime()), isoTime(routine.getEndTime()),
                 routine.getSubject(), routine.getRoom(), routine.getInstructor(), routine.getColor().name(),
-                canEdit, canEdit);
+                canEdit, canDelete);
     }
 
     private UserAccount resolveOwner(UserAccount actor, Long ownerId) {

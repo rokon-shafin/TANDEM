@@ -342,7 +342,7 @@ class MainActivity : ComponentActivity() {
         if (!canOpenWorkspaceModule(destination, state.role, state.moduleAccess)) return
         if (destination == "Planner") {
             val date = uri.rawQuery.orEmpty().split('&').firstOrNull { it.startsWith("date=") }?.substringAfter('=')
-                ?.let { runCatching { java.net.URLDecoder.decode(it, Charsets.UTF_8) }.getOrNull() }
+                ?.let { runCatching { java.net.URLDecoder.decode(it, Charsets.UTF_8.name()) }.getOrNull() }
                 ?.takeIf { runCatching { LocalDate.parse(it) }.isSuccess }
             vm.openPlannerDate(date)
             navController.navigate("planner") { launchSingleTop = true }
@@ -3906,13 +3906,13 @@ visibleUsers.forEach { user ->
     val members = remember(state.users) { state.users.filter { it.role != "MASTER_ADMIN" } }
     var owner by remember(state.users) { mutableStateOf(members.firstOrNull()?.id) }
     var viewer by remember(state.users) { mutableStateOf(members.getOrNull(1)?.id ?: members.firstOrNull()?.id) }
-    PreviewSectionHead("Privacy · who can see whose data", count = "per module")
-    Text("Choose the data owner and the viewer. A switch on means the viewer can see the owner's records in that module. Master Admin always sees all data.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+    PreviewSectionHead("Data permissions", count = "per module")
+    Text("Choose a data owner and viewer, then grant each operation separately. Create applies only to the viewer's own account. Master Admin retains full access.", color = MaterialTheme.colorScheme.onSurfaceVariant)
     TandemCard(Modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth().padding(LocalTandemSpacing.current.cardPadding), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             AdminAccountSelector("Data owner · whose records", members, owner) { owner = it }
-            AdminAccountSelector("Viewer · receives access", members.filter { it.id != owner }, viewer?.takeIf { it != owner }) { viewer = it }
-            Button(onClick = { val o = owner; val v = viewer; if (o != null && v != null && o != v) vm.loadPermissions(o, v) }, enabled = owner != null && viewer != null && owner != viewer && !state.loading, modifier = Modifier.fillMaxWidth()) { Text("Load effective access") }
+            AdminAccountSelector("Viewer · receives access", members, viewer) { viewer = it }
+            Button(onClick = { val o = owner; val v = viewer; if (o != null && v != null) vm.loadPermissions(o, v) }, enabled = owner != null && viewer != null && !state.loading, modifier = Modifier.fillMaxWidth()) { Text("Load effective access") }
         }
     }
     if (state.loading && state.permissions.isEmpty()) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -3927,11 +3927,20 @@ visibleUsers.forEach { user ->
                     Text(p.label, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                     PreviewChipLabel(p.provenance, MaterialTheme.colorScheme.secondary)
                 }
-                PermissionSwitch("Viewer can see this module", p.view) { edited[index] = updatePermission(edited[index], "View", it) }
+                PermissionSwitch("View", p.view) { edited[index] = updatePermission(edited[index], "View", it) }
+                PermissionSwitch("Create in viewer's own account", p.create, enabled = state.permissionOwner == state.permissionViewer) { edited[index] = updatePermission(edited[index], "Create", it) }
+                PermissionSwitch("Edit owner's records", p.edit) { edited[index] = updatePermission(edited[index], "Edit", it) }
+                PermissionSwitch("Delete owner's records", p.delete) { edited[index] = updatePermission(edited[index], "Delete", it) }
                 Text("Effective source: ${p.provenance}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             } }
         }
-        Button(onClick = { val view = edited.filter { it.view }.map { it.module }; vm.savePermissions(view, view, view, view) }, Modifier.fillMaxWidth(), enabled = !state.loading) { Text("Save privacy rules") }
+        Button(onClick = {
+            val view = edited.filter { it.view }.map { it.module }
+            val create = edited.filter { it.create }.map { it.module }
+            val edit = edited.filter { it.edit }.map { it.module }
+            val delete = edited.filter { it.delete }.map { it.module }
+            vm.savePermissions(view, create, edit, delete)
+        }, Modifier.fillMaxWidth(), enabled = !state.loading) { Text("Save permissions") }
     }
 }
 
@@ -3948,7 +3957,7 @@ visibleUsers.forEach { user ->
     }
 }
 
-@Composable private fun PermissionSwitch(label: String, checked: Boolean, onChecked: (Boolean) -> Unit) { Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) { Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium); Switch(checked, onChecked) } }
+@Composable private fun PermissionSwitch(label: String, checked: Boolean, enabled: Boolean = true, onChecked: (Boolean) -> Unit) { Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) { Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant); Switch(checked, onChecked, enabled = enabled) } }
 
 @Composable private fun SettingsScreen(state: AppState, vm: AppViewModel, onRequestNotificationPermission: () -> Unit, updateController: AppUpdateController, onPassword: () -> Unit) = PageColumn {
     ModuleHeading("Settings", "Appearance, motion, sounds and privacy.")

@@ -80,8 +80,8 @@ class SharingServiceTest {
 
     @Test
     void moduleTypesNeedOnboardingThenAdminOrGrant() {
-        for (SharingType type : List.of(SharingType.TASKS, SharingType.PLANNER, SharingType.CALENDAR,
-                SharingType.FOCUS, SharingType.HABITS)) {
+        for (SharingType type : SharingType.values()) {
+            if (type == SharingType.LOCATION || type == SharingType.SCREEN_TIME) continue;
             // Not onboarded: nobody else sees the member, grant or not.
             assertFalse(SharingService.canView(false, true, false, type, BOTH_OFF, false), type.name());
             assertFalse(SharingService.canView(false, false, false, type, BOTH_OFF, true), type.name());
@@ -100,8 +100,9 @@ class SharingServiceTest {
     void viewableTypesReflectConsentOnboardingAndGrants() {
         // Admin viewing an onboarded member with location on, screen time off.
         assertEquals(
-                List.of(SharingType.LOCATION, SharingType.TASKS, SharingType.PLANNER,
-                        SharingType.CALENDAR, SharingType.FOCUS, SharingType.HABITS),
+                java.util.stream.Stream.concat(java.util.stream.Stream.of(SharingType.LOCATION),
+                        java.util.Arrays.stream(SharingType.values())
+                                .filter(SharingService::isModuleType)).toList(),
                 SharingService.viewableTypes(false, true, false,
                         new SharingService.ConsentView(true, false, true), java.util.Set.of()));
         // Member with only a TASKS grant on the same subject.
@@ -349,10 +350,10 @@ class SharingServiceTest {
         service.setPermission(admin, viewer, subject, SharingType.TASKS, false);
         assertFalse(existing.isCanView());
 
-        // Location grants have no legacy row; admin-as-subject neither.
+        // Location grants have no legacy row; admin module data has one too.
         service.setPermission(admin, viewer, subject, SharingType.LOCATION, true);
         service.setPermission(admin, viewer, admin, SharingType.TASKS, true);
-        verify(visibility, times(2)).save(any(MemberDataVisibility.class));
+        verify(visibility, times(3)).save(any(MemberDataVisibility.class));
     }
 
     @Test

@@ -118,9 +118,8 @@ public class TaskApiController extends ApiController {
     }
 
     ApiDtos.TaskDto dto(TaskRecord task, UserAccount viewer) {
-        boolean admin = viewer.getRole() == UserAccount.Role.MASTER_ADMIN;
-        boolean owner = task.getOwner() != null && task.getOwner().getId().equals(viewer.getId());
-        boolean canEdit = owner || admin;
+        boolean canEdit = visibility.allows(task.getOwner(), viewer, "TASKS", MemberDataVisibilityService.Operation.EDIT);
+        boolean canDelete = visibility.allows(task.getOwner(), viewer, "TASKS", MemberDataVisibilityService.Operation.DELETE);
         return new ApiDtos.TaskDto(task.getId(),
                 task.getOwner() == null ? null : task.getOwner().getId(),
                 task.getOwner() == null ? "" : task.getOwner().getDisplayName(),
@@ -128,13 +127,11 @@ public class TaskApiController extends ApiController {
                 task.getPriority().name(), task.getStatus().name(), deadlineText(task),
                 task.getEstimatedMinutes(), task.getActualMinutes(),
                 iso(task.getCreatedAt()), iso(task.getUpdatedAt()),
-                canEdit, canEdit);
+                canEdit, canDelete);
     }
 
     private void requireWritable(TaskRecord task, UserAccount actor) {
-        boolean admin = actor.getRole() == UserAccount.Role.MASTER_ADMIN;
-        boolean owner = task.getOwner() != null && task.getOwner().getId().equals(actor.getId());
-        if (!owner && !admin) {
+        if (!visibility.allows(task.getOwner(), actor, "TASKS", MemberDataVisibilityService.Operation.EDIT)) {
             throw ApiException.forbidden("Only the owner can change this task.");
         }
     }

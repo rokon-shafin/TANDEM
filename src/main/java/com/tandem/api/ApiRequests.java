@@ -8,6 +8,8 @@ public final class ApiRequests {
 
     public record RefreshRequest(String refreshToken) { }
 
+    public record LogoutRequest(String refreshToken) { }
+
     public record RegisterRequest(String email, String displayName, String password, String invitationCode) { }
 
     public record TaskCreate(String title, String description, String category, String priority,

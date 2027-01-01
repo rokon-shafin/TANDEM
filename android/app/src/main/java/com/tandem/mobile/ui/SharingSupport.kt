@@ -213,17 +213,29 @@ internal fun screenTimeLabel(totalMinutes: Int): String {
 
 /** Sharing types the admin matrix can grant, in display order. */
 internal val sharingTypeKeys = listOf(
-    "LOCATION", "SCREEN_TIME", "TASKS", "PLANNER", "CALENDAR", "FOCUS", "HABITS"
+    "LOCATION", "SCREEN_TIME", "TASKS", "GOALS", "PLANNER", "CALENDAR",
+    "ROUTINE", "JOURNAL", "HABITS", "FOCUS", "TIME_TRACKING", "LEARNING",
+    "KNOWLEDGE", "CHALLENGES", "WEEKLY_PLAN", "DAILY_REVIEW", "ACHIEVEMENTS"
 )
 
 internal fun sharingTypeLabel(type: String): String = when (type) {
     "LOCATION" -> "Live location"
     "SCREEN_TIME" -> "Screen time"
     "TASKS" -> "Tasks"
+    "GOALS" -> "Goals"
     "PLANNER" -> "Planner"
     "CALENDAR" -> "Calendar"
+    "ROUTINE" -> "Class routine"
+    "JOURNAL" -> "Journal"
     "FOCUS" -> "Focus"
     "HABITS" -> "Habits"
+    "TIME_TRACKING" -> "Time tracking"
+    "LEARNING" -> "Learning paths"
+    "KNOWLEDGE" -> "Knowledge library"
+    "CHALLENGES" -> "Challenges"
+    "WEEKLY_PLAN" -> "Weekly plan"
+    "DAILY_REVIEW" -> "Daily review"
+    "ACHIEVEMENTS" -> "Achievements"
     else -> type.lowercase().replace('_', ' ').replaceFirstChar { it.uppercase() }
 }
 

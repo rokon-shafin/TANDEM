@@ -23,6 +23,7 @@ import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
@@ -49,6 +50,8 @@ class ScheduleServiceAccountabilityTest {
     @BeforeEach
     void setUp() {
         service = new ScheduleService(activities, occurrences, tasks, goals, visibility, accountability);
+        when(visibility.allows(any(), any(), any(), any())).thenReturn(true);
+        when(visibility.mayView(any(), any(), any(), anyBoolean())).thenReturn(true);
         owner = new UserAccount();
         owner.setEmail("member@example.test");
         owner.setDisplayName("Member");

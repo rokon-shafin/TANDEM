@@ -272,9 +272,7 @@ public class SharingService {
      */
     private void mirrorToVisibility(UserAccount viewer, UserAccount subject,
                                     SharingType type, boolean allowed) {
-        if (!isModuleType(type)
-                || viewer.getRole() == UserAccount.Role.MASTER_ADMIN
-                || subject.getRole() == UserAccount.Role.MASTER_ADMIN) {
+        if (!isModuleType(type)) {
             return;
         }
         MemberDataVisibility entry = visibility

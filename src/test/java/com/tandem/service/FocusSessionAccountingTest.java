@@ -28,9 +28,12 @@ class FocusSessionAccountingTest {
         FocusSessionRepository sessions = mock(FocusSessionRepository.class);
         when(sessions.lockWithTaskById(5L)).thenReturn(Optional.of(session));
         TaskRepository tasks = mock(TaskRepository.class);
+        MemberDataVisibilityService visibility = mock(MemberDataVisibilityService.class);
+        when(visibility.allows(any(), any(), any(), any())).thenReturn(true);
+        when(visibility.mayView(any(), any(), any(), anyBoolean())).thenReturn(true);
         FocusSessionService service = new FocusSessionService(sessions, tasks,
                 mock(DistractionEntryRepository.class), mock(TimeEntryRepository.class),
-                mock(MemberDataVisibilityService.class), mock(UserAccountRepository.class));
+                visibility, mock(UserAccountRepository.class));
 
         service.finish(5L, owner);
         service.finish(5L, owner);
@@ -41,9 +44,11 @@ class FocusSessionAccountingTest {
 
     @Test
     void breakSessionCannotBeLinkedToTask() {
+        MemberDataVisibilityService visibility = mock(MemberDataVisibilityService.class);
+        when(visibility.allows(any(), any(), any(), any())).thenReturn(true);
         FocusSessionService service = new FocusSessionService(mock(FocusSessionRepository.class),
                 mock(TaskRepository.class), mock(DistractionEntryRepository.class),
-                mock(TimeEntryRepository.class), mock(MemberDataVisibilityService.class), mock(UserAccountRepository.class));
+                mock(TimeEntryRepository.class), visibility, mock(UserAccountRepository.class));
 
         assertThrows(IllegalArgumentException.class,
                 () -> service.start(new UserAccount(), FocusSession.Type.SHORT_BREAK, 300, 9L, ""));
@@ -59,9 +64,11 @@ class FocusSessionAccountingTest {
         FocusSessionRepository sessions = mock(FocusSessionRepository.class);
         when(sessions.lockWithTaskById(6L)).thenReturn(Optional.of(session));
         TaskRepository tasks = mock(TaskRepository.class);
+        MemberDataVisibilityService visibility = mock(MemberDataVisibilityService.class);
+        when(visibility.allows(any(), any(), any(), any())).thenReturn(true);
         FocusSessionService service = new FocusSessionService(sessions, tasks,
                 mock(DistractionEntryRepository.class), mock(TimeEntryRepository.class),
-                mock(MemberDataVisibilityService.class), mock(UserAccountRepository.class));
+                visibility, mock(UserAccountRepository.class));
 
         service.finish(6L, owner);
 

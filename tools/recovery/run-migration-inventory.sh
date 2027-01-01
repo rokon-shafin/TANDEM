@@ -12,4 +12,7 @@ PORT=$(python3 -c 'import socket;s=socket.socket();s.bind(("127.0.0.1",0));print
 trap '"$PG_BIN/pg_ctl" -D "$ROOT/data" -m fast -w stop' EXIT
 java -cp "$(cat "$ROOT/classpath")" tools/recovery/MigrationInventoryProbe.java "$PORT" \
   > "$ROOT/inventory.md" 2> "$ROOT/flyway.log"
+java -cp "$(cat "$ROOT/classpath")" tools/recovery/MigrationUpgradeProbe.java "$PORT" \
+  > "$ROOT/upgrade.log" 2>&1
+cat "$ROOT/upgrade.log"
 printf 'Migration inventory: %s\n' "$ROOT/inventory.md"

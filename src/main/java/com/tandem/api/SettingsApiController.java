@@ -4,6 +4,7 @@ import com.tandem.model.UserAccount;
 import com.tandem.repository.UserAccountRepository;
 import com.tandem.service.AccountService;
 import com.tandem.service.FeatureAccessService;
+import com.tandem.service.MemberDataVisibilityService;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -16,12 +17,14 @@ import java.util.List;
 public class SettingsApiController extends ApiController {
     private final AccountService accounts;
     private final FeatureAccessService featureAccess;
+    private final MemberDataVisibilityService permissions;
 
     public SettingsApiController(UserAccountRepository users, AccountService accounts,
-                                 FeatureAccessService featureAccess) {
+                                 FeatureAccessService featureAccess, MemberDataVisibilityService permissions) {
         super(users);
         this.accounts = accounts;
         this.featureAccess = featureAccess;
+        this.permissions = permissions;
     }
 
     @GetMapping("/settings")
@@ -93,9 +96,37 @@ public class SettingsApiController extends ApiController {
         return featureAccess.options().stream()
                 .map(option -> {
                     boolean on = enabled.contains(option.id());
-                    return new ApiDtos.ModuleAccessDto(option.id(), on, on, on, on);
+                    String module = permissionModule(option.id());
+                    boolean create = on && (module == null || permissions.allows(user, user, module,
+                            MemberDataVisibilityService.Operation.CREATE));
+                    boolean edit = on && (module == null || permissions.allows(user, user, module,
+                            MemberDataVisibilityService.Operation.EDIT));
+                    boolean delete = on && (module == null || permissions.allows(user, user, module,
+                            MemberDataVisibilityService.Operation.DELETE));
+                    return new ApiDtos.ModuleAccessDto(option.id(), on, create, edit, delete);
                 })
                 .toList();
+    }
+
+    private static String permissionModule(String feature) {
+        return switch (feature) {
+            case "TASKS", "ATTACHMENTS", "QUICK_CAPTURE" -> "TASKS";
+            case "GOALS" -> "GOALS";
+            case "CALENDAR" -> "CALENDAR";
+            case "PLANNER" -> "PLANNER";
+            case "WEEKLY_PLAN" -> "WEEKLY_PLAN";
+            case "CLASS_ROUTINE" -> "ROUTINE";
+            case "HABITS" -> "HABITS";
+            case "FOCUS" -> "FOCUS";
+            case "TIME_TRACKING" -> "TIME_TRACKING";
+            case "LEARNING" -> "LEARNING";
+            case "KNOWLEDGE" -> "KNOWLEDGE";
+            case "JOURNAL" -> "JOURNAL";
+            case "CHALLENGES" -> "CHALLENGES";
+            case "DAILY_REVIEW" -> "DAILY_REVIEW";
+            case "ACHIEVEMENTS" -> "ACHIEVEMENTS";
+            default -> null;
+        };
     }
 
     private ApiDtos.SettingsDto dto(UserAccount user) {

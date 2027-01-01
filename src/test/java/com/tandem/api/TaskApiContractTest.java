@@ -81,6 +81,7 @@ class TaskApiContractTest {
 
     @Test
     void taskListReturnsTheFieldsTheAndroidModelExpects() throws Exception {
+        when(visibility.allows(any(), any(), anyString(), any())).thenReturn(true);
         TaskRecord task = new TaskRecord();
         java.lang.reflect.Field taskId = TaskRecord.class.getDeclaredField("id");
         taskId.setAccessible(true);

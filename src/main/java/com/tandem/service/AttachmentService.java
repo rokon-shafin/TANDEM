@@ -63,8 +63,8 @@ public class AttachmentService {
         if (file == null || file.isEmpty()) throw new IllegalArgumentException("Choose a file to attach.");
         if (file.getSize() > MAX_BYTES) throw new IllegalArgumentException("Files must be 10 MB or smaller.");
         TaskRecord task = tasks.findWithOwnerById(taskId).filter(t -> t.getDeletedAt() == null).orElseThrow();
-        if (actor.getRole() != UserAccount.Role.MASTER_ADMIN && !task.getOwner().getId().equals(actor.getId())) {
-            throw new AccessDeniedException("Only the task owner or Master Admin may attach files to this task.");
+        if (!visibility.allows(task.getOwner(), actor, "TASKS", MemberDataVisibilityService.Operation.CREATE)) {
+            throw new AccessDeniedException("You may not add attachments to this task.");
         }
 
         String originalName = file.getOriginalFilename();
@@ -137,10 +137,11 @@ public class AttachmentService {
 
     @Transactional
     public Long delete(Long id, UserAccount actor) {
-        if (actor.getRole() != UserAccount.Role.MASTER_ADMIN) {
-            throw new AccessDeniedException("Only Master Admin can delete attachments.");
-        }
         Attachment attachment = attachments.findByIdAndDeletedAtIsNull(id).orElseThrow();
+        if (attachment.getTask() == null || !visibility.allows(attachment.getTask().getOwner(), actor,
+                "TASKS", MemberDataVisibilityService.Operation.DELETE)) {
+            throw new AccessDeniedException("You may not delete this attachment.");
+        }
         attachment.softDelete();
         Path file = root.resolve(attachment.getStoredName()).normalize();
         if (!file.startsWith(root)) throw new AccessDeniedException("Invalid attachment path.");
