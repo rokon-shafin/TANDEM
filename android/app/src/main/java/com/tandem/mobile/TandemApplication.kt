@@ -40,14 +40,20 @@ class TandemApplication : Application() {
         repository = WorkspaceRepository(
             ApiClient.create(BuildConfig.API_BASE_URL, tokens) { WorkReminderScheduler.cancelAll(this) },
             tokens, AccountCache(db.cache(), Gson(), db),
-            persistentPendingOperations(this)
-        ) { WorkReminderScheduler.cancelAll(this) }
+            persistentPendingOperations(this),
+            { WorkReminderScheduler.cancelAll(this) },
+            tokens,
+            { com.tandem.mobile.data.LogoutRevocationWorker.enqueue(this) }
+        )
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             // Isolated: a completion-ledger failure must not block work-alarm restore.
             runIsolatedRecoverySteps(
                 listOf(
                     "completion_recovery" to {
                         com.tandem.mobile.notifications.ReminderCompletionWorker.recover(this@TandemApplication)
+                    },
+                    "logout_revocation_recovery" to {
+                        com.tandem.mobile.data.LogoutRevocationWorker.recover(this@TandemApplication)
                     },
                     "work_alarm_restore" to { WorkReminderScheduler.rescheduleAll(this@TandemApplication) }
                 )

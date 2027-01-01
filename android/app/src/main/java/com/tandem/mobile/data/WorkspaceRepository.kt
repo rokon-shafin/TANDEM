@@ -14,7 +14,7 @@ import java.io.IOException
 import java.util.concurrent.TimeUnit
 import java.util.UUID
 
-class WorkspaceRepository(private val api: TandemApi, private val vault: SessionTokenStore, private val cache: AccountCache, private val pendingOperations: PendingOperations = PendingOperations(), private val onSessionEnded: () -> Unit = {}) {
+class WorkspaceRepository(private val api: TandemApi, private val vault: SessionTokenStore, private val cache: AccountCache, private val pendingOperations: PendingOperations = PendingOperations(), private val onSessionEnded: () -> Unit = {}, private val pendingLogoutStore: PendingLogoutTokenStore? = vault as? PendingLogoutTokenStore, private val schedulePendingLogout: () -> Unit = {}) {
     private val gson = Gson()
 
     /**
@@ -96,6 +96,8 @@ class WorkspaceRepository(private val api: TandemApi, private val vault: Session
     }
     suspend fun logout() {
         val saved = vault.read()
+        val pendingId = saved?.let { pendingLogoutStore?.queueLogout(it) }
+        if (pendingId != null) runCatching { schedulePendingLogout() }
         if (saved != null) {
             // Best-effort server-side token revocation while the authenticated session still exists.
             // Logout remains bounded and local credentials are always removed even if FCM/network is unavailable.
@@ -109,7 +111,13 @@ class WorkspaceRepository(private val api: TandemApi, private val vault: Session
             } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
             catch (_: Exception) { }
         }
-        try { api.logout() } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled } catch (_: Exception) { }
+        try {
+            val response = api.logout(LogoutRequest(saved?.refreshToken.orEmpty()))
+            if (response.isSuccessful) {
+                if (pendingId != null) pendingLogoutStore?.completeLogout(pendingId)
+            }
+        } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+        catch (_: Exception) { }
         saved?.accountId?.let { cache.clearAccount(it) }
         // Cancel alarms/notifications/sounds and delete stored reminders so
         // nothing of this account surfaces after logout.
@@ -295,6 +303,7 @@ class WorkspaceRepository(private val api: TandemApi, private val vault: Session
                 java.time.Instant.ofEpochMilli(startedAt).plusSeconds(hours.coerceIn(1, 720) * 3600L).toString()))
         }
     suspend fun registerPushToken(token: String) = api.registerDeviceToken(PushTokenRequest(token))
+    suspend fun removePushToken(token: String) = api.removeDeviceToken(PushTokenRequest(token))
     suspend fun settings() = api.settings()
     suspend fun access() = api.access()
     suspend fun updateSettings(value: ProfileUpdate) = idempotent("updateSettings:$value") { op -> api.updateSettings(op, value) }

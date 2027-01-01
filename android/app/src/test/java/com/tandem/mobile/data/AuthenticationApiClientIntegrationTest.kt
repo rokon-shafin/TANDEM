@@ -175,6 +175,80 @@ class AuthenticationApiClientIntegrationTest {
         }
     }
 
+    @Test fun accountSwitchDuring401DoesNotReplayOldRequestWithNewAccountToken() {
+        val refreshRequests = AtomicInteger()
+        val profileTokens = java.util.Collections.synchronizedList(mutableListOf<String?>())
+        lateinit var store: MemoryTokenStore
+        withServer { server ->
+            server.handler = { request -> when (request.path) {
+                "/api/v1/auth/me" -> {
+                    profileTokens += request.header("authorization")
+                    // Simulate the user switching accounts after the request left the device.
+                    store.write(tokenResponse("account-b-token", "account-b-refresh").copy(
+                        user = ApiUser(99, "other@example.com", "Other", "USER", "Asia/Dhaka")))
+                    reply(401, "{}")
+                }
+                "/api/v1/auth/refresh" -> { refreshRequests.incrementAndGet(); reply(200, Gson().toJson(tokenResponse("unexpected", "unexpected"))) }
+                else -> reply(404, "{}")
+            } }
+            store = MemoryTokenStore(tokenState("account-a-token", "account-a-refresh"))
+            val failure = runCatching { runBlocking { ApiClient.create(server.baseUrl, store).me() } }.exceptionOrNull()
+            assertTrue(failure is retrofit2.HttpException)
+            assertEquals(1, profileTokens.size)
+            assertEquals("Bearer account-a-token", profileTokens.single())
+            assertEquals(0, refreshRequests.get())
+            assertEquals("account-b-token", store.read()?.accessToken)
+            assertEquals(99L, store.read()?.accountId)
+        }
+    }
+
+    @Test fun sessionRevocationUsesCapturedRefreshTokenWithoutCurrentAccountBearer() {
+        val authorization = AtomicReference<String?>()
+        val body = AtomicReference<String?>()
+        withServer { server ->
+            server.handler = { request ->
+                if (request.path == "/api/v1/auth/logout") {
+                    authorization.set(request.header("authorization"))
+                    body.set(request.body)
+                    reply(204, "")
+                } else reply(404, "{}")
+            }
+            val store = MemoryTokenStore(tokenState("new-account-access", "new-account-refresh"))
+            val response = runBlocking {
+                ApiClient.create(server.baseUrl, store).logout(LogoutRequest("old-account-refresh"))
+            }
+            assertTrue(response.isSuccessful)
+            assertNull(authorization.get())
+            assertTrue(body.get().orEmpty().contains("old-account-refresh"))
+        }
+    }
+
+    @Test fun offlineLogoutQueuesCapturedSessionForBackgroundRevocationAndClearsLocalAccount() {
+        val logoutBody = AtomicReference<String?>()
+        val revoked = AtomicInteger()
+        withServer { server ->
+            server.handler = { request -> when (request.path) {
+                "/api/v1/auth/logout" -> { logoutBody.set(request.body); reply(503, "{}") }
+                else -> reply(404, "{}")
+            } }
+            val store = MemoryTokenStore(tokenState("old-access", "old-refresh"))
+            val pending = FakePendingLogoutStore()
+            var scheduled = 0
+            val repository = WorkspaceRepository(
+                ApiClient.create(server.baseUrl, store), store, AccountCache(EmptyCacheDao()),
+                PendingOperations(), { revoked.incrementAndGet() }, pending, { scheduled++ }
+            )
+
+            runBlocking { repository.logout() }
+
+            assertTrue(logoutBody.get().orEmpty().contains("old-refresh"))
+            assertNull(store.read())
+            assertEquals(1, revoked.get())
+            assertEquals(1, scheduled)
+            assertEquals("old-refresh", pending.pending.single().refreshToken)
+        }
+    }
+
     @Test fun authOnlyCredentialIssuanceRoutesSkipBearerWhileMeCanRefresh() {
         assertNull(authorizationHeader("/api/v1/auth/login", "token"))
         assertNull(authorizationHeader("/api/v1/auth/refresh", "token"))
@@ -201,6 +275,18 @@ class AuthenticationApiClientIntegrationTest {
         DeviceSession("session-1", "Test device", "Android", "2026-12-02T00:00:00Z", "2026-12-02T00:00:00Z", "2026-12-03T00:00:00Z", true),
         ApiUser(42, "person@example.com", "Person", "USER", "Asia/Dhaka")
     )
+
+    private class FakePendingLogoutStore : PendingLogoutTokenStore {
+        val pending = mutableListOf<PendingSessionRevocation>()
+        override fun queueLogout(tokens: TokenState): String {
+            val id = "queued-${tokens.accountId}"
+            pending.removeAll { it.id == id }
+            pending += PendingSessionRevocation(id, tokens.refreshToken)
+            return id
+        }
+        override fun pendingLogouts() = pending.toList()
+        override fun completeLogout(id: String) { pending.removeAll { it.id == id } }
+    }
 
     private fun withServer(block: (TestHttpServer) -> Unit) {
         TestHttpServer().use(block)

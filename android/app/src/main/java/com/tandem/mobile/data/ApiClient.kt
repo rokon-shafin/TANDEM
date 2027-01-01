@@ -18,7 +18,7 @@ internal const val API_WRITE_TIMEOUT_SECONDS = 30L
 internal const val API_CALL_TIMEOUT_SECONDS = 120L
 
 internal fun isCredentialIssuancePath(path: String): Boolean =
-    path.endsWith("/auth/login") || path.endsWith("/auth/refresh")
+    path.endsWith("/auth/login") || path.endsWith("/auth/refresh") || path.endsWith("/auth/logout")
 
 internal fun authorizationHeader(path: String, accessToken: String?): String? =
     accessToken?.takeIf { it.isNotBlank() && !isCredentialIssuancePath(path) }?.let { "Bearer $it" }
@@ -104,7 +104,15 @@ object ApiClient {
                     val failed = response.request.header("Authorization")?.removePrefix("Bearer ") ?: return null
                     synchronized(this) {
                         val current = vault.read() ?: return null
-                        if (current.accessToken != failed) return response.request.newBuilder().header("Authorization", "Bearer ${current.accessToken}").build()
+                        if (current.accessToken != failed) {
+                            // Reuse a concurrently refreshed token only for the same server session.
+                            // A different session means the user switched accounts while this
+                            // request was in flight; never replay its data under the new identity.
+                            val failedSession = failed.substringBefore('.', failed)
+                            val currentSession = current.accessToken.substringBefore('.', current.accessToken)
+                            if (failedSession != currentSession) return null
+                            return response.request.newBuilder().header("Authorization", "Bearer ${current.accessToken}").build()
+                        }
                         val body = gson.toJson(RefreshRequest(current.refreshToken)).toRequestBody(JSON)
                         val request = Request.Builder().url(baseUrl.trimEnd('/') + "/api/v1/auth/refresh").post(body).header("Content-Type", "application/json").build()
                         val refreshSpan = AuthDiagnostics.start("refresh_request")

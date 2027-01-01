@@ -126,9 +126,14 @@ public class AuthApiController extends ApiController {
     }
 
     @PostMapping("/logout")
-    ResponseEntity<Void> logout(HttpServletRequest request) {
+    ResponseEntity<Void> logout(HttpServletRequest request,
+                                @RequestBody(required = false) ApiRequests.LogoutRequest body) {
         MobileSession session = ApiAuthContext.session(request);
-        if (session != null) tokens.revoke(session);
+        if (body != null && body.refreshToken() != null && !body.refreshToken().isBlank()) {
+            tokens.revokeRefreshToken(body.refreshToken());
+        } else if (session != null) {
+            tokens.revoke(session);
+        }
         return ResponseEntity.noContent().build();
     }
 

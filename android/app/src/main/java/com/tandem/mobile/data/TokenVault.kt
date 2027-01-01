@@ -19,8 +19,16 @@ interface SessionTokenStore {
     fun writeDeviceAppearance(value: DeviceAppearance)
 }
 
+data class PendingSessionRevocation(val id: String, val refreshToken: String)
+
+interface PendingLogoutTokenStore {
+    fun queueLogout(tokens: TokenState): String
+    fun pendingLogouts(): List<PendingSessionRevocation>
+    fun completeLogout(id: String)
+}
+
 /** Tokens are encrypted with a non-exportable Android Keystore AES key; preferences contain ciphertext only. */
-class TokenVault(context: android.content.Context) : SessionTokenStore {
+class TokenVault(context: android.content.Context) : SessionTokenStore, PendingLogoutTokenStore {
     private val prefs = context.getSharedPreferences("tandem_secure_v1", android.content.Context.MODE_PRIVATE)
     private val appearancePrefs = context.getSharedPreferences("tandem_appearance_v1", android.content.Context.MODE_PRIVATE)
     private val gson = Gson()
@@ -96,10 +104,54 @@ class TokenVault(context: android.content.Context) : SessionTokenStore {
 
     @Synchronized override fun updateAccess(tokens: TokenResponse) = write(tokens)
     @Synchronized override fun clear() {
-        check(prefs.edit().clear().commit()) { "Stored session could not be cleared." }
+        check(prefs.edit().remove("iv").remove("ciphertext").commit()) { "Stored session could not be cleared." }
         cachedIv = null
         cachedCiphertext = null
         cachedTokens = null
+    }
+
+    @Synchronized override fun queueLogout(tokens: TokenState): String {
+        require(tokens.refreshToken.isNotBlank()) { "Refresh token is required to queue session revocation." }
+        val existing = pendingLogouts().associateBy { it.id }.toMutableMap()
+        val id = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(tokens.refreshToken.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
+        existing[id] = PendingSessionRevocation(id, tokens.refreshToken)
+        persistPending(existing.values.toList())
+        return id
+    }
+
+    @Synchronized override fun pendingLogouts(): List<PendingSessionRevocation> {
+        val ivValue = prefs.getString("pending_logout_iv", null) ?: return emptyList()
+        val ciphertextValue = prefs.getString("pending_logout_ciphertext", null) ?: return emptyList()
+        return runCatching {
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, Base64.decode(ivValue, Base64.NO_WRAP)))
+            gson.fromJson(String(cipher.doFinal(Base64.decode(ciphertextValue, Base64.NO_WRAP)), Charsets.UTF_8),
+                Array<PendingSessionRevocation>::class.java)?.toList().orEmpty()
+        }.getOrElse { throw IllegalStateException("Pending sign-out could not be read securely.", it) }
+    }
+
+    @Synchronized override fun completeLogout(id: String) {
+        persistPending(pendingLogouts().filterNot { it.id == id })
+    }
+
+    private fun persistPending(values: List<PendingSessionRevocation>) {
+        if (values.isEmpty()) {
+            check(prefs.edit().remove("pending_logout_iv").remove("pending_logout_ciphertext").commit()) {
+                "Pending sign-out could not be cleared securely."
+            }
+            return
+        }
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, key())
+        val ciphertext = cipher.doFinal(gson.toJson(values).toByteArray(Charsets.UTF_8))
+        val ivValue = Base64.encodeToString(cipher.iv, Base64.NO_WRAP)
+        val ciphertextValue = Base64.encodeToString(ciphertext, Base64.NO_WRAP)
+        check(prefs.edit().putString("pending_logout_iv", ivValue)
+            .putString("pending_logout_ciphertext", ciphertextValue).commit()) {
+            "Pending sign-out could not be persisted securely."
+        }
     }
 
     private fun key(): SecretKey {
