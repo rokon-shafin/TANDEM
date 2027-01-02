@@ -502,7 +502,7 @@ internal class AppViewModel(
         // Android appearance is device-local. Keep the server's web appearance values out of Android edits.
         val serverAppearance = state.value.settings ?: value
         val profileValue = preserveServerAppearance(value, serverAppearance)
-        mutable.value = state.value.copy(settings = profileValue, timezone = value.timezone, error = null)
+        applySettingsSnapshot(profileValue, revision, ownerId, generation)
         viewModelScope.launch {
             settingsMutex.withLock {
                 if (revision != settingsRevision || ownerId != mutable.value.accountId || generation != accountGeneration) return@withLock
@@ -514,7 +514,7 @@ internal class AppViewModel(
                     val updated = ProfileUpdate(latest.displayName, latest.timezone, latest.taskReminderMinutes, latest.theme, latest.accent, latest.background, latest.compact, latest.reduceMotion, latest.quietHoursStart, latest.quietHoursEnd, latest.accountabilityEarlyReminderMinutes)
                     val saved = repository.updateSettings(updated)
                     if (ownerId == mutable.value.accountId && generation == accountGeneration && revision == settingsRevision) {
-                        mutable.value = mutable.value.copy(timezone = saved.timezone, settings = saved)
+                        applySettingsSnapshot(saved, revision, ownerId, generation)
                     }
                 } catch (cancelled: CancellationException) {
                     throw cancelled
@@ -1248,7 +1248,7 @@ internal class AppViewModel(
                 val settings = mutable.value.settings ?: repository.settings()
                 if (canApplyRemoteSettings(settingsRequestRevision, settingsRevision, settingsRequestAccount, mutable.value.accountId) &&
                     settingsRequestGeneration == accountGeneration) {
-                    mutable.value = mutable.value.copy(settings = settings, timezone = settings.timezone)
+                    applySettingsSnapshot(settings, settingsRequestRevision, settingsRequestAccount, settingsRequestGeneration)
                 }
                 mutable.value = mutable.value.copy(sessions = repository.sessions())
                 // Sharing consent stays reachable from Settings even when the
@@ -1278,7 +1278,7 @@ internal class AppViewModel(
                 val saved = measuredAuthStage("appearance_settings_response_parse") { repository.settings() }
                 if (canApplyRemoteSettings(revision, settingsRevision, accountId, mutable.value.accountId) &&
                     generation == accountGeneration) {
-                    mutable.value = mutable.value.copy(settings = saved, timezone = saved.timezone)
+                    applySettingsSnapshot(saved, revision, accountId, generation)
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -1292,6 +1292,57 @@ internal class AppViewModel(
             }
         }
     }
+
+    /** Applies the account timezone and invalidates cached screens anchored to the prior account date. */
+    private fun applySettingsSnapshot(saved: SettingsDto, revision: Int, accountId: Long?, generation: Int) {
+        if (!canApplyRemoteSettings(revision, settingsRevision, accountId, mutable.value.accountId) ||
+            generation != accountGeneration) return
+
+        val before = mutable.value
+        val plan = accountTimezoneRefreshPlan(before, saved.timezone)
+        var updated = before.copy(
+            settings = saved,
+            timezone = saved.timezone,
+            plannerDate = plan.plannerDate,
+            calendarDate = plan.calendarDate
+        )
+        if ("Today" in plan.screensToReload) {
+            updated = updated.copy(loadedScreens = updated.loadedScreens - "Today")
+        }
+        if ("Planner" in plan.screensToReload) {
+            updated = updated.copy(
+                loadedScreens = updated.loadedScreens - "Planner",
+                plannerLoadedDate = null,
+                planner = emptyList(),
+                accountability = emptyList(),
+                plannerSuggestions = emptyList()
+            )
+        }
+        if ("Calendar" in plan.screensToReload) {
+            updated = updated.copy(
+                loadedScreens = updated.loadedScreens - "Calendar",
+                calendarLoadedMonth = null,
+                calendarPlanner = emptyList(),
+                calendarAccountability = emptyList()
+            )
+        }
+        mutable.value = updated
+
+        val activeScreen = before.navigationModule
+        if (activeScreen in plan.screensToReload) {
+            viewModelScope.launch {
+                if (generation != accountGeneration || accountId != mutable.value.accountId) return@launch
+                work {
+                    when (activeScreen) {
+                        "Today" -> load("Today")
+                        "Planner" -> loadPlannerWindow(plan.plannerDate, "DAY")
+                        "Calendar" -> load("Planner", "CALENDAR", plan.calendarDate)
+                    }
+                }
+            }
+        }
+    }
+
     /** Monday of the week that contains the current calendar selection, as an ISO date. */
     private fun weeklyWeekStart(): String {
         val selected = runCatching { LocalDate.parse(mutable.value.calendarDate) }.getOrNull()

@@ -14,15 +14,15 @@ class PrimaryNavigationTest {
     private static final Pattern PRIMARY_LINK = Pattern.compile("<a class=\"nav-link\" href=\"([^\"]+)\"");
 
     @Test
-    void sidebarHasExactlyTheElevenRequestedPrimarySections() throws IOException {
+    void sidebarHasExactlyTheTwelveRequestedPrimarySections() throws IOException {
         String template = Files.readString(Path.of("src/main/resources/templates/fragments.html"));
         var matcher = PRIMARY_LINK.matcher(template);
         var links = new java.util.ArrayList<String>();
         while (matcher.find()) links.add(matcher.group(1));
 
-        assertEquals(11, links.size());
+        assertEquals(12, links.size());
         assertEquals(java.util.List.of("/", "/planner", "/calendar", "/routine", "/tasks", "/goals",
-                "/focus", "/analytics", "/achievements", "/reports", "/system"), links);
+                "/focus", "/sharing", "/analytics", "/achievements", "/reports", "/system"), links);
         assertTrue(Files.exists(Path.of("src/main/resources/templates/system-management.html")));
     }
 

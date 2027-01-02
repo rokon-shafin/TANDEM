@@ -1,4 +1,7 @@
 document.addEventListener('DOMContentLoaded', () => {
+  const accountSelect = document.getElementById('sharing-account-select');
+  accountSelect?.addEventListener('change', () => accountSelect.form?.requestSubmit());
+
   const button = document.getElementById('publish-browser-location');
   const form = document.getElementById('browser-location-form');
   if (!button || !form) return;
