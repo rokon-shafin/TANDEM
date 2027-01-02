@@ -16,6 +16,8 @@ import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.event.TransactionalEventListener;
 import org.springframework.transaction.event.TransactionPhase;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
@@ -60,7 +62,7 @@ public class FirebasePushDeliveryService {
 
     @Async
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
-    @org.springframework.transaction.annotation.Transactional
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void deliver(NotificationCreatedEvent event) {
         if (messaging == null || event == null || event.userId() == null || event.notificationId() == null) return;
         List<MobileDeviceToken> recipients = tokens.findAllByUserIdAndRevokedAtIsNull(event.userId());
