@@ -3,6 +3,7 @@ package com.tandem.controller;
 import com.tandem.model.AuditLog;
 import com.tandem.model.Invitation;
 import com.tandem.model.UserAccount;
+import com.tandem.model.SharingType;
 import com.tandem.repository.AuditLogRepository;
 import com.tandem.repository.InvitationRepository;
 import com.tandem.repository.TaskRepository;
@@ -12,6 +13,7 @@ import com.tandem.service.FeatureAccessService;
 import com.tandem.service.InvitationCodes;
 import com.tandem.service.MemberDataVisibilityService;
 import com.tandem.service.TaskService;
+import com.tandem.service.SharingService;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Controller;
@@ -37,11 +39,13 @@ public class AdminController {
     private final TaskService taskService;
     private final FeatureAccessService featureAccess;
     private final MemberDataVisibilityService dataVisibility;
+    private final SharingService sharing;
     private final SecureRandom random = new SecureRandom();
 
     AdminController(InvitationRepository invitations, UserAccountRepository users, AuditLogRepository audit,
                     AccountService accounts, TaskRepository tasks, TaskService taskService,
-                    FeatureAccessService featureAccess, MemberDataVisibilityService dataVisibility) {
+                    FeatureAccessService featureAccess, MemberDataVisibilityService dataVisibility,
+                    SharingService sharing) {
         this.invitations = invitations;
         this.users = users;
         this.audit = audit;
@@ -50,10 +54,13 @@ public class AdminController {
         this.taskService = taskService;
         this.featureAccess = featureAccess;
         this.dataVisibility = dataVisibility;
+        this.sharing = sharing;
     }
 
     @GetMapping
-    String index(@RequestParam(required=false) Long ownerId, @RequestParam(required=false) Long viewerId, Model model) {
+    String index(@RequestParam(required=false) Long ownerId, @RequestParam(required=false) Long viewerId,
+                 @RequestParam(required=false) Long sharingOwnerId,
+                 @RequestParam(required=false) Long sharingViewerId, Model model) {
         model.addAttribute("invitations", invitations.findAll());
         List<UserAccount> members=users.findAll().stream().filter(user->user.getRole()==UserAccount.Role.USER).toList();
         model.addAttribute("users", users.findAll());
@@ -66,9 +73,42 @@ public class AdminController {
         model.addAttribute("memberAccounts",members); model.addAttribute("selectedDataOwner",owner); model.addAttribute("selectedDataViewer",viewer);
         model.addAttribute("selectedDataModules",pairRules.stream().filter(com.tandem.model.MemberDataVisibility::isCanView).map(com.tandem.model.MemberDataVisibility::getModule).toList());
         model.addAttribute("hasDataVisibilityRules",!pairRules.isEmpty());
+        java.util.Set<SharingType> sensitiveGrants=owner==null||viewer==null?java.util.Set.of():sharing.grantedTypes(viewer.getId(),owner.getId());
+        model.addAttribute("locationGranted",sensitiveGrants.contains(SharingType.LOCATION));
+        model.addAttribute("screenTimeGranted",sensitiveGrants.contains(SharingType.SCREEN_TIME));
+        List<UserAccount> allAccounts=users.findAll();
+        UserAccount sensitiveOwner=allAccounts.stream().filter(user->user.getId().equals(sharingOwnerId)).findFirst()
+                .orElseGet(()->allAccounts.stream().filter(user->user.getRole()==UserAccount.Role.MASTER_ADMIN).findFirst()
+                        .orElseGet(()->allAccounts.stream().findFirst().orElse(null)));
+        UserAccount sensitiveViewer=members.stream().filter(user->user.getId().equals(sharingViewerId)
+                        &&(sensitiveOwner==null||!user.getId().equals(sensitiveOwner.getId()))).findFirst()
+                .orElseGet(()->members.stream().filter(user->sensitiveOwner==null||!user.getId().equals(sensitiveOwner.getId())).findFirst().orElse(null));
+        java.util.Set<SharingType> deviceGrants=sensitiveOwner==null||sensitiveViewer==null?java.util.Set.of():sharing.grantedTypes(sensitiveViewer.getId(),sensitiveOwner.getId());
+        model.addAttribute("sharingOwners",allAccounts);
+        model.addAttribute("selectedSharingOwner",sensitiveOwner);
+        model.addAttribute("selectedSharingViewer",sensitiveViewer);
+        model.addAttribute("deviceLocationGranted",deviceGrants.contains(SharingType.LOCATION));
+        model.addAttribute("deviceScreenTimeGranted",deviceGrants.contains(SharingType.SCREEN_TIME));
         model.addAttribute("auditLogs", audit.findTop100ByOrderByCreatedAtDesc());
         model.addAttribute("deletedTasks", tasks.findAllByDeletedAtIsNotNullOrderByUpdatedAtDesc());
         return "admin";
+    }
+
+    @PostMapping("/sharing-permissions")
+    @Transactional
+    String sharingPermissions(@RequestParam Long ownerId, @RequestParam Long viewerId,
+                              @RequestParam(defaultValue="false") boolean location,
+                              @RequestParam(defaultValue="false") boolean screenTime,
+                              Authentication authentication) {
+        if (ownerId.equals(viewerId)) throw new IllegalArgumentException("Choose two different accounts.");
+        UserAccount owner=users.findById(ownerId).orElseThrow();
+        UserAccount viewer=users.findById(viewerId).orElseThrow();
+        if(viewer.getRole()!=UserAccount.Role.USER)
+            throw new IllegalArgumentException("Choose a member account as the viewer.");
+        UserAccount administrator=users.findByEmailIgnoreCase(authentication.getName()).orElseThrow();
+        sharing.setPermission(administrator,viewer,owner,SharingType.LOCATION,location);
+        sharing.setPermission(administrator,viewer,owner,SharingType.SCREEN_TIME,screenTime);
+        return "redirect:/admin?sharingOwnerId="+ownerId+"&sharingViewerId="+viewerId+"&visibilityUpdated";
     }
 
     @PostMapping("/visibility")

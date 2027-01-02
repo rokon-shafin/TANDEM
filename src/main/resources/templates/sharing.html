@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <link rel="icon" type="image/svg+xml" href="/icons/tandem.svg">
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <title>Location &amp; screen time · TANDEM</title>
+  <meta th:if="${!isOwnSharing and locationVisible}" http-equiv="refresh" content="60">
+  <th:block th:replace="~{fragments :: themeMeta}"></th:block>
+  <script src="/js/theme-init.js"></script><link rel="stylesheet" href="/css/app.css">
+</head>
+<body><div class="layout"><nav th:replace="~{fragments :: nav}"></nav><main id="main-content">
+  <header class="topbar"><span class="eyebrow">SHARING / DEVICE INSIGHTS</span></header>
+  <section class="welcome"><div><span class="eyebrow">PRIVATE BY DEFAULT</span><h1>Location &amp; screen time</h1><p>Review data shared with you and control what your own account shares.</p></div></section>
+
+  <section class="panel" style="margin-bottom:18px">
+    <div class="panel-head"><div><h2>Your sharing controls</h2><p>Only you can change these switches. Turning a switch off immediately blocks other accounts from reading that data.</p></div></div>
+    <div class="success" th:if="${param.consentSaved}">Sharing preferences saved.</div>
+    <div class="success" th:if="${locationPublished}">Your current browser location was shared.</div>
+    <div class="error" th:if="${sharingError}" th:text="${sharingError}"></div>
+    <form th:action="@{/sharing/consent}" method="post" class="stack">
+      <label class="check-label"><input type="checkbox" name="locationEnabled" value="true" th:checked="${consent.locationEnabled}"><span><b>Share my location</b><small>Allows an admin, or members explicitly approved by the admin, to see location fixes you share.</small></span></label>
+      <label class="check-label"><input type="checkbox" name="screenTimeEnabled" value="true" th:checked="${consent.screenTimeEnabled}"><span><b>Share my screen-time report</b><small>Allows approved viewers to see screen-time summaries collected by your Android device.</small></span></label>
+      <button class="primary" type="submit">Save sharing preferences</button>
+    </form>
+    <form th:action="@{/sharing/location/publish}" method="post" id="browser-location-form" class="stack" style="margin-top:18px">
+      <input type="hidden" name="latitude"><input type="hidden" name="longitude"><input type="hidden" name="accuracyMeters">
+      <button class="secondary" type="button" id="publish-browser-location" th:disabled="${!consent.locationEnabled}">Share this browser’s current location once</button>
+      <small class="muted">The browser asks for location only after you press this button. Web location sharing works while the page is open; use the Android app for background updates.</small>
+    </form>
+  </section>
+
+  <section class="panel" style="margin-bottom:18px">
+    <div class="panel-head"><div><h2>Shared account data</h2><p>Only accounts you are allowed to view appear here. Location and screen time also require that account’s own consent.</p></div></div>
+    <form method="get" action="/sharing" class="stack">
+      <label>Account<select name="subjectId" onchange="this.form.submit()"><option th:each="person:${sharingPeople}" th:value="${person.id}" th:text="${person.displayName+(person.id==currentUser.id?' (you)':'')}" th:selected="${person.id==sharingSubject.id}">Account</option></select></label>
+      <noscript><button class="secondary">Open account</button></noscript>
+    </form>
+  </section>
+
+  <div class="columns task-columns">
+    <section class="panel">
+      <div class="panel-head"><div><h2>Location</h2><p th:text="${sharingSubject.displayName}">Account</p></div></div>
+      <div th:if="${!locationVisible}" class="empty compact">Location is not available. The account has not enabled consent or this account has not been granted access.</div>
+      <div th:if="${locationVisible and latestLocation == null}" class="empty compact">No location has been shared yet.</div>
+      <div th:if="${locationVisible and latestLocation != null}">
+        <p><b>Latest fix:</b> <time th:text="${#temporals.format(latestLocation.recordedAt,'MMM d, yyyy h:mm a')}">time</time></p>
+        <p><span th:text="${#numbers.formatDecimal(latestLocation.latitude,1,6)}">0</span>, <span th:text="${#numbers.formatDecimal(latestLocation.longitude,1,6)}">0</span>
+          <span th:if="${latestLocation.accuracyMeters != null}" th:text="${' · accuracy '+#numbers.formatDecimal(latestLocation.accuracyMeters,1,0)+' m'}">accuracy</span></p>
+        <a class="secondary" target="_blank" rel="noopener noreferrer" th:href="@{'https://maps.google.com/?q='+${latestLocation.latitude}+','+${latestLocation.longitude}}">Open latest fix in Google Maps</a>
+        <h3 style="margin-top:20px">Recent route (24 hours)</h3>
+        <p class="muted">Route points are shown in time order. A straight segment does not represent road routing.</p>
+        <div class="simple-row" th:each="point:${locationHistory}">
+          <time th:text="${#temporals.format(point.recordedAt,'MMM d, h:mm a')}">time</time>
+          <span th:text="${#numbers.formatDecimal(point.latitude,1,5)+', '+#numbers.formatDecimal(point.longitude,1,5)}">coordinates</span>
+          <a target="_blank" rel="noopener noreferrer" th:href="@{'https://maps.google.com/?q='+${point.latitude}+','+${point.longitude}}">Map</a>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-head"><div><h2>Screen-time report</h2><p>Last 7 days of data sent by the Android app</p></div></div>
+      <div th:if="${!screenTimeVisible}" class="empty compact">Screen-time data is not available. The account has not enabled consent or this account has not been granted access.</div>
+      <div th:if="${screenTimeVisible and #lists.isEmpty(screenTimeDays)}" class="empty compact">No screen-time data has been synced for this period.</div>
+      <div class="simple-row" th:each="day:${screenTimeDays}">
+        <b th:text="${#temporals.format(day.date,'EEE, MMM d')}">Date</b>
+        <span th:text="${day.totalMinutes/60+' h '+day.totalMinutes%60+' min'}">0 min</span>
+        <small th:text="${day.unlocks+' unlocks'}">0 unlocks</small>
+        <details th:if="${!#lists.isEmpty(day.apps)}"><summary>App details</summary>
+          <div class="simple-row" th:each="app:${day.apps}"><span th:text="${app.appName != null ? app.appName : app.packageName}">App</span><small th:text="${app.minutes+' min'}">0 min</small></div>
+        </details>
+      </div>
+      <p class="muted" th:if="${screenTimeVisible}">The website cannot read device usage directly. Screen-time totals and app details come from the account’s Android device.</p>
+    </section>
+  </div>
+</main></div>
+<script src="/js/sharing.js" defer></script>
+</body></html>
