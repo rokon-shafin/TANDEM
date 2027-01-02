@@ -102,9 +102,16 @@ class AttachmentServiceTest {
     }
 
     private AttachmentService service(AttachmentRepository attachments, TaskRepository tasks) {
+        MemberDataVisibilityService visibility = mock(MemberDataVisibilityService.class);
+        when(visibility.allows(any(), any(), any(), any())).thenAnswer(invocation -> {
+            UserAccount recordOwner = invocation.getArgument(0);
+            UserAccount actor = invocation.getArgument(1);
+            return actor != null && (actor.getRole() == UserAccount.Role.MASTER_ADMIN
+                    || (recordOwner != null && java.util.Objects.equals(recordOwner.getId(), actor.getId())));
+        });
         return new AttachmentService(uploadRoot.toString(), attachments, tasks,
                 mock(com.tandem.repository.AuditLogRepository.class),
-                mock(MemberDataVisibilityService.class));
+                visibility);
     }
 
     private long countStoredFiles() {

@@ -57,8 +57,9 @@ class AttachmentValidationTest {
         when(attachments.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
         UserAccount admin = mock(UserAccount.class);
         when(admin.getRole()).thenReturn(UserAccount.Role.MASTER_ADMIN);
+        MemberDataVisibilityService visibility = allowMasterAdmin();
         AttachmentService service = new AttachmentService(directory.toString(), attachments, tasks,
-                mock(AuditLogRepository.class), mock(MemberDataVisibilityService.class));
+                mock(AuditLogRepository.class), visibility);
         String types = "<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Override PartName=\"/word/document.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml\"/></Types>";
         String relationships = "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"word/document.xml\"/></Relationships>";
         String document = "<w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:body/></w:document>";
@@ -80,8 +81,9 @@ class AttachmentValidationTest {
         when(attachments.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
         UserAccount admin = mock(UserAccount.class);
         when(admin.getRole()).thenReturn(UserAccount.Role.MASTER_ADMIN);
+        MemberDataVisibilityService visibility = allowMasterAdmin();
         AttachmentService service = new AttachmentService(directory.toString(), attachments, tasks,
-                mock(AuditLogRepository.class), mock(MemberDataVisibilityService.class));
+                mock(AuditLogRepository.class), visibility);
         byte[] pdf = "%PDF-1.7\ncontent\n%%EOF".getBytes(java.nio.charset.StandardCharsets.ISO_8859_1);
         MockMultipartFile upload = new MockMultipartFile("file", "report.pdf", "text/plain", pdf);
 
@@ -101,8 +103,9 @@ class AttachmentValidationTest {
         when(attachments.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
         UserAccount admin = mock(UserAccount.class);
         when(admin.getRole()).thenReturn(UserAccount.Role.MASTER_ADMIN);
+        MemberDataVisibilityService visibility = allowMasterAdmin();
         AttachmentService service = new AttachmentService(directory.toString(), attachments, tasks,
-                mock(AuditLogRepository.class), mock(MemberDataVisibilityService.class));
+                mock(AuditLogRepository.class), visibility);
         byte[] pdf = "%PDF-1.7\ncontent\n%%EOF".getBytes(java.nio.charset.StandardCharsets.ISO_8859_1);
 
         org.springframework.transaction.support.TransactionSynchronizationManager.initSynchronization();
@@ -136,8 +139,9 @@ class AttachmentValidationTest {
         when(attachments.findByIdAndDeletedAtIsNull(2L)).thenReturn(Optional.of(attachment));
         UserAccount admin = mock(UserAccount.class);
         when(admin.getRole()).thenReturn(UserAccount.Role.MASTER_ADMIN);
+        MemberDataVisibilityService visibility = allowMasterAdmin();
         AttachmentService service = new AttachmentService(directory.toString(), attachments,
-                mock(TaskRepository.class), mock(AuditLogRepository.class), mock(MemberDataVisibilityService.class));
+                mock(TaskRepository.class), mock(AuditLogRepository.class), visibility);
 
         org.springframework.transaction.support.TransactionSynchronizationManager.initSynchronization();
         try {
@@ -159,8 +163,9 @@ class AttachmentValidationTest {
         AttachmentRepository attachments = mock(AttachmentRepository.class);
         UserAccount admin = mock(UserAccount.class);
         when(admin.getRole()).thenReturn(UserAccount.Role.MASTER_ADMIN);
+        MemberDataVisibilityService visibility = allowMasterAdmin();
         AttachmentService service = new AttachmentService(directory.toString(), attachments, tasks,
-                mock(AuditLogRepository.class), mock(MemberDataVisibilityService.class));
+                mock(AuditLogRepository.class), visibility);
 
         assertThrows(IllegalArgumentException.class, () -> service.upload(1L,
                 new MockMultipartFile("file", filename, type, bytes), admin));
@@ -177,5 +182,14 @@ class AttachmentValidationTest {
             }
         }
         return bytes.toByteArray();
+    }
+
+    private MemberDataVisibilityService allowMasterAdmin() {
+        MemberDataVisibilityService visibility = mock(MemberDataVisibilityService.class);
+        when(visibility.allows(any(), any(), any(), any())).thenAnswer(invocation -> {
+            UserAccount actor = invocation.getArgument(1);
+            return actor != null && actor.getRole() == UserAccount.Role.MASTER_ADMIN;
+        });
+        return visibility;
     }
 }

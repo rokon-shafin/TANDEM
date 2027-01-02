@@ -43,7 +43,7 @@ class AppUpdateGateTest {
     private static String metadata(long code) {
         return """
                 {"versionCode":%d,"versionName":"1.0.%d",
-                 "apkUrl":"https://github.com/rokon-shafin/TANDEM/releases/download/latest-debug/TANDEM-%d.apk",
+                 "apkUrl":"https://github.com/rokon-shafin/TANDEM/releases/download/latest/TANDEM-%d.apk",
                  "sha256":"%s","sizeBytes":12345678,"notes":"- Fixes","commit":"abc123"}
                 """.formatted(code, code, code, SHA);
     }
@@ -82,6 +82,15 @@ class AppUpdateGateTest {
         var check = controller.check(142, requestAs(member));
         assertFalse(check.updateAvailable());
         assertNull(check.update(), "unapproved metadata must never reach a member");
+    }
+
+    @Test
+    void missingGitHubTokenProducesAnActionableConfigurationError() throws Exception {
+        AppUpdateService.GitHubReleaseClient client = new AppUpdateService.GitHubReleaseClient("");
+        assertFalse(client.configured());
+        java.io.IOException failure = assertThrows(java.io.IOException.class, client::fetchMetadata);
+        assertTrue(failure.getMessage().contains("TANDEM_GITHUB_UPDATE_TOKEN"));
+        assertTrue(failure.getMessage().contains("Contents: read-only"));
     }
 
     @Test
@@ -280,7 +289,7 @@ class AppUpdateGateTest {
     @Test
     void githubReleaseAssetsParseByName() throws Exception {
         String raw = """
-                {"tag_name":"latest-debug","assets":[
+                {"tag_name":"latest","assets":[
                   {"id":11,"name":"update.json","size":321},
                   {"id":12,"name":"TANDEM-231.apk","size":12345678},
                   {"id":0,"name":"broken","size":1}]}

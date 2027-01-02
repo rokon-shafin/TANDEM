@@ -38,6 +38,7 @@ class SettingsApiContractTest {
     @MockBean UserAccountRepository users;
     @MockBean com.tandem.service.AccountService accounts;
     @MockBean com.tandem.service.FeatureAccessService featureAccess;
+    @MockBean com.tandem.service.MemberDataVisibilityService permissions;
     @MockBean com.tandem.api.MobileTokenService tokens;
     @MockBean org.springframework.security.crypto.password.PasswordEncoder passwords;
     @MockBean com.tandem.security.LoginRateLimiter loginRateLimiter;

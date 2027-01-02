@@ -15,7 +15,7 @@ import java.time.Instant;
  * <p>The approved fields are a snapshot of the release metadata the Master
  * Admin approved, so members keep being offered exactly that APK (URL and
  * SHA-256 included) even after CI publishes a newer, still unapproved build
- * to the rolling {@code latest-debug} release. {@code heldVersionCode} is a
+ * to the rolling signed production release. {@code heldVersionCode} is a
  * build the admin rejected; it is never offered to members.
  */
 @Entity

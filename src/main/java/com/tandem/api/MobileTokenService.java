@@ -71,7 +71,9 @@ public class MobileTokenService {
     @Transactional
     public IssuedTokens issue(MobileSession session) {
         String refreshToken = randomToken();
-        session.rotate(hash(refreshToken), randomToken(), clock.instant().plus(refreshTokenTtl));
+        Instant now = clock.instant();
+        session.rotate(hash(refreshToken), randomToken(), now.plus(refreshTokenTtl),
+                now.plus(ACCESS_TOKEN_TTL_MINUTES, java.time.temporal.ChronoUnit.MINUTES));
         sessions.save(session);
         return new IssuedTokens(accessTokenFor(session), refreshToken, session.getExpiresAt());
     }
@@ -89,7 +91,8 @@ public class MobileTokenService {
         Optional<MobileSession> found = sessions.findBySessionId(sessionId);
         if (found.isEmpty()) return Optional.empty();
         MobileSession session = found.get();
-        if (session.isRevoked() || session.isExpired() || !session.getUser().isActive()) return Optional.empty();
+        if (!usable(session, clock.instant()) || session.getAccessExpiresAt() == null
+                || !session.getAccessExpiresAt().isAfter(clock.instant())) return Optional.empty();
         if (!constantTimeEquals(session.getTokenSecret(), secret)) return Optional.empty();
         session.touch();
         sessions.save(session);
@@ -159,7 +162,8 @@ public class MobileTokenService {
             graceTokens.deleteExpiredForSession(session.getId(), now);
         }
         String refreshToken = randomToken();
-        session.rotate(hash(refreshToken), randomToken(), expiresAt);
+        session.rotate(hash(refreshToken), randomToken(), expiresAt,
+                now.plus(ACCESS_TOKEN_TTL_MINUTES, java.time.temporal.ChronoUnit.MINUTES));
         sessions.save(session);
         return new IssuedTokens(accessTokenFor(session), refreshToken, session.getExpiresAt());
     }
@@ -189,6 +193,32 @@ public class MobileTokenService {
         found.get().revoke();
         sessions.save(found.get());
         if (found.get().getId() != null) graceTokens.deleteByMobileSessionId(found.get().getId());
+        return true;
+    }
+
+    /** Revokes the session represented by a refresh token, including a token
+     * still in the short retry grace window. Unknown tokens are intentionally
+     * indistinguishable from already-revoked tokens to callers. */
+    @Transactional
+    public boolean revokeRefreshToken(String refreshToken) {
+        if (refreshToken == null || refreshToken.isBlank()) return false;
+        String tokenHash = hash(refreshToken.trim());
+        Instant now = clock.instant();
+        Optional<MobileSession> current = sessions.findByRefreshTokenHashForUpdate(tokenHash);
+        if (current.isPresent()) {
+            revoke(current.get());
+            return true;
+        }
+        Optional<MobileSessionRefreshGraceToken> grace = graceTokens.findByTokenHash(tokenHash);
+        if (grace.isEmpty()) return false;
+        if (!grace.get().isValidAt(now)) {
+            graceTokens.delete(grace.get());
+            return false;
+        }
+        Optional<MobileSession> locked = sessions.lockByIdForUpdate(grace.get().getMobileSessionId());
+        if (locked.isEmpty() || graceTokens.findByTokenHash(tokenHash)
+                .filter(token -> token.isValidAt(clock.instant())).isEmpty()) return false;
+        revoke(locked.get());
         return true;
     }
 

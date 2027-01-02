@@ -83,7 +83,9 @@ class MemberTaskEditTest {
 
     private TaskService service(TaskRepository tasks, TaskHistoryRepository history, AuditLogRepository audit) {
         return new TaskService(tasks, mock(ActivityRepository.class), audit, history,
-                mock(NotificationService.class), mock(UserAccountRepository.class), mock(AchievementService.class));
+                mock(NotificationService.class), mock(UserAccountRepository.class), mock(AchievementService.class),
+                new MemberDataVisibilityService(mock(MemberDataVisibilityRepository.class),
+                        mock(SharingPermissionRepository.class), mock(UserAccountRepository.class)));
     }
 
     private UserAccount account(long id, UserAccount.Role role) {

@@ -2,6 +2,7 @@ package com.tandem.mobile.data
 
 data class LoginRequest(val email: String, val password: String, val deviceName: String, val platform: String = "Android")
 data class RefreshRequest(val refreshToken: String)
+data class LogoutRequest(val refreshToken: String)
 data class RegisterRequest(val email: String, val displayName: String, val password: String, val invitationCode: String)
 data class DeviceSession(val sessionId: String, val deviceName: String, val platform: String, val createdAt: String, val lastUsedAt: String, val expiresAt: String, val current: Boolean)
 data class ApiUser(val id: Long, val email: String, val displayName: String, val role: String, val timezone: String?, val mustChangePassword: Boolean = false)

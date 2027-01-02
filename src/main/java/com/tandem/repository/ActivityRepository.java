@@ -23,13 +23,19 @@ public interface ActivityRepository extends JpaRepository<Activity, Long> {
                or a.actor.id = :viewerId
                or (a.recordType = 'TASK' and exists (
                     select t.id from TaskRecord t where t.id = a.recordId and t.deletedAt is null
-                    and (t.owner.id = :viewerId or t.hiddenFromMembers = false)))
+                    and (t.owner.id = :viewerId or exists (
+                         select p.id from MemberDataVisibility p where p.owner.id=t.owner.id
+                         and p.viewer.id=:viewerId and p.module='TASKS' and p.canView=true))))
                or (a.recordType = 'GOAL' and exists (
                     select g.id from Goal g where g.id = a.recordId
-                    and (g.owner.id = :viewerId or (g.shared = true and g.hiddenFromMembers = false))))
+                    and (g.owner.id = :viewerId or exists (
+                         select p.id from MemberDataVisibility p where p.owner.id=g.owner.id
+                         and p.viewer.id=:viewerId and p.module='GOALS' and p.canView=true))))
                or (a.recordType = 'CHALLENGE' and exists (
                     select c.id from Challenge c where c.id = a.recordId and c.deletedAt is null
-                    and (c.creator.id = :viewerId or c.hiddenFromMembers = false)))
+                    and (c.creator.id = :viewerId or exists (
+                         select p.id from MemberDataVisibility p where p.owner.id=c.creator.id
+                         and p.viewer.id=:viewerId and p.module='CHALLENGES' and p.canView=true))))
             order by a.createdAt desc
             """)
     List<Activity> findVisibleForDashboard(@Param("viewerId") Long viewerId,

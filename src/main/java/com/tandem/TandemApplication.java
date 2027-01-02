@@ -9,7 +9,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.transaction.annotation.Transactional;
 import java.time.Clock;
 
-@SpringBootApplication @org.springframework.scheduling.annotation.EnableScheduling
+@SpringBootApplication @org.springframework.scheduling.annotation.EnableScheduling @org.springframework.scheduling.annotation.EnableAsync
 public class TandemApplication {
     public static void main(String[] args) { SpringApplication.run(TandemApplication.class, args); }
 

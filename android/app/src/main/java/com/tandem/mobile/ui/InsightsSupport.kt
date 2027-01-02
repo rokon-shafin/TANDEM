@@ -3,6 +3,7 @@ package com.tandem.mobile.ui
 import com.tandem.mobile.data.InsightTaskBucketDto
 import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -13,7 +14,7 @@ internal data class InsightDateRange(val key: String, val from: LocalDate, val t
 /** The server receives dates and applies this account timezone to its day boundaries. */
 internal fun insightDateRange(key: String, now: Instant, timezone: String?, customFrom: String? = null, customTo: String? = null): InsightDateRange? {
     val zone = runCatching { ZoneId.of(timezone ?: "UTC") }.getOrDefault(ZoneId.of("UTC"))
-    val today = LocalDate.ofInstant(now, zone)
+    val today = LocalDateTime.ofInstant(now, zone).toLocalDate()
     return when (key.lowercase(Locale.ROOT)) {
         "today" -> InsightDateRange("today", today, today)
         "last30" -> InsightDateRange("last30", today.minusDays(29), today)

@@ -20,8 +20,10 @@ class TimeTrackingAccountingTest {
         TimeEntryRepository entries = mock(TimeEntryRepository.class);
         when(entries.findFirstByOwnerIdAndStoppedAtIsNullOrderByStartedAtDesc(1L)).thenReturn(Optional.of(entry));
         TaskRepository tasks = mock(TaskRepository.class);
+        MemberDataVisibilityService visibility = mock(MemberDataVisibilityService.class);
+        when(visibility.allows(any(), any(), any(), any())).thenReturn(true);
         var service = new TimeTrackingService(entries, tasks, mock(ScheduledActivityRepository.class),
-                mock(FocusSessionRepository.class), mock(MemberDataVisibilityService.class));
+                mock(FocusSessionRepository.class), visibility);
 
         service.stop(user);
 
@@ -36,8 +38,10 @@ class TimeTrackingAccountingTest {
         TimeEntryRepository entries = mock(TimeEntryRepository.class);
         when(entries.lockTimerOwner(1L)).thenReturn(Optional.of(1L));
         FocusSessionRepository focus = mock(FocusSessionRepository.class);
+        MemberDataVisibilityService visibility = mock(MemberDataVisibilityService.class);
+        when(visibility.allows(any(), any(), any(), any())).thenReturn(true);
         var service = new TimeTrackingService(entries, mock(TaskRepository.class),
-                mock(ScheduledActivityRepository.class), focus, mock(MemberDataVisibilityService.class));
+                mock(ScheduledActivityRepository.class), focus, visibility);
 
         service.start(user, null, null, null);
 

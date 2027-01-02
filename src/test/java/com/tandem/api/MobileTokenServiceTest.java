@@ -68,6 +68,23 @@ class MobileTokenServiceTest {
     }
 
     @Test
+    void accessTokenExpiresAfterOneHourWhileRefreshSessionRemainsUsable() {
+        MobileSession session = session();
+        when(sessions.save(any(MobileSession.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(sessions.findBySessionId("session-1")).thenReturn(Optional.of(session));
+        when(sessions.findByRefreshTokenHashForUpdate(anyString())).thenReturn(Optional.of(session));
+
+        MobileTokenService.IssuedTokens issued = tokens.issue(session);
+
+        assertEquals(NOW.plus(Duration.ofHours(1)), session.getAccessExpiresAt());
+        assertTrue(tokens.resolve(issued.accessToken()).isPresent());
+        assertTrue(tokensAt(NOW.plus(Duration.ofHours(1)).plusSeconds(1))
+                .resolve(issued.accessToken()).isEmpty());
+        assertTrue(tokensAt(NOW.plus(Duration.ofHours(1)).plusSeconds(1))
+                .refresh(issued.refreshToken()).isPresent());
+    }
+
+    @Test
     void aTokenWithTheWrongSecretIsRejected() {
         MobileSession session = session();
         when(sessions.findBySessionId("session-1")).thenReturn(Optional.of(session));
@@ -270,6 +287,27 @@ class MobileTokenServiceTest {
         tokens.revoke(session);
 
         verify(graceTokens).deleteByMobileSessionId(9L);
+    }
+
+    @Test
+    void pendingLogoutRefreshTokenRevokesItsSessionAndGraceTokens() {
+        MobileSession session = persistedSession();
+        when(sessions.findByRefreshTokenHashForUpdate(MobileTokenService.hash("logout-refresh")))
+                .thenReturn(Optional.of(session));
+
+        assertTrue(tokens.revokeRefreshToken("logout-refresh"));
+        assertTrue(session.isRevoked());
+        verify(sessions).save(session);
+        verify(graceTokens).deleteByMobileSessionId(9L);
+    }
+
+    @Test
+    void unknownPendingLogoutTokenDoesNotRevokeAnySession() {
+        when(sessions.findByRefreshTokenHashForUpdate(anyString())).thenReturn(Optional.empty());
+        when(graceTokens.findByTokenHash(anyString())).thenReturn(Optional.empty());
+
+        assertFalse(tokens.revokeRefreshToken("unknown-refresh"));
+        verify(sessions, never()).save(any(MobileSession.class));
     }
 
     private MobileSession persistedSession() {

@@ -25,11 +25,10 @@ val androidKeyAlias = providers.gradleProperty("TANDEM_ANDROID_KEY_ALIAS")
     .orElse(providers.environmentVariable("TANDEM_ANDROID_KEY_ALIAS")).orElse("")
 val androidKeyPassword = providers.gradleProperty("TANDEM_ANDROID_KEY_PASSWORD")
     .orElse(providers.environmentVariable("TANDEM_ANDROID_KEY_PASSWORD")).orElse("")
-// Staged auto-update needs a version code that only ever climbs: Android
+// Signed-release auto-update needs a version code that only ever climbs: Android
 // only installs an APK over the existing app when its versionCode is
-// higher. CI passes -PTANDEM_VERSION_CODE=<commit count on main> and
-// -PTANDEM_VERSION_NAME=1.0.<count> for every published build; local builds
-// keep the 1 / 1.0.0 defaults and are never published.
+// higher. CI passes -PTANDEM_VERSION_CODE=<commit count> and
+// -PTANDEM_VERSION_NAME=1.0.<count>; local builds keep 1 / 1.0.0.
 val tandemVersionCode = providers.gradleProperty("TANDEM_VERSION_CODE")
     .orElse(providers.environmentVariable("TANDEM_VERSION_CODE"))
     .map { raw ->
@@ -122,7 +121,7 @@ tasks.configureEach {
             val endpoint = releaseApiBaseUrl.get().trim()
             val uri: URI? = runCatching { URI(endpoint) }.getOrNull()
             require(uri != null && uri.scheme.equals("https", ignoreCase = true) && !uri.host.isNullOrBlank()) {
-                "Release builds require a deployed HTTPS backend URL (default: tandem-production-68310957.up.railway.app); override with TANDEM_API_BASE_URL when needed."
+                "Release builds require a deployed HTTPS backend URL (default: tandem-35h5.onrender.com); override with TANDEM_API_BASE_URL when needed."
             }
             require(!uri!!.host.equals("localhost", ignoreCase = true)
                     && !uri.host.equals("configuration-required.invalid", ignoreCase = true)

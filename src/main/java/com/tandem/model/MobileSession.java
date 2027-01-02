@@ -33,6 +33,8 @@ public class MobileSession {
 
     @Column(name = "expires_at", nullable = false) private Instant expiresAt;
 
+    @Column(name = "access_expires_at", nullable = false) private Instant accessExpiresAt;
+
     @Column(name = "revoked_at") private Instant revokedAt;
 
     public Long getId() { return id; }
@@ -45,6 +47,7 @@ public class MobileSession {
     public Instant getCreatedAt() { return createdAt; }
     public Instant getLastUsedAt() { return lastUsedAt; }
     public Instant getExpiresAt() { return expiresAt; }
+    public Instant getAccessExpiresAt() { return accessExpiresAt; }
     public Instant getRevokedAt() { return revokedAt; }
 
     public boolean isRevoked() { return revokedAt != null; }
@@ -58,9 +61,13 @@ public class MobileSession {
     public void touch() { lastUsedAt = Instant.now(); }
     public void revoke() { revokedAt = Instant.now(); }
     public void rotate(String refreshTokenHash, String tokenSecret, Instant expiresAt) {
+        rotate(refreshTokenHash, tokenSecret, expiresAt, expiresAt);
+    }
+    public void rotate(String refreshTokenHash, String tokenSecret, Instant expiresAt, Instant accessExpiresAt) {
         this.refreshTokenHash = refreshTokenHash;
         this.tokenSecret = tokenSecret;
         this.expiresAt = expiresAt;
+        this.accessExpiresAt = accessExpiresAt;
         this.lastUsedAt = Instant.now();
     }
 }

@@ -6,6 +6,7 @@ import com.tandem.model.UserAccount;
 import com.tandem.repository.HabitRepository;
 import com.tandem.repository.UserAccountRepository;
 import com.tandem.service.HabitService;
+import com.tandem.service.MemberDataVisibilityService;
 import com.tandem.service.SharingService;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.ResponseEntity;
@@ -26,14 +27,17 @@ public class HabitApiController extends ApiController {
     private final HabitRepository habits;
     private final UserAccountRepository userRepository;
     private final SharingService sharing;
+    private final MemberDataVisibilityService visibility;
 
     public HabitApiController(UserAccountRepository users, HabitService habitService, HabitRepository habits,
-                              UserAccountRepository userRepository, SharingService sharing) {
+                              UserAccountRepository userRepository, SharingService sharing,
+                              MemberDataVisibilityService visibility) {
         super(users);
         this.habitService = habitService;
         this.habits = habits;
         this.userRepository = userRepository;
         this.sharing = sharing;
+        this.visibility = visibility;
     }
 
     @GetMapping
@@ -165,9 +169,8 @@ public class HabitApiController extends ApiController {
 
     private ApiDtos.HabitDto dto(HabitService.HabitView view, UserAccount viewer, LocalDate today) {
         Habit habit = view.habit();
-        boolean admin = viewer.getRole() == UserAccount.Role.MASTER_ADMIN;
-        boolean owner = habit.getOwner() != null && habit.getOwner().getId().equals(viewer.getId());
-        boolean canEdit = owner || admin;
+        boolean canEdit = visibility.allows(habit.getOwner(), viewer, "HABITS", MemberDataVisibilityService.Operation.EDIT);
+        boolean canDelete = visibility.allows(habit.getOwner(), viewer, "HABITS", MemberDataVisibilityService.Operation.DELETE);
         Set<String> completedDays = new LinkedHashSet<>();
         for (LocalDate date : view.completedDays()) completedDays.add(date.toString());
         List<String> selectedDays = new ArrayList<>();
@@ -183,7 +186,7 @@ public class HabitApiController extends ApiController {
                 habit.getWeeklyTarget(), isoDate(habit.getStartDate()), isoTime(habit.getReminderTime()),
                 selectedDays, today.toString(), habit.isPaused(), habit.isArchived(), completedDays,
                 view.currentStreak(), view.longestStreak(), view.weekCount(), view.completionPercent(),
-                canEdit, canEdit);
+                canEdit, canDelete);
     }
 
     private UserAccount resolveOwner(UserAccount actor, Long ownerId) {

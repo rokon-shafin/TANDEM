@@ -31,7 +31,7 @@ import java.util.regex.Pattern;
 /**
  * Staged Android auto-update gate.
  *
- * <p>CI publishes every {@code main} build to the GitHub {@code latest-debug}
+ * <p>CI publishes signed production builds to the GitHub {@code latest}
  * release together with an {@code update.json} metadata file. Publishing
  * alone offers the build to nobody:
  *
@@ -65,12 +65,12 @@ public class AppUpdateService {
 
     /** The one trusted metadata source. Never taken from a request. */
     public static final String DEFAULT_METADATA_URL =
-            "https://github.com/rokon-shafin/TANDEM/releases/download/latest-debug/update.json";
+            "https://github.com/rokon-shafin/TANDEM/releases/download/latest/update.json";
     static final String TRUSTED_APK_PREFIX =
-            "https://github.com/rokon-shafin/TANDEM/releases/download/latest-debug/";
+            "https://github.com/rokon-shafin/TANDEM/releases/download/latest/";
     /** Fixed GitHub API locations for the private release; never request input. */
     static final String GITHUB_RELEASE_API_URL =
-            "https://api.github.com/repos/rokon-shafin/TANDEM/releases/tags/latest-debug";
+            "https://api.github.com/repos/rokon-shafin/TANDEM/releases/tags/latest";
     static final String GITHUB_ASSET_API_PREFIX =
             "https://api.github.com/repos/rokon-shafin/TANDEM/releases/assets/";
     /** Clear, actionable error when the Render secret has not been added yet. */
@@ -106,7 +106,7 @@ public class AppUpdateService {
      * tests. Implementations must never log or return the token.
      */
     public interface ReleaseClient {
-        /** Raw update.json text from the latest-debug release. */
+        /** Raw update.json text from the latest signed production release. */
         String fetchMetadata() throws IOException, InterruptedException;
 
         /** Opens the named APK asset, honouring an optional Range header. */
@@ -165,7 +165,7 @@ public class AppUpdateService {
     }
 
     /**
-     * GitHub API client for the private {@code latest-debug} release.
+     * GitHub API client for the private signed production release.
      *
      * <p>Asset downloads answer with a redirect to a short-lived signed URL
      * on another host; redirects are followed manually so the Authorization

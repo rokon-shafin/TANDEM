@@ -7,6 +7,7 @@ import com.tandem.repository.GoalMilestoneRepository;
 import com.tandem.repository.GoalRepository;
 import com.tandem.repository.UserAccountRepository;
 import com.tandem.service.GoalService;
+import com.tandem.service.MemberDataVisibilityService;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -21,13 +22,16 @@ public class GoalApiController extends ApiController {
     private final GoalRepository goals;
     private final GoalMilestoneRepository milestones;
     private final GoalService goalService;
+    private final MemberDataVisibilityService visibility;
 
     public GoalApiController(UserAccountRepository users, GoalRepository goals,
-                             GoalMilestoneRepository milestones, GoalService goalService) {
+                             GoalMilestoneRepository milestones, GoalService goalService,
+                             MemberDataVisibilityService visibility) {
         super(users);
         this.goals = goals;
         this.milestones = milestones;
         this.goalService = goalService;
+        this.visibility = visibility;
     }
 
     @GetMapping
@@ -103,7 +107,7 @@ public class GoalApiController extends ApiController {
         UserAccount actor = actor(request);
         GoalMilestone milestone = milestones.findById(milestoneId)
                 .orElseThrow(() -> ApiException.notFound("That milestone could not be found."));
-        requireWritable(milestone.getGoal(), actor);
+        requireWritable(milestone.getGoal(), actor, MemberDataVisibilityService.Operation.EDIT);
         if (body == null || body.title() == null || body.title().isBlank()) {
             throw ApiException.badRequest("Enter a milestone title.");
         }
@@ -129,15 +133,15 @@ public class GoalApiController extends ApiController {
         UserAccount actor = actor(request);
         GoalMilestone milestone = milestones.findById(milestoneId)
                 .orElseThrow(() -> ApiException.notFound("That milestone could not be found."));
-        requireWritable(milestone.getGoal(), actor);
+        requireWritable(milestone.getGoal(), actor, MemberDataVisibilityService.Operation.DELETE);
         milestones.delete(milestone);
         return ResponseEntity.noContent().build();
     }
 
     ApiDtos.GoalDto dto(Goal goal, UserAccount viewer) {
-        boolean admin = viewer.getRole() == UserAccount.Role.MASTER_ADMIN;
-        boolean owner = goal.getOwner() != null && goal.getOwner().getId().equals(viewer.getId());
-        boolean canEdit = owner || admin;
+        boolean canCreate = visibility.allows(goal.getOwner(), viewer, "GOALS", MemberDataVisibilityService.Operation.CREATE);
+        boolean canEdit = visibility.allows(goal.getOwner(), viewer, "GOALS", MemberDataVisibilityService.Operation.EDIT);
+        boolean canDelete = visibility.allows(goal.getOwner(), viewer, "GOALS", MemberDataVisibilityService.Operation.DELETE);
         List<ApiDtos.GoalMilestoneDto> milestoneDtos = milestones
                 .findAllByGoalIdOrderByTargetDateAsc(goal.getId()).stream()
                 .map(milestone -> milestoneDto(milestone, goal, viewer))
@@ -147,29 +151,29 @@ public class GoalApiController extends ApiController {
                 goal.getOwner() == null ? "" : goal.getOwner().getDisplayName(),
                 goal.getTitle(), goal.getDescription(), goal.getCategory(), goal.getGoalType().name(),
                 isoDate(goal.getTargetDate()), goal.getProgress(), goal.getStatus().name(),
-                owner, canEdit, canEdit, milestoneDtos);
+                canCreate, canEdit, canDelete, milestoneDtos);
     }
 
     private ApiDtos.GoalMilestoneDto milestoneDto(GoalMilestone milestone, Goal goal, UserAccount viewer) {
-        boolean admin = viewer.getRole() == UserAccount.Role.MASTER_ADMIN;
-        boolean owner = goal.getOwner() != null && goal.getOwner().getId().equals(viewer.getId());
-        boolean canEdit = owner || admin;
+        boolean canCreate = visibility.allows(goal.getOwner(), viewer, "GOALS", MemberDataVisibilityService.Operation.CREATE);
+        boolean canEdit = visibility.allows(goal.getOwner(), viewer, "GOALS", MemberDataVisibilityService.Operation.EDIT);
+        boolean canDelete = visibility.allows(goal.getOwner(), viewer, "GOALS", MemberDataVisibilityService.Operation.DELETE);
         return new ApiDtos.GoalMilestoneDto(milestone.getId(), milestone.getTitle(), milestone.getDescription(),
-                isoDate(milestone.getTargetDate()), milestone.isCompleted(), canEdit, canEdit, canEdit);
+                isoDate(milestone.getTargetDate()), milestone.isCompleted(), canCreate, canEdit, canDelete);
     }
 
     private void requireReadable(Goal goal, UserAccount viewer) {
-        if (viewer.getRole() == UserAccount.Role.MASTER_ADMIN) return;
-        boolean owner = goal.getOwner() != null && goal.getOwner().getId().equals(viewer.getId());
-        if (!owner && goal.isHiddenFromMembers()) {
+        if (!visibility.allows(goal.getOwner(), viewer, "GOALS", MemberDataVisibilityService.Operation.VIEW)) {
             throw ApiException.forbidden("That goal is hidden from members.");
         }
     }
 
     private void requireWritable(Goal goal, UserAccount actor) {
-        boolean admin = actor.getRole() == UserAccount.Role.MASTER_ADMIN;
-        boolean owner = goal.getOwner() != null && goal.getOwner().getId().equals(actor.getId());
-        if (!owner && !admin) {
+        requireWritable(goal, actor, MemberDataVisibilityService.Operation.EDIT);
+    }
+
+    private void requireWritable(Goal goal, UserAccount actor, MemberDataVisibilityService.Operation operation) {
+        if (!visibility.allows(goal.getOwner(), actor, "GOALS", operation)) {
             throw ApiException.forbidden("Only the owner can change this goal.");
         }
     }

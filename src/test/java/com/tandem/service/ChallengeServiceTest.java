@@ -16,9 +16,11 @@ import static org.mockito.Mockito.*;
 class ChallengeServiceTest {
     @Test
     void rejectsChallengeEndingBeforeItStarts() {
+        UserAccount admin = new UserAccount();
+        admin.setRole(UserAccount.Role.MASTER_ADMIN);
         ChallengeService service = new ChallengeService(null, null, null, null, null);
         assertThrows(IllegalArgumentException.class, () -> service.create(
-                new UserAccount(), "Reading", "Read every day", 10, "pages",
+                admin, "Reading", "Read every day", 10, "pages",
                 LocalDate.of(2026, 12, 2), LocalDate.of(2026, 12, 1), false));
     }
 

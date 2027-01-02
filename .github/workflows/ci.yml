@@ -1,37 +1,11 @@
-# TANDEM CI: backend tests + Android unit tests/debug APK.
-#
-# This single workflow replaces the earlier prepared android-apk.yml.
-# Do not commit both files, or Android would build twice and the two
-# workflows would race to update the same "latest-debug" release.
-#
-# - Backend job:  Java 25, full Maven test suite (mvn test).
-#                 (The Dockerfile and business-verification workflow both
-#                 package with -DskipTests; this job is where the full
-#                 backend suite actually runs.)
-# - Android job:  Java 17, unit tests + debug APK, uploaded as an Actions
-#                 artifact on every run. On pushes to main (and manual runs
-#                 from main) it also publishes/updates the "latest-debug"
-#                 prerelease so the APK can be downloaded on a phone.
-# - Staged auto-update: every main build gets a monotonic versionCode
-#   (commit count on main) / versionName 1.0.<count>, is published as
-#   TANDEM-<versionCode>.apk (versioned assets are kept, so the approved
-#   build stays downloadable after a newer pending build appears), and an
-#   update.json metadata file (version, APK URL, SHA-256, size, notes) is
-#   published beside it. Publishing alone offers the build to nobody: the
-#   backend gate shows it to the Master Admin first and to members only
-#   after the Master Admin approves it in the app.
-# - The existing business-verification.yml workflow is left untouched and
-#   keeps running its selected tests and database probes alongside this.
 name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, fix/release-blockers]
   pull_request:
   workflow_dispatch:
 
-# Least privilege by default; only the Android job gets write access,
-# which it needs to publish the latest-debug prerelease.
 permissions:
   contents: read
 
@@ -47,18 +21,14 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v5
-
       - name: Set up Java 25
         uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "25"
           cache: maven
-
-      # No Maven wrapper (mvnw) exists in this repo; ubuntu-latest ships mvn.
       - name: Run full backend test suite
         run: mvn -B -ntp test
-
       - name: Upload backend test reports
         if: failure()
         uses: actions/upload-artifact@v6
@@ -69,18 +39,17 @@ jobs:
           retention-days: 14
 
   android:
-    name: Android unit tests + debug APK (Java 17)
+    name: Android tests and builds (Java 17)
     runs-on: ubuntu-latest
-    timeout-minutes: 45
-    permissions:
-      contents: write
+    timeout-minutes: 50
+    needs: backend
+    outputs:
+      release_built: ${{ steps.release.outputs.release_built }}
     steps:
       - name: Check out repository
         uses: actions/checkout@v5
         with:
-          # Full history: versionCode is the commit count, so it only climbs.
           fetch-depth: 0
-
       - name: Set up Java 17
         uses: actions/setup-java@v5
         with:
@@ -91,13 +60,6 @@ jobs:
             android/*.gradle.kts
             android/app/*.gradle.kts
             android/gradle/wrapper/gradle-wrapper.properties
-
-      # Use the Android SDK preinstalled on ubuntu-latest instead of
-      # android-actions/setup-android: run #1 failed in that action
-      # (sdkmanager path missing / invalid license input), while the runner
-      # image already ships the SDK at /usr/local/lib/android/sdk with
-      # cmdline-tools/latest/bin/sdkmanager. Resolve the path explicitly so
-      # nothing depends on PATH setup by a third-party action.
       - name: Install Android SDK packages (compileSdk/targetSdk 35)
         run: |
           set -euo pipefail
@@ -117,35 +79,21 @@ jobs:
           echo "$SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
           yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses >/dev/null || true
           "$SDKMANAGER" --sdk_root="$SDK_ROOT" "platforms;android-35" "build-tools;35.0.0" "platform-tools"
-
-      # Keep one stable debug signing key across CI runs so each new APK
-      # installs over the previous CI-built APK without uninstalling.
-      # If this cache is ever evicted, a new key is generated and the old
-      # CI-built app must be uninstalled once before installing again.
-      - name: Restore debug signing key
-        uses: actions/cache@v5
-        with:
-          path: ~/.android/debug.keystore
-          key: tandem-debug-keystore-v1
-
-      # Monotonic version: commit count on this ref. Every merge to main
-      # raises it, so each published APK installs over the previous one.
-      - name: Compute monotonic version
+      - name: Compute monotonic Android version
         run: |
           set -euo pipefail
           CODE="$(git rev-list --count HEAD)"
           echo "TANDEM_VERSION_CODE=$CODE" >> "$GITHUB_ENV"
           echo "TANDEM_VERSION_NAME=1.0.$CODE" >> "$GITHUB_ENV"
-          echo "Version: 1.0.$CODE (code $CODE)"
-
-      - name: Run Android unit tests and build debug APK
+      - name: Run Android unit tests, lint, and debug build against staging
         working-directory: android
+        env:
+          TANDEM_API_BASE_URL: https://tandem-staging-r9pw.onrender.com/
         run: |
           chmod +x gradlew
-          ./gradlew --no-daemon testDebugUnitTest assembleDebug \
+          ./gradlew --no-daemon testDebugUnitTest lintDebug assembleDebug \
             -PTANDEM_VERSION_CODE="$TANDEM_VERSION_CODE" \
             -PTANDEM_VERSION_NAME="$TANDEM_VERSION_NAME"
-
       - name: Upload Android test reports
         if: failure()
         uses: actions/upload-artifact@v6
@@ -154,72 +102,93 @@ jobs:
           path: android/app/build/reports/tests/
           if-no-files-found: ignore
           retention-days: 14
-
-      - name: Prepare APK assets and update metadata
+      - name: Build signed production release APK when release secrets exist
+        id: release
+        working-directory: android
+        env:
+          TANDEM_ANDROID_KEYSTORE_BASE64: ${{ secrets.TANDEM_ANDROID_KEYSTORE_BASE64 }}
+          TANDEM_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.TANDEM_ANDROID_KEYSTORE_PASSWORD }}
+          TANDEM_ANDROID_KEY_ALIAS: ${{ secrets.TANDEM_ANDROID_KEY_ALIAS }}
+          TANDEM_ANDROID_KEY_PASSWORD: ${{ secrets.TANDEM_ANDROID_KEY_PASSWORD }}
+          TANDEM_FIREBASE_APP_ID: ${{ secrets.TANDEM_FIREBASE_APP_ID }}
+          TANDEM_FIREBASE_API_KEY: ${{ secrets.TANDEM_FIREBASE_API_KEY }}
+          TANDEM_FIREBASE_PROJECT_ID: ${{ secrets.TANDEM_FIREBASE_PROJECT_ID }}
+          TANDEM_FIREBASE_SENDER_ID: ${{ secrets.TANDEM_FIREBASE_SENDER_ID }}
         run: |
           set -euo pipefail
-          cp android/app/build/outputs/apk/debug/app-debug.apk TANDEM-debug.apk
-          cp android/app/build/outputs/apk/debug/app-debug.apk "TANDEM-${TANDEM_VERSION_CODE}.apk"
+          required=(TANDEM_ANDROID_KEYSTORE_BASE64 TANDEM_ANDROID_KEYSTORE_PASSWORD TANDEM_ANDROID_KEY_ALIAS TANDEM_ANDROID_KEY_PASSWORD TANDEM_FIREBASE_APP_ID TANDEM_FIREBASE_API_KEY TANDEM_FIREBASE_PROJECT_ID TANDEM_FIREBASE_SENDER_ID)
+          for name in "${required[@]}"; do
+            if [ -z "${!name:-}" ]; then
+              echo "Signed release build skipped: required GitHub Actions secrets are not all configured."
+              echo "release_built=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          done
+          KEYSTORE_PATH="$RUNNER_TEMP/tandem-release.keystore"
+          printf '%s' "$TANDEM_ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
+          chmod 600 "$KEYSTORE_PATH"
+          export TANDEM_ANDROID_KEYSTORE_PATH="$KEYSTORE_PATH"
+          export TANDEM_API_BASE_URL=https://tandem-35h5.onrender.com/
+          ./gradlew --no-daemon assembleRelease \
+            -PTANDEM_VERSION_CODE="$TANDEM_VERSION_CODE" \
+            -PTANDEM_VERSION_NAME="$TANDEM_VERSION_NAME"
+          echo "release_built=true" >> "$GITHUB_OUTPUT"
+      - name: Prepare signed release metadata
+        if: steps.release.outputs.release_built == 'true'
+        run: |
+          set -euo pipefail
+          mkdir -p release-assets
+          APK="TANDEM-${TANDEM_VERSION_CODE}.apk"
+          cp android/app/build/outputs/apk/release/app-release.apk "release-assets/$APK"
           python3 - <<'PYEOF'
-          import hashlib, json, os, subprocess, datetime
-          code = int(os.environ["TANDEM_VERSION_CODE"])
-          name = os.environ["TANDEM_VERSION_NAME"]
-          apk = f"TANDEM-{code}.apk"
-          data = open(apk, "rb").read()
-          subject = subprocess.check_output(
-              ["git", "log", "-1", "--pretty=%s"], text=True).strip()
+          import datetime, hashlib, json, os, subprocess
+          apk = f"TANDEM-{os.environ['TANDEM_VERSION_CODE']}.apk"
+          data = open(f"release-assets/{apk}", "rb").read()
+          subject = subprocess.check_output(["git", "log", "-1", "--pretty=%s"], text=True).strip()
           metadata = {
-              "versionCode": code,
-              "versionName": name,
-              "apkUrl": "https://github.com/rokon-shafin/TANDEM/releases/download/latest-debug/" + apk,
+              "versionCode": int(os.environ["TANDEM_VERSION_CODE"]),
+              "versionName": os.environ["TANDEM_VERSION_NAME"],
+              "apkUrl": f"https://github.com/rokon-shafin/TANDEM/releases/download/latest/{apk}",
               "sha256": hashlib.sha256(data).hexdigest(),
               "sizeBytes": len(data),
               "notes": "- " + subject,
               "commit": os.environ.get("GITHUB_SHA", ""),
               "publishedAt": datetime.datetime.now(datetime.timezone.utc).isoformat(),
           }
-          with open("update.json", "w") as fh:
+          with open("release-assets/update.json", "w") as fh:
               json.dump(metadata, fh, indent=2)
-          print(json.dumps(metadata, indent=2))
           PYEOF
-
-      - name: Upload APK as Actions artifact
+      - name: Upload signed release assets for the publish job
+        if: steps.release.outputs.release_built == 'true'
         uses: actions/upload-artifact@v6
         with:
-          name: TANDEM-debug
-          path: TANDEM-debug.apk
+          name: signed-production-release
+          path: release-assets/
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7
 
-      # Publish only from main, never from pull requests, so PR builds
-      # cannot overwrite the APK people download.
-      - name: Publish/update latest-debug prerelease
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+  publish-release:
+    name: Publish signed production release
+    needs: android
+    if: needs.android.outputs.release_built == 'true' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download signed release assets
+        uses: actions/download-artifact@v6
+        with:
+          name: signed-production-release
+          path: release-assets/
+      - name: Publish signed production release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          BUILD_DATE="$(date -u '+%Y-%m-%d %H:%M UTC')"
-          NOTES="Latest TANDEM debug APK built by GitHub Actions.
-
-          - Commit: ${GITHUB_SHA}
-          - Built: ${BUILD_DATE}
-          - Version: ${TANDEM_VERSION_NAME} (code ${TANDEM_VERSION_CODE}, debug)
-
-          Staged update: this build is shown to the Master Admin first and
-          reaches members only after approval in the app.
-          - Backend: https://tandem-35h5.onrender.com/
-
-          Download TANDEM-debug.apk on your phone and tap it to install.
-          Allow 'Install unknown apps' for your browser/Files app if Android asks.
-          This is a debug build signed with the CI debug key; newer builds from this release install over older ones."
-          if gh release view latest-debug >/dev/null 2>&1; then
-            gh release edit latest-debug --title "TANDEM debug APK (latest)" --notes "$NOTES" --prerelease
+          NOTES="Signed TANDEM production APK. See update.json for the version, checksum, and install metadata."
+          if gh release view latest >/dev/null 2>&1; then
+            gh release edit latest --title "TANDEM signed production release" --notes "$NOTES" --latest
           else
-            gh release create latest-debug --title "TANDEM debug APK (latest)" --notes "$NOTES" --prerelease --target "$GITHUB_SHA"
+            gh release create latest --title "TANDEM signed production release" --notes "$NOTES" --latest
           fi
-          # Versioned asset + metadata are what the in-app updater uses;
-          # old TANDEM-<code>.apk assets stay so an approved build remains
-          # downloadable after a newer pending build is published.
-          gh release upload latest-debug "TANDEM-${TANDEM_VERSION_CODE}.apk" TANDEM-debug.apk update.json --clobber
-          echo "APK published: https://github.com/${GITHUB_REPOSITORY}/releases/tag/latest-debug" >> "$GITHUB_STEP_SUMMARY"
+          gh release upload latest release-assets/*.apk release-assets/update.json --clobber
