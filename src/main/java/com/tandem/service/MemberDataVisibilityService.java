@@ -108,6 +108,15 @@ public class MemberDataVisibilityService {
         };
     }
 
+    /** Delete is a destructive cross-module capability and is never implied by ownership. */
+    @Transactional(readOnly = true)
+    public boolean allowsDeleteWhenExplicitlyGranted(UserAccount owner, UserAccount actor, String module) {
+        if (owner == null || actor == null || module == null) return false;
+        if (actor.getRole() == UserAccount.Role.MASTER_ADMIN) return true;
+        return permissions.findByOwnerIdAndViewerIdAndModule(owner.getId(), actor.getId(), module.toUpperCase())
+                .map(MemberDataVisibility::isCanDelete).orElse(false);
+    }
+
     private boolean sharingAllowed(Long viewerId, Long subjectId, SharingType type) {
         return sharingPermissions.findById(new SharingPermission.Id(viewerId, subjectId, type))
                 .map(SharingPermission::isAllowed).orElse(false);
@@ -137,7 +146,24 @@ public class MemberDataVisibilityService {
      * the same permission boundary.
      */
     @Transactional public void save(Long ownerId, Long viewerId, List<String> selected) {
-        savePermissions(ownerId, viewerId, selected, List.of(), List.of(), List.of());
+        UserAccount owner = users.findById(ownerId).orElseThrow(), viewer = users.findById(viewerId).orElseThrow();
+        List<String> allowedView = selectedModules(selected);
+        for (String module : MODULES) {
+            boolean canView = ownerId.equals(viewerId) || allowedView.contains(module);
+            MemberDataVisibility entry = permissions.findByOwnerIdAndViewerIdAndModule(ownerId, viewerId, module)
+                    .orElseGet(() -> new MemberDataVisibility(owner, viewer, module, false));
+            // This form edits View only. Keep other grants while View remains; revoke
+            // every dependent operation when the module itself is no longer visible.
+            entry.setPermissions(canView, canView && entry.isCanCreate(), canView && entry.isCanEdit(), canView && entry.isCanDelete());
+            permissions.save(entry);
+            if (!ownerId.equals(viewerId)) sharingTypeFor(module).ifPresent(type -> {
+                SharingPermission.Id id = new SharingPermission.Id(viewerId, ownerId, type);
+                SharingPermission grant = sharingPermissions.findById(id)
+                        .orElseGet(() -> new SharingPermission(viewerId, ownerId, type, canView, null));
+                grant.update(canView, grant.getUpdatedBy());
+                sharingPermissions.save(grant);
+            });
+        }
     }
 
     @Transactional public void savePermissions(Long ownerId, Long viewerId, List<String> view,

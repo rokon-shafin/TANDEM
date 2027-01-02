@@ -185,4 +185,54 @@ class MemberDataVisibilityServiceTest {
                         && g.getViewerId().equals(2L) && g.getSubjectId().equals(1L)));
         verify(visibility, times(MemberDataVisibilityService.MODULES.size())).save(any(MemberDataVisibility.class));
     }
+
+    @Test
+    void viewOnlySavePreservesCrudWhileViewRemainsAndClearsThemWhenRevoked() {
+        MemberDataVisibilityRepository visibility = mock(MemberDataVisibilityRepository.class);
+        SharingPermissionRepository sharing = mock(SharingPermissionRepository.class);
+        UserAccountRepository users = mock(UserAccountRepository.class);
+        MemberDataVisibilityService service = new MemberDataVisibilityService(visibility, sharing, users);
+        UserAccount owner = user(3L, UserAccount.Role.USER), viewer = user(2L, UserAccount.Role.USER);
+        when(users.findById(3L)).thenReturn(Optional.of(owner));
+        when(users.findById(2L)).thenReturn(Optional.of(viewer));
+        when(sharing.findById(any())).thenReturn(Optional.empty());
+        when(visibility.findByOwnerIdAndViewerIdAndModule(any(), any(), any())).thenAnswer(call -> {
+            String module = call.getArgument(2);
+            MemberDataVisibility row = new MemberDataVisibility(owner, viewer, module, true);
+            row.setPermissions(true, true, true, true);
+            return Optional.of(row);
+        });
+
+        service.save(3L, 2L, List.of("TASKS"));
+
+        ArgumentCaptor<MemberDataVisibility> rows = ArgumentCaptor.forClass(MemberDataVisibility.class);
+        verify(visibility, times(MemberDataVisibilityService.MODULES.size())).save(rows.capture());
+        MemberDataVisibility tasks = rows.getAllValues().stream().filter(r -> r.getModule().equals("TASKS")).findFirst().orElseThrow();
+        assertTrue(tasks.isCanView());
+        assertTrue(tasks.isCanCreate());
+        assertTrue(tasks.isCanEdit());
+        assertTrue(tasks.isCanDelete());
+        MemberDataVisibility goals = rows.getAllValues().stream().filter(r -> r.getModule().equals("GOALS")).findFirst().orElseThrow();
+        assertFalse(goals.isCanView());
+        assertFalse(goals.isCanCreate());
+        assertFalse(goals.isCanEdit());
+        assertFalse(goals.isCanDelete());
+    }
+
+    @Test
+    void deleteRequiresExplicitGrantExceptForMasterAdmin() {
+        MemberDataVisibilityRepository visibility = mock(MemberDataVisibilityRepository.class);
+        MemberDataVisibilityService service = new MemberDataVisibilityService(
+                visibility, mock(SharingPermissionRepository.class), mock(UserAccountRepository.class));
+        UserAccount owner = user(3L, UserAccount.Role.USER);
+        UserAccount member = user(2L, UserAccount.Role.USER);
+        UserAccount admin = user(1L, UserAccount.Role.MASTER_ADMIN);
+        when(visibility.findByOwnerIdAndViewerIdAndModule(3L, 2L, "GOALS")).thenReturn(Optional.empty());
+        assertFalse(service.allowsDeleteWhenExplicitlyGranted(owner, member, "GOALS"));
+        MemberDataVisibility grant = new MemberDataVisibility(owner, member, "GOALS", true);
+        grant.setPermissions(true, false, false, true);
+        when(visibility.findByOwnerIdAndViewerIdAndModule(3L, 2L, "GOALS")).thenReturn(Optional.of(grant));
+        assertTrue(service.allowsDeleteWhenExplicitlyGranted(owner, member, "GOALS"));
+        assertTrue(service.allowsDeleteWhenExplicitlyGranted(owner, admin, "GOALS"));
+    }
 }
