@@ -31,8 +31,8 @@
 
   <section class="panel" style="margin-bottom:18px">
     <div class="panel-head"><div><h2>Shared account data</h2><p>Only accounts you are allowed to view appear here. Location and screen time also require that account’s own consent.</p></div></div>
-    <form method="get" action="/sharing" class="stack">
-      <label>Account<select name="subjectId" onchange="this.form.submit()"><option th:each="person:${sharingPeople}" th:value="${person.id}" th:text="${person.displayName+(person.id==currentUser.id?' (you)':'')}" th:selected="${person.id==sharingSubject.id}">Account</option></select></label>
+    <form method="get" action="/sharing" class="stack" id="sharing-account-form">
+      <label>Account<select name="subjectId" id="sharing-account-select"><option th:each="person:${sharingPeople}" th:value="${person.id}" th:text="${person.displayName+(person.id==currentUser.id?' (you)':'')}" th:selected="${person.id==sharingSubject.id}">Account</option></select></label>
       <noscript><button class="secondary">Open account</button></noscript>
     </form>
   </section>
@@ -43,14 +43,14 @@
       <div th:if="${!locationVisible}" class="empty compact">Location is not available. The account has not enabled consent or this account has not been granted access.</div>
       <div th:if="${locationVisible and latestLocation == null}" class="empty compact">No location has been shared yet.</div>
       <div th:if="${locationVisible and latestLocation != null}">
-        <p><b>Latest fix:</b> <time th:text="${#temporals.format(latestLocation.recordedAt,'MMM d, yyyy h:mm a')}">time</time></p>
+        <p><b>Latest fix:</b> <time th:text="${latestLocation.recordedAt}">time</time></p>
         <p><span th:text="${#numbers.formatDecimal(latestLocation.latitude,1,6)}">0</span>, <span th:text="${#numbers.formatDecimal(latestLocation.longitude,1,6)}">0</span>
           <span th:if="${latestLocation.accuracyMeters != null}" th:text="${' · accuracy '+#numbers.formatDecimal(latestLocation.accuracyMeters,1,0)+' m'}">accuracy</span></p>
         <a class="secondary" target="_blank" rel="noopener noreferrer" th:href="@{'https://maps.google.com/?q='+${latestLocation.latitude}+','+${latestLocation.longitude}}">Open latest fix in Google Maps</a>
         <h3 style="margin-top:20px">Recent route (24 hours)</h3>
         <p class="muted">Route points are shown in time order. A straight segment does not represent road routing.</p>
         <div class="simple-row" th:each="point:${locationHistory}">
-          <time th:text="${#temporals.format(point.recordedAt,'MMM d, h:mm a')}">time</time>
+          <time th:text="${point.recordedAt}">time</time>
           <span th:text="${#numbers.formatDecimal(point.latitude,1,5)+', '+#numbers.formatDecimal(point.longitude,1,5)}">coordinates</span>
           <a target="_blank" rel="noopener noreferrer" th:href="@{'https://maps.google.com/?q='+${point.latitude}+','+${point.longitude}}">Map</a>
         </div>

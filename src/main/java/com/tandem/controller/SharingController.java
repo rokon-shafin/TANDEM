@@ -1,6 +1,7 @@
 package com.tandem.controller;
 
 import com.tandem.model.SharingType;
+import com.tandem.model.LocationPoint;
 import com.tandem.model.UserAccount;
 import com.tandem.repository.UserAccountRepository;
 import com.tandem.service.SharingService;
@@ -16,7 +17,9 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
+import java.util.Locale;
 import java.util.Comparator;
 import java.util.List;
 
@@ -24,6 +27,11 @@ import java.util.List;
 @Controller
 @RequestMapping("/sharing")
 public class SharingController {
+    private static final DateTimeFormatter LOCATION_TIME = DateTimeFormatter.ofPattern("MMM d, yyyy h:mm a", Locale.ENGLISH);
+
+    /** Location points formatted for the account viewing the sharing page. */
+    public record LocationDisplayPoint(double latitude, double longitude, Double accuracyMeters, String recordedAt) { }
+
     private final UserAccountRepository users;
     private final SharingService sharing;
 
@@ -51,6 +59,7 @@ public class SharingController {
         boolean locationVisible = sharing.canView(actor, subject, SharingType.LOCATION);
         boolean screenTimeVisible = sharing.canView(actor, subject, SharingType.SCREEN_TIME);
         SharingService.ConsentView ownConsent = sharing.consentOf(actor.getId());
+        ZoneId viewerZone = viewerZone(actor);
         model.addAttribute("sharingPeople", visible);
         model.addAttribute("sharingSubject", subject);
         model.addAttribute("isOwnSharing", actor.getId().equals(subject.getId()));
@@ -58,9 +67,11 @@ public class SharingController {
         model.addAttribute("screenTimeVisible", screenTimeVisible);
         model.addAttribute("consent", ownConsent);
         if (locationVisible) {
-            sharing.latestPoint(subject.getId()).ifPresent(point -> model.addAttribute("latestLocation", point));
+            sharing.latestPoint(subject.getId()).map(point -> displayPoint(point, viewerZone))
+                    .ifPresent(point -> model.addAttribute("latestLocation", point));
             model.addAttribute("locationHistory", sharing.history(subject.getId(),
-                    Instant.now().minus(24, ChronoUnit.HOURS)));
+                    Instant.now().minus(24, ChronoUnit.HOURS)).stream()
+                    .map(point -> displayPoint(point, viewerZone)).toList());
         }
         if (screenTimeVisible) {
             String timezone = subject.getTimezone();
@@ -105,5 +116,18 @@ public class SharingController {
 
     private UserAccount actor(Authentication authentication) {
         return users.findByEmailIgnoreCase(authentication.getName()).orElseThrow();
+    }
+
+    private static ZoneId viewerZone(UserAccount viewer) {
+        try {
+            return ZoneId.of(viewer.getTimezone());
+        } catch (RuntimeException invalidTimezone) {
+            return ZoneId.systemDefault();
+        }
+    }
+
+    private static LocationDisplayPoint displayPoint(LocationPoint point, ZoneId viewerZone) {
+        return new LocationDisplayPoint(point.getLatitude(), point.getLongitude(), point.getAccuracyMeters(),
+                LOCATION_TIME.withZone(viewerZone).format(point.getRecordedAt()));
     }
 }
