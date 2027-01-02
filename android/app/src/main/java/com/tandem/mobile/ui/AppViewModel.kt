@@ -224,6 +224,7 @@ internal class AppViewModel(
     private val calendarRequests = WindowRequests()
     private val settingsMutex = Mutex()
     private var settingsRevision = 0
+    private var settingsLoadInFlightGeneration: Int? = null
     private var accountGeneration = 0
     private val pendingScreenLoads = mutableSetOf<String>()
     val state: StateFlow<AppState> = mutable.asStateFlow()
@@ -1054,13 +1055,35 @@ internal class AppViewModel(
 
     private suspend fun load(module: String, preferredPlannerMode: String? = null, preferredPlannerDate: String? = null) {
         if (!mutable.value.signedIn) return
-        val access = try {
-            measuredAuthStage("module_access_response_parse") { repository.access() }.associateBy { it.module }
+        if (module != "Settings") loadSettingsInBackgroundIfMissing()
+        val requestedModule = canonicalModuleLabel(module)
+        val accessAndPrefetch = try {
+            coroutineScope {
+                val accessRequest = async {
+                    measuredAuthStage("module_access_response_parse") { repository.access() }
+                }
+                // These read endpoints enforce the current account's server-side permissions.
+                // Fetch them alongside the matrix, but keep their responses local until the fresh
+                // matrix confirms that this screen remains viewable.
+                val tasksRequest = if (requestedModule == "Tasks & Projects") async {
+                    runCatching {
+                        measuredAuthStage("task_list_response_parse") {
+                            repository.tasks(mutable.value.taskQuery, mutable.value.taskStatus, mutable.value.taskPage)
+                        }
+                    }
+                } else null
+                val dashboardRequest = if (requestedModule == "Today") async {
+                    runCatching { measuredAuthStage("dashboard_response_parse") { repository.dashboard() } }
+                } else null
+                val access = accessRequest.await().associateBy { it.module }
+                Triple(access, tasksRequest?.await(), dashboardRequest?.await())
+            }
         } catch (failure: Throwable) {
             if (failure is CancellationException) throw failure
             mutable.value = mutable.value.copy(moduleAccess = emptyMap(), accessLoaded = false)
             throw failure
         }
+        val access = accessAndPrefetch.first
         if (mutable.value.accessLoaded && mutable.value.moduleAccess != access) {
             mutable.value = clearWorkspaceCaches(mutable.value)
         }
@@ -1078,27 +1101,17 @@ internal class AppViewModel(
         val settingsRequestRevision = settingsRevision
         val settingsRequestAccount = mutable.value.accountId
         val settingsRequestGeneration = accountGeneration
-        if (mutable.value.settings == null) {
-            try {
-                val saved = measuredAuthStage("appearance_settings_response_parse") { repository.settings() }
-                if (canApplyRemoteSettings(settingsRequestRevision, settingsRevision, settingsRequestAccount, mutable.value.accountId) &&
-                    settingsRequestGeneration == accountGeneration) {
-                    mutable.value = mutable.value.copy(settings = saved, timezone = saved.timezone)
-                }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (failure: Exception) {
-                // Appearance is optional to authentication; retain local settings and allow workspace loading to continue.
-                mutable.value = mutable.value.copy(error = "Signed in, but appearance settings could not be loaded. Retry to sync settings.")
-            }
-        }
         val selectedModule = selected?.label ?: return
         when (selectedModule) {
             "Today" -> coroutineScope {
                 // Independent calls in parallel, one state copy at the end:
                 // serial awaits were 3 round trips + 3 whole-screen
                 // recompositions on every Today load.
-                val dataDeferred = async { measuredAuthStage("dashboard_response_parse") { repository.dashboard() } }
+                val prefetched = accessAndPrefetch.third
+                val dataDeferred = async {
+                    prefetched?.getOrThrow()
+                        ?: measuredAuthStage("dashboard_response_parse") { repository.dashboard() }
+                }
                 val focusDeferred = if (access["FOCUS"]?.view == true) async { repository.apiFocus() } else null
                 val meDeferred = async { runCatching { repository.sharingMe() }.getOrNull() }
                 val data = dataDeferred.await()
@@ -1110,7 +1123,11 @@ internal class AppViewModel(
                     sharingMe = me ?: mutable.value.sharingMe
                 )
             }
-            "Tasks & Projects" -> { val result=repository.tasks(mutable.value.taskQuery,mutable.value.taskStatus,mutable.value.taskPage); mutable.value=mutable.value.copy(tasks=result.items,taskTotalPages=result.totalPages) }
+            "Tasks & Projects" -> {
+                val result = accessAndPrefetch.second?.getOrThrow()
+                    ?: repository.tasks(mutable.value.taskQuery, mutable.value.taskStatus, mutable.value.taskPage)
+                mutable.value = mutable.value.copy(tasks = result.items, taskTotalPages = result.totalPages)
+            }
             "Goals" -> mutable.value=mutable.value.copy(goals=repository.goals())
             "Planner" -> {
                 val date = preferredPlannerDate ?: if (preferredPlannerMode != null) mutable.value.plannerDate else accountToday(mutable.value.timezone).toString()
@@ -1245,6 +1262,34 @@ internal class AppViewModel(
         val visibleScreen = mutable.value.navigationModule
         if (canonicalModuleLabel(visibleScreen) == selectedModule) {
             mutable.value = mutable.value.copy(loadedScreens = mutable.value.loadedScreens + visibleScreen)
+        }
+    }
+
+    /** Appearance/timezone is optional to a workspace screen; fetch it without holding up tab content. */
+    private fun loadSettingsInBackgroundIfMissing() {
+        val accountId = mutable.value.accountId ?: return
+        if (mutable.value.settings != null) return
+        val generation = accountGeneration
+        if (settingsLoadInFlightGeneration == generation) return
+        settingsLoadInFlightGeneration = generation
+        val revision = settingsRevision
+        viewModelScope.launch {
+            try {
+                val saved = measuredAuthStage("appearance_settings_response_parse") { repository.settings() }
+                if (canApplyRemoteSettings(revision, settingsRevision, accountId, mutable.value.accountId) &&
+                    generation == accountGeneration) {
+                    mutable.value = mutable.value.copy(settings = saved, timezone = saved.timezone)
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                if (canApplyRemoteSettings(revision, settingsRevision, accountId, mutable.value.accountId) &&
+                    generation == accountGeneration) {
+                    mutable.value = mutable.value.copy(error = "Signed in, but appearance settings could not be loaded. Retry to sync settings.")
+                }
+            } finally {
+                if (settingsLoadInFlightGeneration == generation) settingsLoadInFlightGeneration = null
+            }
         }
     }
     /** Monday of the week that contains the current calendar selection, as an ISO date. */

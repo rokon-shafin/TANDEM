@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "821816133316",
+    "project_id": "tandem-4c102",
+    "storage_bucket": "tandem-4c102.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:821816133316:android:62239b5f6074595412eb91",
+        "android_client_info": {
+          "package_name": "com.tandem.mobile"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyC8iM8a6Eo7xwr_rFFArM2UcComNigvt30"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
